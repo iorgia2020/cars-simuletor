@@ -1,0 +1,353 @@
+#include "app/PhysicsTest.h"
+#include "core/Files.h"
+#include "core/Log.h"
+#include "vehicle/VehiclePhysics.h"
+#include <chrono>
+#include <cstdlib>
+#include <functional>
+
+namespace gcs {
+
+namespace {
+class TestGround final : public GroundSurface {
+public:
+    float slope = 0;        // rises to the north (forwards)
+    float kerbZ = -1e9f, kerbHeight = 0.13f; // north of this line the ground is higher
+    float kerbX = 1e9f;     // the same to the east
+    Ground ground = Ground::Asphalt;
+    GroundPoint at(int, double x, double z, double) const override {
+        GroundPoint p;
+        p.height = -z * double(slope) + (z < double(kerbZ) ? double(kerbHeight) : 0) + (x > double(kerbX) ? double(kerbHeight) : 0);
+        p.ground = ground;
+        return p;
+    }
+};
+
+struct Check {
+    std::string name;
+    double value, low, high;
+    std::string unit;
+};
+
+class Bench {
+public:
+    Bench() {
+        Ini f;
+        if (!f.load(files::data("cars/bmw_m4_competition_2022/car.ini"))) fatal("car.ini is missing");
+        m_data.read(f);
+        car.init(m_data, m_world, ground);
+    }
+    void fresh(float speed = 0, bool drive = true) {
+        car.controls = CarControls();
+        car.controls.programme = 2;
+        Vec3 up = normalize(Vec3{0, 1, ground.slope});
+        car.engine().reset(true);
+        car.gearbox().reset();
+        car.place({0, 0, 0}, axisAngle({1, 0, 0}, std::atan(ground.slope)), speed);
+        if (drive) car.gearbox().select(Selector::Drive, 0);
+        time = 0;
+        (void)up;
+        if (speed == 0) {
+            car.controls.brake = 0.5f;
+            run(1.5f);
+            car.controls.brake = 0;
+            time = 0;
+        }
+    }
+    void run(float seconds, const std::function<bool()>& f = {}) {
+        for (int i = 0, n = int(seconds / VehiclePhysics::kStep + 0.5f); i < n; i++) {
+            if (f && !f()) return;
+            car.step();
+            time += double(VehiclePhysics::kStep);
+        }
+    }
+    void check(const std::string& name, double v, double low, double high, const std::string& unit) { checks.push_back({name, v, low, high, unit}); }
+    float kmh() const { return car.speed() * 3.6f; }
+
+    TestGround ground;
+    VehiclePhysics car;
+    double time = 0;
+    std::vector<Check> checks;
+
+private:
+    PhysicsWorld m_world;
+    CarData m_data;
+};
+} // namespace
+
+int testPhysics() {
+    auto begin = std::chrono::steady_clock::now();
+    Bench b;
+    VehiclePhysics& c = b.car;
+    const float toRpm = 30 / kPi;
+    double simulated = 0;
+
+    { // resting on the springs
+        b.fresh();
+        b.run(3);
+        float load = 0, travel = 0;
+        for (int i = 0; i < 4; i++) load += c.wheel(i).load, travel = std::max(travel, std::fabs(c.wheel(i).travel));
+        b.check("weight on the wheels", load / 9.81f, 1795, 1805, "kg");
+        b.check("springs at rest", travel * 1000, 0, 6, "mm");
+        b.check("idle speed", c.engine().rpm(), 640, 760, "rpm");
+        simulated += b.time;
+    }
+    { // engine on the test bench: torque at constant speed
+        Engine e;
+        e.init(c.data().engine);
+        double best = 0, bestRpm = 0, from = 0, to = 0, low = 0;
+        std::string curve;
+        for (int rpm = 1000; rpm <= 7100; rpm += 250) {
+            e.reset(true);
+            e.speed = float(rpm) / toRpm;
+            for (int i = 0; i < 1500; i++) e.control(1, 1e9f, 1, 0, 0, 1 / 240.0f);
+            double t = double(e.torque()), p = t * double(e.speed) / 735.5;
+            if (p > best) best = p, bestRpm = rpm;
+            if (t > 640 && from == 0) from = rpm;
+            if (t > 640) to = rpm;
+            if (rpm == 1500) low = t;
+            curve += format(" %d:%.0fNm/%.2fbar/%.0fg", rpm, t, double(e.boost()), double(e.airFlow() * 1000));
+        }
+        log::info("engine%s", curve.c_str());
+        b.check("engine power", best, 503, 517, "PS");
+        b.check("largest torque from", from, 2250, 3000, "rpm");
+        b.check("largest torque to", to, 5250, 5750, "rpm");
+        b.check("torque at 1500 rpm", low, 220, 420, "Nm");
+        (void)bestRpm;
+        for (int rpm : {2000, 3000, 5000}) { // foot down after rolling without load: how long do the turbochargers need?
+            e.reset(true);
+            e.speed = float(rpm) / toRpm;
+            for (int i = 0; i < 1200; i++) e.control(0.05f, 1e9f, 1, 0, 0, 1 / 240.0f);
+            float end = 0, t = 0;
+            Engine copy = e;
+            for (int i = 0; i < 1500; i++) copy.control(1, 1e9f, 1, 0, 0, 1 / 240.0f);
+            end = copy.torque();
+            while (e.torque() < end * 0.9f && t < 5) e.control(1, 1e9f, 1, 0, 0, 1 / 240.0f), t += 1 / 240.0f;
+            b.check(format("turbo delay at %d rpm", rpm), double(t), rpm == 2000 ? 0.7 : (rpm == 3000 ? 0.3 : 0.10), rpm == 2000 ? 2.2 : (rpm == 3000 ? 1.0 : 0.45), "s");
+        }
+    }
+    { // full acceleration with launch control
+        b.fresh();
+        c.controls.brake = 1;
+        c.controls.throttle = 1;
+        b.run(1.6f);
+        float launch = c.engine().rpm();
+        c.controls.brake = 0;
+        double start = b.time, t100 = 0, t200 = 0, t400 = 0, v400 = 0;
+        DVec3 from = c.position();
+        std::string shifts;
+        int gear = 1;
+        float slip = 0;
+        b.run(45, [&] {
+            if (c.gearbox().gear() != gear) {
+                shifts += format(" %d>%d@%.1fs/%.0f", gear, c.gearbox().gear(), b.time - start, double(b.kmh()));
+                gear = c.gearbox().gear();
+            }
+            slip = std::max(slip, c.wheel(2).use);
+            if (getenv("TRACE") && b.time - start < 5 && int(b.time * 240 + 0.5) % 24 == 0)
+                log::info("t %.2f v %.1f a %.2f gear %d rpm %.0f torque %.0f boost %.2f use %.2f %.2f load %.0f force %.0f grip %.0f clutch %.0f shift %d", b.time - start, double(b.kmh()), double(-c.acceleration().z), c.gearbox().gear(),
+                          double(c.engine().rpm()), double(c.engine().torque()), double(c.engine().boost()), double(c.wheel(2).use), double(c.wheel(3).use), double(c.wheel(2).load), double(c.wheel(2).forceX), double(c.wheel(2).grip), double(c.gearbox().clutch()), c.gearbox().shifting());
+            double d = double(length(c.position() - from));
+            if (!t100 && b.kmh() >= 100) t100 = b.time - start;
+            if (!t200 && b.kmh() >= 200) t200 = b.time - start;
+            if (!t400 && d >= 400) t400 = b.time - start, v400 = double(b.kmh());
+            return !(t200 && t400);
+        });
+        log::info("launch at %.0f rpm, gears%s, largest slip %.1f", double(launch), shifts.c_str(), double(slip));
+        b.check("0-100 km/h", t100, 3.7, 4.2, "s");
+        b.check("0-200 km/h", t200, 11.9, 13.2, "s");
+        b.check("400 m", t400, 11.6, 12.4, "s");
+        b.check("speed after 400 m", v400, 186, 203, "km/h");
+        simulated += b.time;
+    }
+    { // overtaking in fourth gear like the car magazines measure it
+        b.fresh(80 / 3.6f);
+        c.controls.manual = true;
+        b.run(0.6f, [&] {
+            c.controls.throttle = clamp((80 - b.kmh()) * 0.2f + 0.05f, 0, 1);
+            if (c.gearbox().gear() < 4 && !c.gearbox().shifting()) c.controls.shiftUp = true;
+            return true;
+        });
+        b.run(3, [&] {
+            c.controls.throttle = clamp((80 - b.kmh()) * 0.2f + 0.05f, 0, 1);
+            if (c.gearbox().gear() < 4 && !c.gearbox().shifting()) c.controls.shiftUp = true;
+            return true;
+        });
+        double start = b.time;
+        c.controls.throttle = 1;
+        b.run(12, [&] { return b.kmh() < 120; });
+        b.check("80-120 km/h in 4th gear", b.time - start, 2.2, 3.3, "s");
+        simulated += b.time;
+    }
+    for (float from : {100.0f, 200.0f}) { // full braking
+        b.fresh(from / 3.6f);
+        b.run(1.0f, [&] {
+            c.controls.throttle = clamp((from - b.kmh()) * 0.3f + 0.1f, 0, 1);
+            return true;
+        });
+        c.controls.throttle = 0;
+        c.controls.brake = 1;
+        DVec3 p = c.position();
+        float v0 = c.speed(), drift = 0, heat = 0;
+        b.run(12, [&] {
+            drift = std::max(drift, std::fabs(c.sideSpeed()));
+            heat = std::max(heat, c.wheel(0).discHeat);
+            return c.speed() > 0.05f;
+        });
+        double d = double(length(c.position() - p)) * sqr(from / 3.6f / v0);
+        b.check(format("%.0f-0 km/h", double(from)), d, from == 100 ? 33.0 : 128, from == 100 ? 36.8 : 148, "m");
+        log::info("braking from %.0f: front discs %.0f C, sideways %.2f m/s", double(from), double(heat - 273), double(drift));
+        simulated += b.time;
+    }
+    { // top speed, limited and free
+        b.fresh(200 / 3.6f);
+        c.controls.throttle = 1;
+        b.run(40);
+        b.check("top speed", double(b.kmh()), 247, 252, "km/h");
+        simulated += b.time;
+    }
+    { // slowly tightening bend at 100 km/h without electronics: grip, roll, balance
+        b.fresh(100 / 3.6f);
+        c.controls.stability = Stability::Off;
+        float most = 0, roll4 = 0, steer3 = 0, steer6 = 0, front = 0, rear = 0;
+        b.run(26, [&] {
+            c.controls.throttle = clamp((100 - b.kmh()) * 0.25f + 0.12f, 0, 1);
+            c.controls.steering = radians(float(b.time) * 7);
+            float g = c.acceleration().x / 9.81f;
+            if (g > most && std::fabs(std::atan2(c.sideSpeed(), c.speed())) < 0.12f) most = g, front = c.wheel(0).use, rear = c.wheel(2).use;
+            Vec3 x = rotate(c.rotation(), {1, 0, 0});
+            if (roll4 == 0 && g > 0.4f) roll4 = degrees(std::asin(x.y)) / 0.4f;
+            if (steer3 == 0 && g > 0.3f) steer3 = c.controls.steering;
+            if (steer6 == 0 && g > 0.6f) steer6 = c.controls.steering;
+            return b.kmh() > 40 && std::fabs(std::atan2(c.sideSpeed(), c.speed())) < 0.5f;
+        });
+        b.check("grip in a bend", double(most), 0.97, 1.08, "g");
+        b.check("roll angle per g", double(std::fabs(roll4)), 1.9, 3.4, "degrees");
+        // extra steering for more sideways acceleration (neutral car: only what the radius needs)
+        float need = 0.3f * 9.81f / sqr(100 / 3.6f) * c.data().wheelbase * c.data().steeringRatio;
+        b.check("understeer", double(degrees(steer6 - steer3 - need) / c.data().steeringRatio / 0.3f), 0.2, 3.5, "degrees/g");
+        log::info("bend: %.2f g with slip front %.2f rear %.2f", double(most), double(front), double(rear));
+        simulated += b.time;
+    }
+    { // sudden steering at 100 km/h with DSC: must stay stable
+        b.fresh(100 / 3.6f);
+        float yaw = 0, drift = 0;
+        b.run(6, [&] {
+            float t = float(b.time);
+            c.controls.throttle = 0.15f;
+            c.controls.steering = t < 1 ? 0 : (t < 1.7f ? 1.6f : (t < 2.4f ? -1.6f : 0));
+            yaw = std::max(yaw, std::fabs(c.yawRate()));
+            drift = std::max(drift, std::fabs(std::atan2(c.sideSpeed(), std::max(c.speed(), 1.0f))));
+            return true;
+        });
+        b.check("evasive action: drift angle", double(degrees(drift)), 0, 9, "degrees");
+        b.check("evasive action: turning afterwards", double(degrees(std::fabs(c.yawRate()))), 0, 2, "degrees/s");
+        simulated += b.time;
+    }
+    { // power slide: second gear, full throttle in a bend, electronics off: the rear must come round
+        b.fresh(50 / 3.6f);
+        c.controls.stability = Stability::Off;
+        float drift = 0;
+        b.run(5, [&] {
+            c.controls.steering = 1.5f;
+            c.controls.throttle = b.time < 1.2 ? 0.2f : 1.0f;
+            drift = std::max(drift, std::fabs(std::atan2(c.sideSpeed(), std::max(c.speed(), 1.0f))));
+            return drift < 1;
+        });
+        b.check("power slide without DSC", double(degrees(drift)), 20, 180, "degrees");
+        b.fresh(50 / 3.6f);
+        drift = 0;
+        b.run(5, [&] {
+            c.controls.steering = 1.5f;
+            c.controls.throttle = b.time < 1.2 ? 0.2f : 1.0f;
+            drift = std::max(drift, std::fabs(std::atan2(c.sideSpeed(), std::max(c.speed(), 1.0f))));
+            return drift < 1;
+        });
+        b.check("the same with DSC", double(degrees(drift)), 0, 12, "degrees");
+        simulated += b.time * 2;
+    }
+    { // standing on a hill: brake, then parking lock
+        b.ground.slope = 0.15f;
+        b.fresh();
+        c.controls.brake = 0.4f;
+        b.run(1);
+        DVec3 p = c.position();
+        b.run(8);
+        b.check("creeping on a 15 % hill with brakes", double(length(c.position() - p)) * 1000, 0, 2, "mm");
+        c.gearbox().select(Selector::Park, 0);
+        c.controls.brake = 0;
+        b.run(1);
+        p = c.position();
+        b.run(8);
+        b.check("creeping on a 15 % hill in P", double(length(c.position() - p)) * 1000, 0, 4, "mm");
+        b.ground.slope = 0;
+        simulated += b.time;
+    }
+    { // creeping in D with the foot off all pedals
+        b.fresh();
+        b.run(8);
+        b.check("creeping in D", double(b.kmh()), 3, 11, "km/h");
+        simulated += b.time;
+    }
+    { // over a kerb with 40 km/h
+        b.fresh(40 / 3.6f);
+        b.ground.kerbZ = -14;
+        float jump = 0, tilt = 0;
+        b.run(4, [&] {
+            jump = std::max(jump, std::fabs(c.velocity().y));
+            tilt = std::max(tilt, std::fabs(degrees(std::asin(rotate(c.rotation(), {0, 0, 1}).y))));
+            return true;
+        });
+        b.check("kerb at 40 km/h: jump", double(jump), 0.1, 2.2, "m/s");
+        b.check("kerb at 40 km/h: speed after", double(b.kmh()), 20, 41, "km/h");
+        b.check("kerb at 40 km/h: height after", double(c.position().y), 0.12, 0.14, "m");
+        b.ground.kerbZ = -1e9f;
+        simulated += b.time;
+    }
+    { // wet road
+        b.ground.wetness = 1;
+        b.fresh(100 / 3.6f);
+        b.run(0.5f);
+        c.controls.brake = 1;
+        DVec3 p = c.position();
+        float v0 = c.speed();
+        b.run(12, [&] { return c.speed() > 0.05f; });
+        b.check("100-0 km/h on a wet road", double(length(c.position() - p)) * sqr(100 / 3.6f / v0), 42, 54, "m");
+        b.ground.wetness = 0;
+        simulated += b.time;
+    }
+    for (Selector gear : {Selector::Park, Selector::Drive}) { // the starter: from a standing engine to its idle speed
+        b.fresh(0, gear == Selector::Drive);
+        c.engine().reset(false);
+        c.controls.brake = 0.6f;
+        c.engine().start();
+        b.run(3);
+        b.check(gear == Selector::Park ? "engine started in P, after 3 s" : "engine started in D, after 3 s", c.engine().rpm(), 600, 1100, "rpm");
+        simulated += b.time;
+    }
+    { // rolling out in neutral
+        b.fresh(100 / 3.6f);
+        c.gearbox().select(Selector::Neutral, 0);
+        b.run(60, [&] { return b.kmh() > 80; });
+        b.check("rolling from 100 to 80 km/h", b.time, 13, 22, "s");
+        simulated += b.time;
+    }
+
+    double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+    b.check("computing time per second of driving", seconds / simulated * 1000, 0, 60, "ms");
+    int failed = 0;
+    std::string json = "[\n";
+    for (const Check& k : b.checks) {
+        bool good = k.value >= k.low && k.value <= k.high;
+        failed += !good;
+        log::info("%s %-42s %9.2f %-9s (%g .. %g)", good ? "ok  " : "BAD ", k.name.c_str(), k.value, k.unit.c_str(), k.low, k.high);
+        json += format("  {\"name\": \"%s\", \"value\": %.4f, \"low\": %g, \"high\": %g, \"unit\": \"%s\", \"ok\": %s},\n", k.name.c_str(), k.value, k.low, k.high, k.unit.c_str(), good ? "true" : "false");
+    }
+    json.resize(json.size() - 2);
+    json += "\n]\n";
+    files::writeSafely(files::saveFolder() + "physics.json", json.data(), json.size());
+    log::info("%d checks, %d failed", int(b.checks.size()), failed);
+    return failed;
+}
+
+} // namespace gcs

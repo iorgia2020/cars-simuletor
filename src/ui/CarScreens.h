@@ -1,0 +1,42 @@
+// The two displays in the BMW: instruments behind the steering wheel, map and sport displays in the middle
+#pragma once
+#include "ui/MapView.h"
+#include "ui/UiDraw.h"
+#include "vehicle/VehicleSystem.h"
+
+namespace gcs {
+
+struct ScreenInfo {
+    float hour = 10, temperature = 20, fuel = 1; // share of the tank
+    bool miles = false;
+    int programme = 1;
+    bool automatic = true;
+    Stability stability = Stability::Full;
+};
+
+class CarScreens {
+public:
+    void init(Device& device);
+    void setQuality(uint32_t pictureHeight); // of the window: the screens are drawn as sharp as they can be seen
+    void destroy() { m_dial = Texture(), m_middle = Texture(); }
+    void draw(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info, float dt); // inside a frame, before the scene
+    uint32_t dial() const { return m_dial.srv; }
+    uint32_t middle() const { return m_middle.srv; }
+    void next() { m_view = (m_view + 1) % 2; }
+
+private:
+    void instruments(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info);
+    void centre(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info);
+    Device* m_device = nullptr;
+    float m_zoom = 0;
+    Texture m_dial, m_middle;
+    int m_view = 0;
+    float m_start = 0;      // 0..1 after the engine was started
+    float m_speed = 0, m_rpm = 0;
+    float m_used = 0, m_way = 0, m_consumption = 0, m_lastFuel = 0;
+    Vec2 m_force, m_most;   // g, now and the largest lately
+    float m_power = 0, m_torque = 0, m_boost = 0;
+    float m_wait = 0;
+};
+
+} // namespace gcs

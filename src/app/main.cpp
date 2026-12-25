@@ -1,0 +1,38 @@
+#include "app/Game.h"
+#include "app/PhysicsTest.h"
+#include "core/Files.h"
+#include "core/Log.h"
+#include <windows.h>
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL_main.h>
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stb_image_write.h>
+
+// Laptops with two graphics cards: use the fast one
+extern "C" {
+__declspec(dllexport) DWORD NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
+    using namespace gcs;
+    Options options = Options::parse();
+    files::init(options.saveFolder);
+    log::open(options.debug || options.quiet);
+    setQuietErrors(options.quiet);
+    installCrashHandler();
+    log::info("Greece Car Simulator %s", GAME_VERSION);
+    if (options.test) {
+        int failed = testPhysics();
+        log::close();
+        return failed;
+    }
+    SDL_SetMainReady();
+    {
+        Game game(options);
+        game.run();
+    }
+    log::info("closed normally");
+    log::close();
+    return 0;
+}

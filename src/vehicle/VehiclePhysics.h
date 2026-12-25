@@ -1,0 +1,115 @@
+// The movement of a car: springs, dampers, tyres, brakes, engine, gearbox, differential, air, stability electronics.
+// Everything is calculated 960 times per second; the numbers of the car come from data/cars/<name>/car.ini.
+#pragma once
+#include "physics/Ground.h"
+#include "physics/PhysicsWorld.h"
+#include "physics/Tyre.h"
+#include "vehicle/Engine.h"
+#include "vehicle/Gearbox.h"
+#include <string>
+
+namespace gcs {
+
+struct CarData {
+    struct Axle { // 0 front, 1 rear
+        TyreData tyre;
+        float track = 1.6f, unsprung = 45, inertia = 1.4f;
+        float spring = 40000, bar = 10000, bump = 3000, rebound = 4500, travelIn = 0.08f, travelOut = 0.09f, rollCentre = 0.08f;
+        float camber = 0, camberGain = 0, toe = 0; // radians
+        float brake = 3000, discMass = 11, discRadius = 0.19f, lift = 0;
+    } axle[2];
+    std::string name;
+    float mass = 1800, frontShare = 0.5f, gravityHeight = 0.5f, wheelbase = 2.8f;
+    Vec3 inertia;
+    float dragArea = 0.75f, topSpeed = 70;
+    float knee = 0.13f, open = 0.4f, bumpStop = 0.04f, antiDive = 0, antiLift = 0, antiSquat = 0;
+    float steeringRatio = 14.6f, steeringLock = 8.2f, ackermann = 0.5f, steeringTrail = 0.028f;
+    float handBrake = 1500, lockMax = 2500, lockPreload = 60;
+    EngineData engine;
+    GearboxData gearbox;
+    void read(const Ini& ini);
+    float gravityZ() const { return -wheelbase * 0.5f + wheelbase * (1 - frontShare); } // centre of mass behind the middle between the axles
+};
+
+enum class Stability { Off, Dynamic, Full }; // DSC off, M Dynamic Mode, DSC
+
+struct CarControls { // of the driver
+    float steering = 0; // angle of the steering wheel in radians, positive to the right
+    float throttle = 0, brake = 0, handBrake = 0;
+    bool shiftUp = false, shiftDown = false; // pressed now, for one step
+    bool manual = false;
+    int programme = 1; // of the gearbox: 0 comfort, 1 sport, 2 sport plus
+    Stability stability = Stability::Full;
+    bool abs = true;
+};
+
+struct WheelState {
+    float steer = 0, camber = 0;
+    float travel = 0, travelSpeed = 0; // m, positive when the spring is pressed together
+    float spin = 0, turned = 0;        // rad/s, rad
+    float load = 0, forceX = 0, forceY = 0;
+    float slipX = 0, slipY = 0, use = 0, slide = 0, grip = 0; // slide: m/s of the rubber over the road, grip: largest force now
+    float brakeTorque = 0, discHeat = 293;          // Nm, K
+    bool absWorks = false;
+    WheelContact contact;
+};
+
+class VehiclePhysics {
+public:
+    static constexpr float kStep = 1.0f / 240.0f;
+    static constexpr int kParts = 4;
+
+    void init(const CarData& data, PhysicsWorld& world, GroundSurface& ground);
+    // On the ground, resting on its springs. position: middle between the axles at the height of the road
+    void place(DVec3 position, Quat rotation, float speed = 0);
+    void step(); // one step of kStep seconds
+    CarControls controls;
+
+    const CarData& data() const { return m_d; }
+    Engine& engine() { return m_engine; }
+    const Engine& engine() const { return m_engine; }
+    Gearbox& gearbox() { return m_gearbox; }
+    const Gearbox& gearbox() const { return m_gearbox; }
+    const WheelState& wheel(int i) const { return m_wheel[i]; }
+
+    DVec3 position() const;  // of the origin of the model
+    Quat rotation() const { return m_body.rotation; }
+    Vec3 velocity() const { return m_body.velocity; }
+    Vec3 spin() const { return m_body.spin; }
+    float speed() const { return m_speed; }           // m/s forwards
+    float sideSpeed() const { return m_side; }        // m/s to the right
+    Vec3 acceleration() const { return m_acceleration; } // felt in the car, m/s2: right, up (without gravity), backwards
+    float yawRate() const { return m_yaw; }           // rad/s, positive to the right
+    float wheelHeight(int i) const;                   // centre of the wheel above the origin of the model
+    float steeringTorque() const { return m_steeringTorque; } // Nm at the steering wheel, for force feedback, positive turns to the right
+    bool absWorks() const { return m_absTime > 0; }
+    bool launching() const { return m_launch && std::fabs(m_speed) < 1; }
+    bool stabilityWorks() const { return m_stabilityTime > 0; }
+    float mass() const { return m_d.mass; }
+    int wheelsOnGround() const;
+
+private:
+    struct Forces {
+        Vec3 force, torque;
+    };
+    void part(float h, bool first, Forces& sum);
+    void electronics(float dt);
+    float suspension(int w, float& barShare) const;
+
+    CarData m_d;
+    PhysicsWorld* m_world = nullptr;
+    GroundSurface* m_ground = nullptr;
+    PhysicsWorld::Motion m_body;
+    Engine m_engine;
+    Gearbox m_gearbox;
+    Tyre m_tyre[4];
+    WheelState m_wheel[4];
+    float m_lastDepth[4] = {}, m_extraBrake[4] = {}, m_trim[4] = {1, 1, 1, 1}, m_brakeLimit[4] = {1e9f, 1e9f, 1e9f, 1e9f};
+    float m_sprungMass = 1600, m_rest[2] = {}, m_hub[2] = {}; // force of the spring at rest, height of the wheel centre at rest
+    float m_speed = 0, m_side = 0, m_yaw = 0, m_allowed = 1, m_absTime = 0, m_stabilityTime = 0, m_limiter = 1, m_traction = 0.95f, m_torqueLimit = 1e9f, m_startLimit = 1e9f;
+    bool m_launch = false;
+    float m_steeringTorque = 0, m_feel = 0;
+    Vec3 m_acceleration;
+};
+
+} // namespace gcs

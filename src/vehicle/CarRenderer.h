@@ -1,0 +1,94 @@
+// Draws the player's car: body, cabin, glass, wheels, steering wheel, lamps, instruments
+#pragma once
+#include "assets/AssetManager.h"
+#include "render/GeometryPool.h"
+#include "render/GraphicsPipeline.h"
+#include <string>
+
+namespace gcs {
+
+struct CarPaint {
+    const char* name; // as in the price list
+    Vec3 colour;      // linear light
+    float flakes;     // share of aluminium flakes, 0 for plain colours
+    Vec3 flop;        // colour of the flakes at flat angles
+    float roughness;
+};
+const std::vector<CarPaint>& carPaints();
+struct CarLeather {
+    const char* name;
+    Vec3 colour;
+};
+const std::vector<CarLeather>& carLeathers();
+
+struct CarLamps { // 0 off, 1 on; indicators: 0 not used, -1 dark half of the blinking, 1 bright half
+    float day = 1, low = 0, high = 0, brake = 0, rear = 0, reverse = 0, left = 0, right = 0;
+    float cabin = 0; // light lines and buttons at night
+    float screens = 0.35f;
+};
+
+struct CarPose { // written by the physics, read by the drawing
+    DVec3 position; // of the origin of the model: on the ground, half way between the axles
+    Quat rotation;
+    struct Wheel {
+        Vec3 centre; // in the car
+        float steer = 0, camber = 0, spin = 0, speed = 0; // radians, radians per second
+        float discHeat = 0;                               // 0 cold .. 1 glowing
+    } wheel[4]; // front left, front right, rear left, rear right
+    float steering = 0; // angle of the steering wheel, positive to the right
+};
+
+class CarRenderer {
+public:
+    void init(Device& device, GraphicsPipeline& pipelines, AssetManager& assets, GeometryPool& geometry);
+    void destroy() { m_parts.clear(); }
+    void upload(); // once, inside a frame
+
+    void setPaint(int paint, int leather);
+    void setScreens(uint32_t dial, uint32_t middle) { m_dial = dial, m_middle = middle; } // numbers of their textures
+    void update(const CarPose& pose, const CarLamps& lamps, bool cut);
+    void drawSurfaces(DVec3 origin);
+    void drawShadow(DVec3 origin);
+    void drawLit(DVec3 origin);
+    void drawGlass(DVec3 origin);
+
+    Vec3 marker(const std::string& name) const; // places on the model: eye, lamps, exhausts
+    Vec3 markerDirection(const std::string& name) const;
+    Vec3 wheelCentre(int w) const { return m_wheelCentre[w]; }
+
+private:
+    enum class Kind { Body, Glass, Steering, Wheel };
+    struct Part {
+        Kind kind = Kind::Body;
+        int wheel = 0;
+        const ModelPart* source = nullptr;
+        MeshRange mesh;
+        Vec3 pivot;
+        Mat4 now, before; // in the car, or for the wheels too
+    };
+    struct Constants { // must match cbuffer Car in shaders/car.hlsl
+        Mat4 world, previous;
+        Vec4 paint, flop, seat, lights, lights2, cabin;
+        uint32_t part[4];
+        Vec4 wheel;
+        uint32_t textures[16];
+    };
+    void bind(const Part& p, DVec3 origin);
+    Mat4 local(const Part& p, const CarPose& pose) const;
+
+    Device* m_device = nullptr;
+    GraphicsPipeline* m_pipelines = nullptr;
+    GeometryPool* m_geometry = nullptr;
+    Model m_model;
+    std::vector<Part> m_parts;
+    Vec3 m_wheelCentre[4], m_axis{0, 0.38f, 0.92f};
+    std::vector<const Texture*> m_textures;
+    CarPose m_pose, m_before;
+    CarLamps m_lamps;
+    int m_paint = 0, m_leather = 0;
+    uint32_t m_dial = 0, m_middle = 0;
+    bool m_first = true, m_uploaded = false;
+    int m_surfacePipe = 0, m_shadowPipe = 0, m_litPipe = 0, m_glassPipe = 0;
+};
+
+} // namespace gcs

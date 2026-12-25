@@ -1,0 +1,270 @@
+#include "vehicle/VehicleSystem.h"
+#include "core/Files.h"
+#include "core/Log.h"
+
+namespace gcs {
+
+void VehicleSystem::init(WorldManager& map) {
+    m_map = &map;
+    m_world = std::make_unique<PhysicsWorld>();
+    m_ground.init(map, *m_world);
+    Ini f;
+    if (!f.load(files::data("cars/bmw_m4_competition_2022/car.ini"))) fatal("data/cars/bmw_m4_competition_2022/car.ini is missing. Unpack the whole folder of the game again.");
+    CarData d;
+    d.read(f);
+    m_physics.init(d, *m_world, m_ground);
+}
+
+void VehicleSystem::destroy() {
+    if (m_world) m_ground.clear();
+    m_world.reset();
+}
+
+void VehicleSystem::reset(DVec3 position, float heading) {
+    m_ground.update(position);
+    Quat q = axisAngle({0, 1, 0}, -heading);
+    // Lay the car on the ground: heights under the four wheels
+    const CarData& d = m_physics.data();
+    Vec3 forward = rotate(q, {0, 0, -1}), right = rotate(q, {1, 0, 0});
+    auto ground = [&](float a, float b) {
+        DVec3 p = position + right * a + forward * b;
+        GroundPoint g = m_ground.at(0, p.x, p.z, 1e9);
+        p.y = g.height > -1e8 ? g.height : m_map->surface(p.x, p.z).height;
+        return p;
+    };
+    float w = d.axle[0].track * 0.5f, l = d.wheelbase * 0.5f;
+    DVec3 fl = ground(-w, l), fr = ground(w, l), rl = ground(-w, -l), rr = ground(w, -l);
+    Vec3 up = normalize(cross((rl - fl) + (rr - fr), (fr - fl) + (rr - rl)));
+    if (up.y < 0) up = -up;
+    Vec3 axis = cross(Vec3{0, 1, 0}, up);
+    float s = length(axis);
+    if (s > 1e-5f) q = normalize(axisAngle(axis, std::asin(clamp(s, 0, 1))) * q);
+    position.y = (fl.y + fr.y + rl.y + rr.y) * 0.25;
+
+    bool running = m_physics.engine().running() || !m_ready;
+    m_physics.engine().reset(running);
+    m_physics.gearbox().reset();
+    m_physics.place(position, q);
+    m_physics.controls = CarControls();
+    m_steering = m_throttle = m_brake = m_still = 0;
+    m_rest = 0;
+    m_hold = true;
+    m_old = m_new = m_pose = capture();
+    m_ready = true;
+}
+
+CarPose VehicleSystem::capture() const {
+    CarPose p;
+    p.position = m_physics.position();
+    p.rotation = m_physics.rotation();
+    const CarData& d = m_physics.data();
+    for (int i = 0; i < 4; i++) {
+        const WheelState& w = m_physics.wheel(i);
+        CarPose::Wheel& o = p.wheel[i];
+        o.centre = {(i & 1 ? 0.5f : -0.5f) * d.axle[i / 2].track, m_physics.wheelHeight(i), (i / 2 ? 0.5f : -0.5f) * d.wheelbase};
+        o.steer = w.steer;
+        o.camber = -w.camber;
+        o.spin = w.turned;
+        o.speed = w.spin;
+        o.discHeat = smoothstep(780, 1250, w.discHeat);
+    }
+    p.steering = m_physics.controls.steering;
+    return p;
+}
+
+CarStep VehicleSystem::listen() {
+    CarStep s;
+    Engine& e = m_physics.engine();
+    s.rpm = e.rpm();
+    s.load = e.load();
+    s.pedal = m_throttle;
+    s.turbo = e.turboSpeed();
+    s.boost = e.boost();
+    s.air = e.airFlow();
+    s.blowOff = e.takeBlowOff();
+    s.running = e.running();
+    s.cranking = e.cranking();
+    s.shifting = m_physics.gearbox().shifting();
+    s.speed = m_physics.speed();
+    for (int i = 0; i < 4; i++) {
+        const WheelState& w = m_physics.wheel(i);
+        s.wheel[i] = {w.load, w.slide, w.use, w.contact.water, uint8_t(w.contact.ground), w.contact.touches};
+    }
+    return s;
+}
+
+bool VehicleSystem::select(Selector s) {
+    if (m_physics.gearbox().selector() == Selector::Park && s != Selector::Park && m_physics.controls.brake < 0.05f && std::fabs(m_physics.speed()) < 0.5f) m_hold = true; // the brake holds until the driver goes
+    return m_physics.gearbox().select(s, m_physics.speed());
+}
+
+void VehicleSystem::startEngine() {
+    Engine& e = m_physics.engine();
+    if (!e.running() && !e.cranking() && fuel > 0) e.start();
+}
+
+void VehicleSystem::toggleEngine() {
+    Engine& e = m_physics.engine();
+    if (e.running() || e.cranking()) {
+        e.stop();
+        if (std::fabs(m_physics.speed()) < 1) m_physics.gearbox().select(Selector::Park, m_physics.speed());
+    } else {
+        startEngine();
+    }
+}
+
+void VehicleSystem::indicator(int side) {
+    m_indicator = m_indicator == side ? 0 : side;
+    m_blink = 0;
+    m_turnedBack = 0;
+}
+
+Collision VehicleSystem::takeCollision() {
+    Collision c = m_hit;
+    m_hit = Collision();
+    return c;
+}
+
+void VehicleSystem::drive(const DriverInput& in, const DrivingSettings& settings, float dt) {
+    const CarData& d = m_physics.data();
+    CarControls& c = m_physics.controls;
+    Gearbox& box = m_physics.gearbox();
+    float v = m_physics.speed(), fast = std::fabs(v);
+    float throttle = in.throttle, brake = in.brake;
+
+    // The selector follows the pedals: brake at standstill goes to R, the pedals change places there
+    if (settings.keySelector) {
+        bool back = box.selector() == Selector::Reverse;
+        float forwards = in.throttle, backwards = in.brake;
+        if (back) std::swap(throttle, brake);
+        m_still = fast < 0.4f ? m_still + dt : 0;
+        if (forwards > 0.05f && box.selector() != Selector::Drive && v > -1.2f) box.select(Selector::Drive, std::max(v, -1.0f));
+        else if (backwards > 0.4f && !back && m_still > 0.35f && forwards < 0.05f) box.select(Selector::Reverse, v);
+        if (forwards > 0.05f || backwards > 0.4f) startEngine();
+    }
+
+    // Keys know only on and off: move the pedals like a foot
+    if (in.digital) {
+        m_throttle = approach(m_throttle, throttle, dt * (throttle > m_throttle ? 3.6f : 9.0f));
+        m_brake = approach(m_brake, brake, dt * (brake > m_brake ? 4.5f : 10.0f));
+    } else {
+        m_throttle = throttle;
+        m_brake = brake;
+    }
+    // The car stays where it stopped until the driver goes (Auto Hold)
+    if (fast < 0.25f && m_brake > 0.15f && m_throttle < 0.02f) m_hold = true;
+    if (m_throttle > 0.03f || fast > 1.5f) m_hold = false;
+
+    // Steering wheel
+    float wanted;
+    if (in.wheel) {
+        wanted = clamp(in.steer * in.wheelRange, -d.steeringLock, d.steeringLock);
+        m_steering = wanted;
+    } else {
+        // Not more than the front tyres can use at this speed
+        float useful = d.wheelbase * 9.81f * 1.0f / std::max(v * v, 1.0f) + 0.105f;
+        float most = std::min(d.steeringLock, useful * d.steeringRatio);
+        float value = in.digital ? in.steer : in.steer * (0.35f + 0.65f * std::fabs(in.steer));
+        wanted = value * most;
+        if (settings.steeringHelp && v > 5) { // steer into a slide
+            float drift = std::atan2(m_physics.sideSpeed(), v), over = std::max(std::fabs(drift) - 0.035f, 0.0f) * sign(drift);
+            wanted += over * 0.85f * d.steeringRatio * smoothstep(5, 10, v);
+        }
+        wanted = clamp(wanted, -d.steeringLock, d.steeringLock);
+        float speed = (in.digital ? 9.0f : 14.0f) / (1 + fast * 0.012f); // rad/s of the steering wheel
+        bool returning = std::fabs(wanted) < std::fabs(m_steering) || wanted * m_steering < 0;
+        float step = speed * (returning ? 1.35f : 1.0f) * dt;
+        float smoothed = damp(m_steering, wanted, in.digital ? 0.055f : 0.03f, dt);
+        m_steering = approach(m_steering, smoothed, step);
+    }
+
+    c.steering = m_steering;
+    c.throttle = m_throttle;
+    c.brake = m_hold ? std::max(m_brake, 0.35f) : m_brake;
+    c.handBrake = in.handBrake;
+    c.manual = !settings.automatic;
+    c.programme = settings.programme;
+    c.stability = settings.stability;
+    c.abs = settings.abs;
+    if (m_up) c.shiftUp = true;
+    if (m_down) c.shiftDown = true;
+    m_up = m_down = false;
+}
+
+void VehicleSystem::updateLamps(float dt) {
+    CarLamps& l = m_lampsNow;
+    bool on = m_physics.engine().running() || m_lights > 1;
+    bool low = m_lights == 3 || (m_lights == 0 && m_physics.engine().running() && m_dark > 0.12f);
+    auto fade = [&](float& v, float target, float half) { v = damp(v, target, half, dt); }; // LEDs of this car fade a little
+    fade(l.low, low ? 1.0f : 0.0f, 0.04f);
+    fade(l.high, (low && m_high) || m_flash ? 1.0f : 0.0f, 0.03f);
+    fade(l.day, on && m_lights != 1 ? (low ? 0.45f : 1.0f) : 0.0f, 0.05f);
+    fade(l.rear, low || m_lights == 2 ? 1.0f : 0.0f, 0.05f);
+    bool braking = m_physics.controls.brake > 0.04f && (m_physics.gearbox().selector() != Selector::Park);
+    fade(l.brake, braking ? 1.0f : 0.0f, 0.018f);
+    fade(l.reverse, m_physics.gearbox().selector() == Selector::Reverse && m_physics.engine().running() ? 1.0f : 0.0f, 0.03f);
+    // Indicators, 90 times a minute; they end by themselves when the steering wheel turns back
+    if (m_indicator) {
+        m_blink = std::fmod(m_blink + dt, 0.667f);
+        if (m_indicator != 2) {
+            float turned = m_steering * float(m_indicator);
+            m_turnedBack = std::max(m_turnedBack, turned);
+            if (m_turnedBack > 1.6f && turned < m_turnedBack - 1.3f) m_indicator = 0;
+        }
+    }
+    bool lit = m_blink < 0.36f;
+    auto side = [&](int s) { return m_indicator == s || m_indicator == 2 ? (lit ? 1.0f : -1.0f) : 0.0f; };
+    l.left = side(-1);
+    l.right = side(1);
+    bool power = m_physics.engine().running();
+    fade(l.cabin, power ? saturate((m_dark - 0.10f) * 2.5f) : 0.0f, 0.3f);
+    fade(l.screens, power ? lerp(2.0f, 0.8f, saturate(m_dark * 1.2f)) : 0.0f, 0.25f);
+}
+
+void VehicleSystem::update(const DriverInput& input, const DrivingSettings& settings, float dt) {
+    if (!m_ready) return;
+    bool ground = m_ground.update(m_physics.position());
+    m_rest += dt;
+    int steps = 0;
+    const float h = VehiclePhysics::kStep;
+    if (!ground) m_rest = std::min(m_rest, h); // never drive into a part of the map that is not there yet
+    while (m_rest >= h) {
+        m_rest -= h;
+        if (++steps > 60) { // the computer is far too slow: slow motion instead of a standstill
+            m_rest = 0;
+            break;
+        }
+        if (!ground) break;
+        m_old = m_new;
+        drive(input, settings, h);
+        m_physics.step();
+        const Collision& hit = m_world->collision();
+        if (hit.speed > m_hit.speed) m_hit = hit;
+        else m_hit.slide = std::max(m_hit.slide, hit.slide);
+        m_new = capture();
+        if (heard.size() < 480) heard.push_back(listen());
+        double way = double(std::fabs(m_physics.speed()) * h) * 0.001;
+        odometer += way;
+        trip += float(way);
+    }
+    // Petrol: 0.745 kg per litre
+    float used = m_physics.engine().fuelUsed;
+    fuel = std::max(fuel - std::max(used - m_fuelUsed, 0.0f) / (0.745f * tank()), 0.0f);
+    m_fuelUsed = used;
+    if (fuel <= 0 && (m_physics.engine().running() || m_physics.engine().cranking())) m_physics.engine().stop();
+    // Between the last two steps, so the picture is smooth at every frame rate
+    float t = saturate(m_rest / h);
+    m_pose = m_new;
+    m_pose.position = m_old.position + (m_new.position - m_old.position) * t;
+    m_pose.rotation = nlerp(m_old.rotation, m_new.rotation, t);
+    for (int i = 0; i < 4; i++) {
+        CarPose::Wheel &a = m_old.wheel[i], &b = m_new.wheel[i], &o = m_pose.wheel[i];
+        o.centre = lerp(a.centre, b.centre, t);
+        o.steer = lerp(a.steer, b.steer, t);
+        o.spin = a.spin + wrapAngle(b.spin - a.spin) * t;
+    }
+    m_pose.steering = lerp(m_old.steering, m_new.steering, t);
+    updateLamps(dt);
+}
+
+} // namespace gcs

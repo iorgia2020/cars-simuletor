@@ -1,0 +1,14 @@
+{
+  "version": 3,
+  "configurePresets": [
+    { "name": "vs2022", "displayName": "Visual Studio 2022 (x64)", "generator": "Visual Studio 17 2022", "architecture": "x64", "binaryDir": "${sourceDir}/out/vs2022" },
+    { "name": "mingw-release", "displayName": "MinGW-w64 on Linux, optimized", "generator": "Ninja", "binaryDir": "${sourceDir}/out/mingw-release", "toolchainFile": "cmake/mingw-w64.cmake", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" } },
+    { "name": "mingw-debug", "displayName": "MinGW-w64 on Linux, development", "generator": "Ninja", "binaryDir": "${sourceDir}/out/mingw-debug", "toolchainFile": "cmake/mingw-w64.cmake", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" } }
+  ],
+  "buildPresets": [
+    { "name": "development", "configurePreset": "vs2022", "configuration": "Debug" },
+    { "name": "release", "configurePreset": "vs2022", "configuration": "Release" },
+    { "name": "mingw-release", "configurePreset": "mingw-release" },
+    { "name": "mingw-debug", "configurePreset": "mingw-debug" }
+  ]
+}

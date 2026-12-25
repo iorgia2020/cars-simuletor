@@ -1,0 +1,727 @@
+"""Models everything that stands along Greek streets: lamps, traffic lights, signs, bus stops, water heaters on the roofs ...
+All of it is made here from real sizes, in three steps of detail.
+usage: build_props.py            writes game/data/props/props.gcm"""
+import os
+import struct
+import sys
+
+import numpy as np
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+from meshkit import Mesh, disc, polygon, rounded, turn  # noqa: E402
+
+# must match shaders/prop.hlsl
+STEEL, PAINT, CONCRETE, WOOD, PANE, LAMP, SIGNAL, SIGN, SPEED, CURVE, FAN, ABSORBER, DARKGLASS, BOARD, LITBOARD, LED, OWN, BLADE, BAR, LANE = range(20)
+# must match enum in src/world/map/CellBuilder.h
+KIND = dict(lamp=1, lamp_big=2, signal=3, stop=4, yield_=5, bus=6, pylon=7, solar=8, tank=9, antenna=10, limit=11, curve=12, bench=13, bin=14, shrine=15, kiosk=17, km=19, ac=24, fuel=26, totem=27, wind=28, lighthouse=29, toll_booth=32, toll_arm=33, toll_cushion=34, toll_light=35, rio1=36, rio2=37, rio3=38, rio4=39)
+GALV, BLACK, WHITE, DARK, GREY = (0.52, 0.54, 0.55), (0.018, 0.019, 0.02), (0.74, 0.74, 0.72), (0.055, 0.06, 0.065), (0.30, 0.31, 0.32)
+CELL = dict(stop=0, right=1, left=2, yield_=3, bus=4, crossing=5, parking=6, no_parking=7, no_entry=8, one_way=9, roundabout=10, kiosk=11, poster=12)
+
+
+def pick(d, *values):
+    return values[min(d, len(values) - 1)]
+
+
+def arc(p0, p1, p2, steps):  # curve from p0 to p2 that bends towards p1
+    t = np.linspace(0, 1, steps + 1)[:, None]
+    return (1 - t) ** 2 * np.array(p0) + 2 * t * (1 - t) * np.array(p1) + t ** 2 * np.array(p2)
+
+
+def pole_foot(m, d, r, hatch=True):
+    if d > 1:
+        return
+    m.box((0, 0.012, 0), (r * 4.4, 0.024, r * 4.4), GALV, STEEL, 0.004)
+    if d == 0:
+        for x in (-1, 1):
+            for z in (-1, 1):
+                m.tube([(x * r * 1.75, 0.02, z * r * 1.75), (x * r * 1.75, 0.055, z * r * 1.75)], 0.011, GALV, STEEL, 6, flat=True)
+                m.tube([(x * r * 1.75, 0.05, z * r * 1.75), (x * r * 1.75, 0.075, z * r * 1.75)], 0.006, GALV, STEEL, 6)
+        if hatch:  # small door with the fuses
+            m.box((0, 0.75, r * 0.94), (r * 1.15, 0.34, 0.012), GALV, STEEL, 0.004)
+            m.tube([(0, 0.62, r * 0.94), (0, 0.62, r * 0.94 + 0.012)], 0.006, BLACK, PAINT, 6, extra=0.4)
+
+
+def luminaire(m, d, at, length, width, colour):  # a modern flat street light, pointing to -z
+    steps = pick(d, 8, 5, 3)
+    rings = []
+    for k in range(steps + 1):
+        t = k / steps
+        w = width * (0.42 + 0.58 * np.sin(np.pi * min(0.10 + 0.72 * t, 1.0)) ** 0.7) * (1 if t < 0.9 else 1 - (t - 0.9) * 2.6)
+        h = 0.085 * (1.0 - 0.62 * t) + 0.014
+        z = -length * t
+        o = rounded(w, h, h * 0.42, pick(d, 3, 1, 1))
+        rings.append(np.c_[-o[:, 0], o[:, 1] + 0.02 * (1 - t), np.full(len(o), z)] + at)
+    m.loft(rings, colour, PAINT, extra=0.42)
+    m.box(np.array(at) + (0, -0.030, -length * 0.60), (width * 0.68, 0.010, length * 0.52), (0.80, 0.80, 0.78), LAMP, 0.003 if d == 0 else 0, skip=('y+',))
+    if d == 0:
+        for k in range(5):  # cooling ribs
+            m.box(np.array(at) + ((k - 2) * width * 0.12, 0.030, -length * 0.38), (0.006, 0.030, length * 0.34), colour, PAINT, extra=0.42)
+
+
+def lamp(d, H=6.2, arm=1.1, r0=0.072, r1=0.036, length=0.52, width=0.22):
+    m = Mesh()
+    s = pick(d, 16, 8, 5)
+    top = H - 0.42
+    m.tube([(0, 0, 0), (0, top * 0.5, 0), (0, top, 0)], [r0, (r0 + r1) / 2, r1], GALV, STEEL, s)
+    if d < 2:
+        m.tube([(0, top - 0.16, 0), (0, top + 0.02, 0)], r1 * 1.22, GALV, STEEL, s)
+    back = arm - length * 0.60  # the light sits above the place that src/world/map/RoadSurface.cpp gives to the lighting
+    bend = arc((0, top, 0), (0, H + 0.02, -0.02), (0, H + 0.045, -back - 0.05), pick(d, 10, 5, 3))
+    m.tube(bend, [r1 * (1 - 0.3 * k / (len(bend) - 1)) for k in range(len(bend))], GALV, STEEL, s)
+    luminaire(m, d, (0, H + 0.035, -back), length, width, (0.33, 0.34, 0.35))
+    pole_foot(m, d, r0)
+    return m
+
+
+def lens(m, d, at, r, number, facing=None, hood=True):  # one light of a traffic light, looks to -z
+    f = np.eye(3) if facing is None else facing
+    s = pick(d, 28, 14, 8)
+    look = f @ turn((1, 0, 0), -90)
+    m.lathe([(r, 0.0), (r * 0.75, r * 0.13), (r * 0.40, r * 0.21), (0, r * 0.24)], (0.5, 0.5, 0.5), SIGNAL, s, at, look, number)
+    if d < 2:
+        m.lathe([(r * 1.14, -0.004), (r * 1.14, 0.016), (r * 1.0, 0.016), (r * 1.0, -0.004)], BLACK, PAINT, s, at, look, 0.38)
+    if hood and d < 2:  # keeps the sun away
+        n = pick(d, 18, 9)
+        outer, inner = [], []
+        for a in np.radians(np.linspace(-25, 205, n + 1)):
+            reach = r * (1.95 if d == 0 else 1.8) * (0.42 + 0.58 * max(np.sin(a), 0) ** 0.6)
+            outer.append([[np.cos(a) * r * 1.10, np.sin(a) * r * 1.10, 0], [np.cos(a) * r * 1.10, np.sin(a) * r * 1.10 - 0.012, -reach]])
+        o = np.array(outer)
+        q, t = o.reshape(-1, 3) @ f.T + at, []
+        for k in range(n):
+            t += [[2 * k, 2 * k + 1, 2 * k + 3], [2 * k, 2 * k + 3, 2 * k + 2]]
+        nn = np.array([[np.cos(a), np.sin(a), 0] for a in np.radians(np.linspace(-25, 205, n + 1)) for _ in range(2)]) @ f.T
+        t = np.array(t)
+        m.put(q, nn, t, BLACK, PAINT, extra=0.42)
+        m.put(q - nn * 0.003, -nn, t[:, ::-1], BLACK, PAINT, extra=0.6)
+
+
+def signal(d):
+    m = Mesh()
+    s = pick(d, 16, 8, 5)
+    m.tube([(0, 0, 0), (0, 3.62, 0)], 0.057, GALV, STEEL, s)
+    if d == 0:
+        m.lathe([(0.060, 0), (0.060, 0.02), (0.03, 0.045), (0, 0.05)], BLACK, PAINT, 16, (0, 3.61, 0), extra=0.5)
+    pole_foot(m, d, 0.057, True)
+    # board behind the lights with a white edge
+    for w, h, z, c in ((0.62, 1.22, -0.135, WHITE), (0.57, 1.17, -0.139, BLACK)) if d < 2 else ((0.60, 1.20, -0.137, BLACK),):
+        m.plate(rounded(w, h, 0.07, pick(d, 6, 3, 1)), 0.004, c, (PAINT, 0.4, c), (PAINT, 0.5, GREY), (PAINT, 0.4, c), (turn((0, 1, 0), 180), np.array([0, 2.98, z])))
+    m.box((0, 2.98, -0.165), (0.29, 0.92, 0.13), BLACK, PAINT, pick(d, 0.03, 0.03, 0), extra=0.42)
+    for i in range(3):
+        lens(m, d, (0, 3.28 - 0.30 * i, -0.231), 0.100, i)
+    if d < 2:
+        for y in (2.68, 3.28):  # clamps
+            m.box((0, y, -0.075), (0.07, 0.05, 0.12), DARK, PAINT, 0.006, extra=0.5)
+        # small lights at the height of the driver's window
+        m.box((0.0, 1.78, -0.105), (0.12, 0.37, 0.09), BLACK, PAINT, 0.012, extra=0.42)
+        for i in range(3):
+            lens(m, d, (0, 1.90 - 0.115 * i, -0.151), 0.042, i, hood=d == 0)
+        m.box((0.075, 1.12, 0), (0.05, 0.16, 0.10), (0.55, 0.40, 0.03), PAINT, 0.01, extra=0.5)  # push button for people on foot
+        m.tube([(0.10, 1.10, 0), (0.108, 1.10, 0)], 0.02, (0.4, 0.02, 0.02), PAINT, pick(d, 14, 8), extra=0.35)
+    return m
+
+
+def cell_uv(half_w, half_h):
+    # the front of a sign looks to -z after half a turn: what is right on the picture is at -x
+    return lambda q: np.c_[q[:, 0] / (2 * half_w) + 0.5, 0.5 - q[:, 1] / (2 * half_h)]
+
+
+def sign_face(m, d, outline, half, y, number, material=SIGN, z=-0.045):
+    m.plate(outline, 0.004, WHITE, (material, number, WHITE), (PAINT, 0.45, GREY), (PAINT, 0.45, GREY), (turn((0, 1, 0), 180), np.array([0, y, z])), cell_uv(*half))
+    if d == 0:
+        for o in (0.45, -0.45):  # rails on the back and the clamps around the post
+            m.box((0, y + o * half[1], z + 0.012), (half[0] * 1.25, 0.032, 0.016), GREY, STEEL, 0.003)
+            m.tube([(0, y + o * half[1] - 0.016, 0), (0, y + o * half[1] + 0.016, 0)], 0.034, GREY, STEEL, 14)
+
+
+def post(m, d, height, r=0.030):
+    m.tube([(0, 0, 0), (0, height, 0)], r, GALV, STEEL, pick(d, 14, 7, 4), caps=d < 2)
+    if d == 0:
+        m.lathe([(0.075, 0), (0.07, 0.012), (r, 0.03)], (0.33, 0.32, 0.30), CONCRETE, 14)
+        m.lathe([(r * 1.12, -0.012), (r * 1.12, 0.010), (0, 0.016)], BLACK, PAINT, 14, (0, height, 0), extra=0.6)
+
+
+def stop(d):
+    m, r = Mesh(), 0.375
+    a = np.radians(22.5 + 45 * np.arange(8))
+    post(m, d, 2.70)
+    sign_face(m, d, polygon(np.c_[np.cos(a), np.sin(a)] * r / np.cos(np.pi / 8), 0.02, pick(d, 3, 1, 1)), (r, r), 2.34, CELL['stop'])
+    return m
+
+
+def yield_(d):
+    m, w = Mesh(), 0.45
+    h = w * np.sqrt(3)
+    post(m, d, 2.62)
+    sign_face(m, d, polygon([(-w, h / 2), (0, -h / 2), (w, h / 2)], 0.045, pick(d, 5, 2, 1)), (w, w), 2.30, CELL['yield_'])
+    return m
+
+
+def limit(d):
+    m = Mesh()
+    post(m, d, 2.64)
+    sign_face(m, d, disc(0.33, pick(d, 40, 20, 10)), (0.33, 0.33), 2.30, 0, SPEED)
+    return m
+
+
+def curve(d):
+    m = Mesh()
+    post(m, d, 1.52)
+    sign_face(m, d, rounded(0.60, 0.60, 0.035, pick(d, 4, 2, 1)), (0.30, 0.30), 1.20, 0, CURVE)
+    return m
+
+
+def bus(d):  # the open side looks to the street, -z
+    m = Mesh()
+    steel, W, D = (0.075, 0.085, 0.095), 3.9, 1.35
+    x0, x1, z0, z1, H = -W / 2, W / 2, -0.62, -0.62 + D, 2.42
+    s = 0.07
+    for x in (x0 + 0.06, 0.0, x1 - 0.06):
+        m.box((x, H / 2, z1 - 0.05), (s, H, s), steel, PAINT, 0.008 if d == 0 else 0, extra=0.35)
+    for x in (x0 + 0.06, x1 - 0.06):
+        m.box((x, H / 2, z0 + 0.32), (s, H, s), steel, PAINT, 0.008 if d == 0 else 0, extra=0.35)
+    # roof: slightly curved, light grey below
+    n = pick(d, 12, 6, 2)
+    t = np.linspace(-1, 1, n + 1)
+    up = np.c_[(z0 - 0.10 + z1 + 0.08) / 2 + t * (D + 0.18) / 2, H + 0.05 + 0.10 * (1 - t * t)]
+    ring = lambda x: np.array([[x, y, z] for z, y in up] + [[x, y - 0.055, z] for z, y in up[::-1]])
+    m.loft([ring(x0 - 0.10), ring(x1 + 0.10)], (0.36, 0.38, 0.40), PAINT, 'strip', extra=0.4)
+    if d < 2:
+        for x in np.linspace(x0 + 0.06, x1 - 0.06, 3):
+            m.box((x, H + 0.01, (z0 + z1) / 2 + 0.05), (0.05, 0.07, D - 0.15), steel, PAINT, extra=0.35)
+        m.box((0, H - 0.10, z0 + 0.32), (W - 0.1, 0.16, 0.05), steel, PAINT, 0.006, extra=0.35, faces={'z-': (PAINT, 0.35, (0.02, 0.06, 0.20))})
+    for a, b in ((x0 + 0.10, -0.04), (0.04, x1 - 0.10)):  # panes at the back
+        m.box(((a + b) / 2, 1.28, z1 - 0.05), (b - a, 1.85, 0.010), (0.5, 0.6, 0.58), PANE)
+        if d == 0:
+            for y in (0.33, 2.23):
+                m.box(((a + b) / 2, y, z1 - 0.05), (b - a, 0.05, 0.035), steel, PAINT, 0.004, extra=0.35)
+    m.box((x0 + 0.06, 1.28, (z0 + 0.32 + z1) / 2), (0.010, 1.85, D - 0.45), (0.5, 0.6, 0.58), PANE)
+    # box with two posters and light inside
+    zc = (z0 + 0.32 + z1) / 2 - 0.03
+    m.box((x1 - 0.06, 1.18, zc), (0.17, 1.98, 1.30), steel, PAINT, 0.02 if d == 0 else 0, extra=0.35)
+    for side, rot in ((-1, turn((0, 1, 0), -90)), (1, turn((0, 1, 0), 90))):
+        m.plate(rounded(1.13, 1.70, 0.02, 1), 0.004, WHITE, (SIGN, CELL['poster'] + (0 if side < 0 else 1), WHITE), (PAINT, 0.4, BLACK), (PAINT, 0.4, BLACK),
+                (rot, np.array([x1 - 0.06 + side * 0.088, 1.22, zc])), lambda q: np.c_[q[:, 0] / 1.70 + 0.5, 0.5 - q[:, 1] / 1.70])
+    # bench
+    for k in range(pick(d, 6, 1, 1)):
+        n = pick(d, 6, 1, 1)
+        w = 0.38 / n
+        m.box((-0.75, 0.46, z1 - 0.50 + (k + 0.5) * w), (1.9, 0.028, w - (0.014 if d == 0 else 0)), (0.42, 0.24, 0.11), WOOD, 0.006 if d == 0 else 0)
+    for x in (-1.5, -0.05):
+        m.box((x, 0.23, z1 - 0.31), (0.05, 0.44, 0.34), steel, PAINT, 0.006 if d == 0 else 0, extra=0.4)
+    # pole with the sign of the stop
+    m.add(_bus_pole(d), (x0 - 0.45, 0, z0 + 0.15))
+    return m
+
+
+def _bus_pole(d):
+    m = Mesh()
+    m.tube([(0, 0, 0), (0, 2.85, 0)], 0.035, (0.05, 0.12, 0.30), PAINT, pick(d, 14, 7, 4), extra=0.4)
+    for s, rot in ((1, turn((0, 1, 0), 180)), (-1, np.eye(3))):
+        m.plate(rounded(0.46, 0.46, 0.03, pick(d, 3, 1, 1)), 0.004, WHITE, (SIGN, CELL['bus'], WHITE), (PAINT, 0.4, GREY), (PAINT, 0.4, GREY), (rot @ turn((0, 1, 0), 90), np.array([0.004 * s, 2.55, -0.27])),
+                lambda q: np.c_[q[:, 0] / 0.46 + 0.5, 0.5 - q[:, 1] / 0.46])
+    if d < 2:
+        m.box((0, 1.45, -0.045), (0.32, 0.46, 0.02), WHITE, PAINT, 0.004, extra=0.4)  # timetable
+    return m
+
+
+def bar(m, a, b, w, colour=GALV, material=STEEL):
+    a, b = np.array(a, float), np.array(b, float)
+    z = (b - a) / np.linalg.norm(b - a)
+    x = np.cross([0, 1, 0] if abs(z[1]) < 0.95 else [1, 0, 0], z)
+    x /= np.linalg.norm(x)
+    m.box((a + b) / 2, (w, w, np.linalg.norm(b - a)), colour, material, rot=np.c_[x, np.cross(z, x), z], skip=('z+', 'z-'))
+
+
+def pylon(d):
+    m = Mesh()
+    ys = pick(d, [0, 3.2, 6.2, 9.0, 11.6, 14.0, 16.2, 18.2, 20, 22, 24.5, 27, 29], [0, 5.0, 9.5, 13.5, 17.0, 20.0, 24.5, 29.0], [0, 10, 20, 29])
+    width = lambda y: 3.0 + (0.9 - 3.0) * min(y / 20, 1)
+    C = np.array([(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)], float)
+    for y0, y1 in zip(ys[:-1], ys[1:]):
+        a, b = width(y0), width(y1)
+        for q in range(4):
+            s0, s1 = C[q], C[(q + 1) % 4]
+            P, Y = np.array([0, y0, 0]), np.array([0, y1, 0])
+            bar(m, s0 * a + P, s0 * b + Y, 0.11)
+            bar(m, s0 * a + P, s1 * b + Y, 0.055)
+            bar(m, s1 * a + P, s0 * b + Y, 0.055)
+            if d == 0 and y0 > 0:
+                bar(m, s0 * a + P, s1 * a + P, 0.05)
+    for y in (20.0, 24.5, 29.0):
+        for s in (-1, 1):
+            for z in (-0.9, 0.9):
+                bar(m, (0.9 * s, y, z), (5.5 * s, y + 0.3, 0), 0.07)
+                bar(m, (0.9 * s, min(y + 1.4, 29.6), z), (5.5 * s, y + 0.3, 0), 0.05)
+            if d < 2:  # string of glass insulators
+                k = pick(d, 9, 3)
+                for j in range(k):
+                    m.lathe([(0.03, 0), (0.13, 0.03), (0.12, 0.05), (0.03, 0.10)], (0.10, 0.17, 0.14), PAINT, pick(d, 12, 6), (5.4 * s, y + 0.1 - (j + 1) * 1.35 / k, 0), extra=0.15)
+    return m
+
+
+def solar(d):  # water heater: collectors look to the south (+z), the tank lies behind them
+    m = Mesh()
+    s, tilt = pick(d, 24, 12, 7), turn((1, 0, 0), 38)
+    c = np.array([0, 0.66, 0.30])
+    for x in (-0.50, 0.50):
+        m.box(c + (x, 0, 0), (0.97, 0.085, 1.42), (0.45, 0.46, 0.47), STEEL, 0.006 if d == 0 else 0, tilt, faces={'y+': (ABSORBER, 0, (0.012, 0.018, 0.035))})
+        if d < 2:  # frame that stands a little above the glass
+            for a, b, w, l in ((0, -0.70, 0.97, 0.03), (0, 0.70, 0.97, 0.03), (-0.475, 0, 0.025, 1.42), (0.475, 0, 0.025, 1.42)):
+                m.box(c + (x, 0, 0) + tilt @ np.array([a, 0.047, b]), (w, 0.012, l), (0.50, 0.51, 0.52), STEEL, rot=tilt)
+    y, z, r, l = 1.16, -0.42, 0.27, 1.62
+    side = turn((0, 0, 1), 90)
+    m.lathe([(0.0, -l / 2 - 0.035), (r * 0.80, -l / 2 - 0.03), (r, -l / 2 + 0.02), (r, l / 2 - 0.02), (r * 0.80, l / 2 + 0.03), (0, l / 2 + 0.035)], (0.66, 0.67, 0.67), PAINT, s, (0, y, z), side, 0.32)
+    if d == 0:
+        for x in (-1, 1):
+            m.lathe([(r * 1.012, -0.03), (r * 1.012, 0.03)], (0.05, 0.05, 0.055), PAINT, s, (x * (l / 2 - 0.05), y, z), side, 0.45)
+    for x in (-0.70, 0.70):  # stand of angle steel
+        w = 0.032
+        bar(m, (x, 0, 0.92), (x, 1.05, -0.42), w)
+        bar(m, (x, 0, -0.70), (x, 1.05, -0.62), w)
+        bar(m, (x, 0, -0.14), (x, 0.92, -0.26), w)
+        if d < 2:
+            bar(m, (x, 0.02, 0.92), (x, 0.02, -0.70), w)
+            bar(m, (x, 0.88, -0.66), (x, 0.88, -0.18), w)
+    if d < 2:
+        bar(m, (-0.70, 0.45, -0.665), (0.70, 0.95, -0.625), 0.028)
+        n = pick(d, 10, 5)
+        for p in ([(0.95, 1.12, -0.30), (0.95, 1.18, -0.42), (0.83, 1.18, -0.42)], [(-0.96, 0.24, 0.82), (-1.02, 0.45, 0.4), (-0.98, 0.90, -0.42), (-0.80, 0.95, -0.42)]):
+            m.tube([(0.96, 1.08, -0.22)] + p if p[0][0] > 0 else p, 0.017, BLACK, PAINT, n, extra=0.7)
+        m.tube([(-0.5, 0.95, -0.48), (-0.5, 0.03, -0.62), (-0.5, 0.02, -1.0)], 0.012, (0.40, 0.17, 0.08), PAINT, 8, extra=0.4)
+    return m
+
+
+def tank(d):
+    m, s = Mesh(), pick(d, 28, 14, 8)
+    c = (0.60, 0.60, 0.57)
+    m.lathe([(0.0, 0.10), (0.44, 0.10), (0.48, 0.14)] + ([(0.48, 0.40), (0.495, 0.43), (0.48, 0.46), (0.48, 0.72), (0.495, 0.75), (0.48, 0.78)] if d == 0 else []) + [(0.48, 1.12), (0.44, 1.22), (0.22, 1.30), (0.20, 1.34), (0.0, 1.35)], c, PAINT, s, extra=0.5)
+    if d < 2:
+        for x in (-0.32, 0.32):
+            m.box((x, 0.05, 0), (0.12, 0.10, 0.9), (0.30, 0.29, 0.27), CONCRETE)
+        m.tube([(0.46, 0.20, 0), (0.60, 0.20, 0), (0.62, 0.02, 0)], 0.014, (0.4, 0.17, 0.08), PAINT, 8, extra=0.4)
+    return m
+
+
+def antenna(d):
+    m, s = Mesh(), pick(d, 8, 5, 3)
+    al = (0.55, 0.56, 0.57)
+    m.tube([(0, 0, 0), (0, 2.9, 0)], 0.021, GALV, STEEL, s)
+    m.tube([(0, 2.62, -0.75), (0, 2.62, 0.60)], 0.010, al, STEEL, 4)
+    for i in range(pick(d, 9, 9, 5)):
+        k = i * (1 if d < 2 else 2)
+        m.tube([(-0.34 + k * 0.018, 2.635, -0.70 + k * 0.155), (0.34 - k * 0.018, 2.635, -0.70 + k * 0.155)], 0.005 if d < 2 else 0.008, al, STEEL, 4, caps=False)
+    if d == 0:
+        for y in (0.4, 1.0):
+            m.box((0, y, 0.03), (0.09, 0.04, 0.03), GALV, STEEL, 0.004)
+        m.box((0, 2.60, 0.03), (0.07, 0.09, 0.05), BLACK, PAINT, 0.006, extra=0.5)
+        m.tube([(0.02, 2.58, 0.03), (0.05, 2.3, 0.02), (0.03, 0.05, 0.02)], 0.004, BLACK, PAINT, 5, extra=0.6)
+    return m
+
+
+def bench(d):  # looks to +z
+    m, brown, iron = Mesh(), (0.30, 0.155, 0.07), (0.018, 0.028, 0.022)
+    if d < 2:
+        for k in range(4):
+            m.box((0, 0.445, -0.20 + k * 0.112), (1.78, 0.034, 0.096), brown, WOOD, 0.007 if d == 0 else 0)
+        for k in range(3):
+            y = 0.58 + k * 0.125
+            m.box((0, y, -0.268 - k * 0.030), (1.78, 0.098, 0.032), brown, WOOD, 0.007 if d == 0 else 0, turn((1, 0, 0), -14))
+    else:
+        m.box((0, 0.445, -0.03), (1.78, 0.034, 0.43), brown, WOOD)
+        m.box((0, 0.70, -0.30), (1.78, 0.36, 0.03), brown, WOOD, rot=turn((1, 0, 0), -14))
+    for x in (-0.68, 0.68):
+        n = pick(d, 8, 4, 4)
+        w = pick(d, 0.022, 0.024, 0.026)
+        m.tube([(x, 0, 0.20), (x, 0.22, 0.13), (x, 0.42, 0.17), (x, 0.42, -0.22), (x, 0.92, -0.36)], w, iron, PAINT, n, extra=0.45)
+        m.tube([(x, 0, -0.34), (x, 0.24, -0.20), (x, 0.42, -0.22)], w, iron, PAINT, n, extra=0.45)
+        if d == 0:
+            m.tube(np.vstack([arc((x, 0.60, -0.27), (x, 0.70, 0.02), (x, 0.64, 0.20), 8), arc((x, 0.64, 0.20), (x, 0.55, 0.26), (x, 0.42, 0.18), 5)[1:]]), 0.017, iron, PAINT, 8, extra=0.45)
+    return m
+
+
+def container(d):  # the green rubbish container of Greek towns, 1100 litres; its front looks to +z
+    m, green = Mesh(), (0.022, 0.105, 0.045)
+    W, D, H, y0 = 1.24, 0.92, 1.02, 0.20
+    ring = lambda y, w, dd: np.array([[x, y, -z] for x, z in rounded(w, dd, 0.07, pick(d, 4, 2, 1))])
+    m.loft([ring(y0, W * 0.84, D * 0.76), ring(y0 + 0.05, W * 0.86, D * 0.78), ring(y0 + H - 0.10, W, D), ring(y0 + H - 0.10, W + 0.07, D + 0.07), ring(y0 + H, W + 0.07, D + 0.07)], green, OWN, extra=0.52)
+    n = pick(d, 10, 5, 3)
+    t = np.linspace(0, np.pi, n + 1)
+    lid = lambda x, k: np.array([[x, y0 + H + 0.26 * k * np.sin(a) + 0.004, np.cos(a) * (D / 2 + 0.05)] for a in t] )
+    m.loft([lid(-W / 2 - 0.05, 0.90), lid(-W / 2 + 0.03, 1.0), lid(W / 2 - 0.03, 1.0), lid(W / 2 + 0.05, 0.90)], green, OWN, extra=0.48)
+    if d < 2:
+        for x in (-0.36, 0.0, 0.36):
+            m.box((x, y0 + 0.50, D * 0.445), (0.05, 0.62, 0.03), green, OWN, 0.01, turn((1, 0, 0), 5.5), extra=0.52)
+        m.tube([(-W / 2 - 0.02, y0 + H - 0.02, D / 2 + 0.10), (W / 2 + 0.02, y0 + H - 0.02, D / 2 + 0.10)], 0.016, GALV, STEEL, 8)
+        for s in (-1, 1):
+            m.tube([(s * (W / 2 + 0.02), y0 + 0.78, 0), (s * (W / 2 + 0.10), y0 + 0.78, 0)], 0.022, GALV, STEEL, 10)
+    for x in (-0.44, 0.44):
+        for z in (-0.28, 0.28):
+            m.tube([(x - 0.024, 0.10, z), (x + 0.024, 0.10, z)], 0.10, BLACK, PAINT, pick(d, 18, 9, 6), extra=0.7)
+            if d < 2:
+                m.box((x, 0.17, z), (0.065, 0.10, 0.09), GALV, STEEL)
+    return m
+
+
+def shrine(d):  # the small chapels beside Greek roads; the door looks to the road, +z
+    m = Mesh()
+    white, red = (0.70, 0.69, 0.66), (0.36, 0.105, 0.055)
+    m.box((0, 0.06, 0), (0.62, 0.12, 0.56), (0.40, 0.39, 0.36), CONCRETE, 0.01 if d == 0 else 0)
+    m.box((0, 0.56, 0), (0.34, 0.92, 0.30), white, PAINT, 0.01 if d == 0 else 0, extra=0.85)
+    m.box((0, 1.05, 0), (0.62, 0.06, 0.52), white, PAINT, 0.008 if d == 0 else 0, extra=0.85)
+    # little house: walls with an opening, a lamp and an icon inside
+    m.box((0, 1.345, -0.215), (0.52, 0.53, 0.02), white, PAINT, extra=0.85)
+    for x in (-0.25, 0.25):
+        m.box((x, 1.345, 0), (0.02, 0.53, 0.43), white, PAINT, extra=0.85)
+    m.box((0, 1.10, 0.205), (0.52, 0.04, 0.02), white, PAINT, extra=0.85)
+    m.box((0, 1.585, 0.205), (0.52, 0.05, 0.02), white, PAINT, extra=0.85)
+    m.box((0, 1.34, -0.20), (0.24, 0.30, 0.01), (0.42, 0.26, 0.06), PAINT, extra=0.35)
+    m.box((0, 1.34, 0.21), (0.46, 0.44, 0.006), (0.5, 0.6, 0.58), PANE)
+    if d < 2:
+        for x in (-0.225, 0.0, 0.225):
+            m.box((x, 1.34, 0.214), (0.022, 0.46, 0.014), (0.10, 0.055, 0.03), PAINT, extra=0.5)
+        m.tube([(0.09, 1.12, -0.05), (0.09, 1.17, -0.05)], 0.022, (0.55, 0.10, 0.05), LAMP, 10, extra=1)
+    for s in (-1, 1):  # roof
+        m.box((s * 0.165, 1.70, 0), (0.385, 0.035, 0.56), red, PAINT, 0.006 if d == 0 else 0, turn((0, 0, 1), -s * 28), extra=0.75)
+    for z in (-0.215, 0.215):  # gables
+        m.put([(-0.26, 1.60, z), (0.26, 1.60, z), (0, 1.755, z)], (0, 0, np.sign(z)), [[0, 1, 2]] if z > 0 else [[0, 2, 1]], white, PAINT, extra=0.85)
+    m.box((0, 1.92, 0), (0.030, 0.26, 0.022), WHITE, PAINT, extra=0.5)
+    m.box((0, 1.96, 0), (0.15, 0.030, 0.022), WHITE, PAINT, extra=0.5)
+    return m
+
+
+def kiosk(d):  # periptero: open side looks to +z
+    m = Mesh()
+    yellow, dark, W, D = (0.52, 0.40, 0.16), (0.10, 0.115, 0.12), 2.1, 1.9
+    m.box((0, 0.08, 0), (W + 0.3, 0.16, D + 0.3), (0.36, 0.35, 0.33), CONCRETE, 0.015 if d == 0 else 0)
+    m.box((0, 1.30, 0), (W, 2.28, D), yellow, PAINT, 0.03 if d == 0 else 0, extra=0.5)
+    m.box((0, 2.52, 0.10), (W + 1.7, 0.16, D + 1.9), dark, PAINT, 0.03 if d == 0 else 0, extra=0.45, faces={'y-': (PAINT, 0.6, (0.6, 0.6, 0.58))})
+    m.box((0, 2.74, 0.10), (W + 1.3, 0.30, D + 1.5), (0.70, 0.69, 0.66), PAINT, 0.02 if d == 0 else 0, extra=0.5)
+    for s, rot in ((1, np.eye(3)), (-1, turn((0, 1, 0), 180))):
+        m.plate(rounded(2.2, 0.27, 0.02, 1), 0.01, WHITE, (SIGN, CELL['kiosk'], WHITE), (PAINT, 0.4, GREY), (PAINT, 0.4, GREY), (rot, np.array([0, 2.74, 0.10 + s * ((D + 1.5) / 2 + 0.008)])),
+                lambda q: np.c_[q[:, 0] / 2.2 + 0.5, 0.5 - q[:, 1] / 2.2])
+    m.box((0, 1.72, D / 2 + 0.004), (1.15, 0.75, 0.02), (0.02, 0.022, 0.025), PAINT, extra=0.3)  # the opening
+    colours = [(0.5, 0.05, 0.04), (0.04, 0.12, 0.40), (0.55, 0.42, 0.05), (0.06, 0.28, 0.10), (0.55, 0.54, 0.50), (0.35, 0.13, 0.03), (0.60, 0.25, 0.05), (0.10, 0.10, 0.11)]
+    rng = np.random.default_rng(5)
+    if d < 2:  # shelves full of newspapers, sweets and tobacco
+        rows, n = 4, pick(d, 14, 6)
+        for face in range(3):
+            rot, at = (np.eye(3), (0, 0, D / 2)) if face == 0 else (turn((0, 1, 0), 90 if face == 1 else -90), ((W / 2) * (1 if face == 1 else -1), 0, 0))
+            for r in range(rows if face else 2):
+                y = 0.42 + r * 0.36
+                m.box(np.array(at) + rot @ np.array([0, y - 0.15, 0.17]), (1.8, 0.02, 0.34), GREY, STEEL, rot=rot)
+                for k in range(n):
+                    w = 1.76 / n
+                    h = rng.uniform(0.12, 0.27)
+                    m.box(np.array(at) + rot @ np.array([-0.88 + (k + 0.5) * w, y - 0.14 + h / 2, 0.17]), (w * 0.88, h, rng.uniform(0.16, 0.30)), colours[rng.integers(8)], PAINT, rot=rot, extra=0.45, skip=('y-', 'z-'))
+        for x in (-1.45, 1.45):  # refrigerators
+            m.box((x, 0.98, 0.95), (0.62, 1.86, 0.62), (0.60, 0.60, 0.60), PAINT, 0.02 if d == 0 else 0, extra=0.35)
+            m.box((x, 1.05, 1.262), (0.52, 1.42, 0.01), (0.03, 0.04, 0.05), DARKGLASS)
+            for r in range(5):
+                for k in range(pick(d, 6, 0)):
+                    m.tube([(x - 0.21 + k * 0.084, 0.42 + r * 0.27, 1.272), (x - 0.21 + k * 0.084, 0.60 + r * 0.27, 1.272)], 0.030, colours[rng.integers(8)], PAINT, 6, extra=0.3)
+    return m
+
+
+def km(d):  # stone with the kilometres
+    m = Mesh()
+    m.box((0, 0.44, 0), (0.30, 0.88, 0.14), (0.68, 0.67, 0.63), PAINT, 0.03 if d == 0 else 0, extra=0.85, faces={'z-': (PAINT, 0.8, (0.70, 0.69, 0.65))})
+    if d < 2:
+        m.box((0, 0.80, -0.002), (0.305, 0.12, 0.142), (0.48, 0.36, 0.03), PAINT, 0.03 if d == 0 else 0, extra=0.8)
+    return m
+
+
+def ac(d):  # outdoor unit on the wall behind it (-z); its fan looks to +z
+    m, c = Mesh(), (0.60, 0.59, 0.55)
+    m.box((0, 0.29, 0.20), (0.79, 0.55, 0.27), c, PAINT, 0.014 if d == 0 else 0, extra=0.5, faces={'z+': (FAN, 0, c)})
+    if d < 2:
+        for x in (-0.27, 0.27):  # brackets
+            m.box((x, 0.0, 0.17), (0.035, 0.03, 0.36), GALV, STEEL)
+            m.box((x, 0.14, 0.012), (0.035, 0.30, 0.022), GALV, STEEL)
+        m.tube([(0.41, 0.16, 0.14), (0.47, 0.14, 0.12), (0.47, 0.40, 0.03), (0.47, 0.62, 0.02)], 0.022, (0.62, 0.61, 0.58), PAINT, pick(d, 8, 5), extra=0.7)
+    return m
+
+
+def fuel(d):  # canopy and pumps of a petrol station; cars pass along x on both sides of the pumps, the road is at +z
+    m = Mesh()
+    W, D, H, F = 12.0, 8.0, 4.75, 0.85
+    white = (0.66, 0.67, 0.67)
+    m.box((0, H + 0.03, 0), (W - 0.10, 0.06, D - 0.10), (0.62, 0.63, 0.63), PAINT, extra=0.6)
+    m.box((0, H + F - 0.10, 0), (W - 0.10, 0.06, D - 0.10), (0.35, 0.35, 0.34), PAINT, extra=0.8)
+    for x, z, sx, sz in ((0, D / 2, W, 0.07), (0, -D / 2, W, 0.07), (W / 2, 0, 0.07, D), (-W / 2, 0, 0.07, D)):
+        m.box((x, H + F / 2, z), (sx, F, sz), white, OWN, 0.012 if d == 0 else 0, extra=0.35)
+        m.box((x * 1.004, H + 0.10, z * 1.006), (sx * 1.004, 0.10, sz * 1.004), white, LITBOARD, extra=0.6)
+    if d < 2:
+        for k in range(4):  # lamps in the ceiling
+            for z in (-2.3, 2.3):
+                m.box((-4.2 + k * 2.8, H - 0.005, z), (0.55, 0.03, 0.55), (0.8, 0.8, 0.8), LAMP, skip=('y+',))
+        for k in range(pick(d, 12, 0)):
+            m.box((-W / 2 + (k + 0.5) * W / 12, H - 0.004, 0), (0.02, 0.012, D - 0.2), GREY, PAINT, extra=0.6, skip=('y+',))
+    for x in (-3.3, 3.3):
+        m.box((x, -0.22, 0), (3.6, 0.76, 1.05), (0.42, 0.41, 0.39), CONCRETE, 0.03 if d == 0 else 0)
+        m.box((x, 0.08, 0), (3.64, 0.10, 1.09), (0.55, 0.42, 0.03), PAINT, 0.03 if d == 0 else 0, extra=0.7)
+        m.box((x, H / 2, 0), (0.34, H, 0.34), white, PAINT, 0.02 if d == 0 else 0, extra=0.4)
+        if d < 2:
+            m.box((x, 0.60, 0), (0.37, 0.90, 0.37), (0.55, 0.42, 0.03), PAINT, 0.02 if d == 0 else 0, extra=0.6)
+        for s in (-1, 1):
+            c = np.array([x + s * 1.02, 0.16, 0.0])
+            m.box(c + (0, 0.88, 0), (1.02, 1.76, 0.52), (0.62, 0.63, 0.63), PAINT, 0.03 if d == 0 else 0, extra=0.35)
+            m.box(c + (0, 1.83, 0), (1.06, 0.20, 0.56), white, OWN, 0.02 if d == 0 else 0, extra=0.35)
+            for q in (-1, 1):
+                rot = np.eye(3) if q > 0 else turn((0, 1, 0), 180)
+                m.box(c + (0, 1.36, q * 0.262), (0.56, 0.34, 0.012), (0.02, 0.03, 0.03), DARKGLASS)
+                if d == 0:
+                    for k in range(3):  # nozzles in their holders and the hoses
+                        a = c + rot @ np.array([-0.30 + k * 0.30, 0.86, 0.262])
+                        colour = ((0.02, 0.22, 0.05), (0.02, 0.02, 0.02), (0.45, 0.03, 0.02))[k]
+                        m.box(a + rot @ np.array([0, 0, 0.02]), (0.15, 0.26, 0.05), BLACK, PAINT, 0.01, extra=0.5)
+                        m.box(a + rot @ np.array([0, 0.03, 0.06]), (0.045, 0.15, 0.06), colour, PAINT, 0.012, extra=0.4)
+                        m.tube(np.vstack([arc(a + rot @ np.array([0, -0.04, 0.06]), a + rot @ np.array([0.03, -0.75, 0.16]), a + rot @ np.array([0.10, -0.55, 0.08]), 7),
+                                          arc(a + rot @ np.array([0.10, -0.55, 0.08]), a + rot @ np.array([0.15, 0.3, 0.02]), a + rot @ np.array([0.12, 0.62, 0.0]), 5)[1:]]), 0.014, BLACK, PAINT, 7, extra=0.6)
+                elif d == 1:
+                    m.box(c + (0, 0.86, q * 0.275), (0.78, 0.26, 0.05), BLACK, PAINT, extra=0.5)
+        if d == 0:  # paper towels, water, bin
+            m.box((x, 0.55, 0.36), (0.30, 0.62, 0.24), (0.05, 0.10, 0.28), PAINT, 0.02, extra=0.5)
+            m.tube([(x + 0.0, 0.16, -0.36), (x + 0.0, 0.62, -0.36)], 0.13, (0.05, 0.10, 0.28), PAINT, 18, extra=0.5)
+    return m
+
+
+def totem(d):  # prices beside the road; both faces are written on by src/world/SignBoards.cpp
+    m = Mesh()
+    m.box((0, 0.10, 0), (2.0, 0.20, 0.55), (0.42, 0.41, 0.39), CONCRETE, 0.02 if d == 0 else 0)
+    m.box((0, 2.95, 0), (1.80, 5.50, 0.30), (0.66, 0.67, 0.67), OWN, 0.03 if d == 0 else 0, extra=0.35)
+    for q in (-1, 1):
+        m.box((0, 2.15, q * 0.152), (1.62, 3.10, 0.012), (0.012, 0.013, 0.015), DARKGLASS)
+    return m
+
+
+def wind(d):  # wind turbine of 2 megawatts; the blades turn around z at the height of the hub, see shaders/prop.hlsl
+    m, white, H = Mesh(), (0.68, 0.69, 0.70), 78.0
+    m.lathe([(2.05, -1.0), (2.05, 0.0), (1.95, 8.0), (1.75, 30.0), (1.45, 60.0), (1.25, H - 1.6)], white, PAINT, pick(d, 40, 18, 8), extra=0.45)
+    m.lathe([(3.2, -1.0), (3.2, 0.12), (2.0, 0.16)], (0.40, 0.39, 0.37), CONCRETE, pick(d, 32, 16, 8), extra=0.9)
+    if d == 0:
+        m.box((0, 1.35, 2.03), (0.95, 2.1, 0.10), (0.42, 0.43, 0.44), PAINT, 0.03, extra=0.5)
+        for k in range(5):
+            m.box((0, 0.10 + k * 0.05, 2.55 - k * 0.09), (1.1, 0.06, 0.9 - k * 0.18), GREY, STEEL)
+    ring = lambda z, w, h, y: np.array([[p[0] * w / 2, y + p[1] * h / 2, z] for p in rounded(2, 2, 0.45, pick(d, 5, 2, 1))])
+    m.loft([ring(-6.0, 2.5, 2.4, H), ring(-5.6, 3.2, 3.2, H), ring(0.0, 3.4, 3.5, H), ring(2.4, 3.0, 3.1, H), ring(2.9, 2.4, 2.5, H)], white, PAINT, extra=0.4)
+    n = pick(d, 24, 12, 6)
+    disc_ = lambda z, r: np.array([[np.cos(t) * r, H + np.sin(t) * r, z] for t in np.linspace(0, 2 * np.pi, n, endpoint=False)])
+    m.loft([disc_(2.95, 1.30), disc_(3.6, 1.45), disc_(4.4, 1.30), disc_(5.0, 0.80), disc_(5.25, 0.25)], white, BLADE, extra=0.35)
+    k = pick(d, 14, 8, 6)
+    t = np.linspace(0, 2 * np.pi, k, endpoint=False)
+    for b in range(3):
+        q = turn((0, 0, 1), 120 * b)
+        rings = []
+        for s in pick(d, (0.0, 0.03, 0.10, 0.20, 0.35, 0.5, 0.65, 0.8, 0.92, 0.985, 1.0), (0.0, 0.08, 0.22, 0.6, 1.0), (0.0, 0.2, 1.0)):
+            r = 1.1 + s * 39.0
+            chord = np.interp(s, [0, 0.04, 0.2, 0.6, 0.95, 1.0], [1.7, 1.75, 3.0, 1.75, 0.75, 0.25])
+            thick = np.interp(s, [0, 0.04, 0.2, 0.6, 1.0], [1.7, 1.7, 0.75, 0.30, 0.05])
+            twist = np.radians(np.interp(s, [0, 0.2, 0.6, 1.0], [16, 14, 4, 0]))
+            x, z = (np.cos(t) + np.interp(s, [0, 0.2, 1], [0, 0.30, 0.25])) * chord / 2, np.sin(t) * thick / 2 * (0.75 + 0.25 * np.cos(t))
+            c, e = np.cos(twist), np.sin(twist)
+            ring_ = np.c_[x * c - z * e, np.full(k, r), x * e + z * c + 3.9 + s * s * 0.8]
+            rings.append(ring_ @ q.T + (0, H, 0))
+        m.loft(rings, white, BLADE, extra=0.35)
+    return m
+
+
+def lighthouse(d):
+    m, white = Mesh(), (0.72, 0.71, 0.68)
+    n = pick(d, 40, 18, 8)
+    m.lathe([(2.7, -1.0), (2.7, 0.5), (2.35, 0.55)], (0.45, 0.43, 0.39), CONCRETE, n, extra=0.9)
+    m.lathe([(2.2, 0.5), (1.55, 8.6), (1.75, 9.0), (2.25, 9.15), (2.25, 9.40), (1.3, 9.42)], white, PAINT, n, extra=0.8)
+    m.lathe([(1.15, 9.4), (1.15, 10.2), (1.05, 10.22)], white, PAINT, n, extra=0.7)
+    m.lathe([(1.02, 10.2), (1.02, 12.1)], (0.8, 0.9, 0.9), PANE, n)
+    m.lathe([(0.30, 10.3), (0.42, 10.8), (0.42, 11.4), (0.30, 11.8)], (0.9, 0.9, 0.85), LAMP, pick(d, 20, 10, 6), extra=2)
+    m.lathe([(1.25, 12.08), (1.22, 12.2), (0.75, 12.85), (0.18, 13.2), (0.14, 13.5), (0.02, 13.6)], (0.30, 0.035, 0.025), PAINT, n, extra=0.45)
+    if d < 2:
+        for k in range(8):
+            a = 2 * np.pi * k / 8
+            m.tube([(1.03 * np.cos(a), 10.2, 1.03 * np.sin(a)), (1.03 * np.cos(a), 12.1, 1.03 * np.sin(a))], 0.03, (0.30, 0.035, 0.025), PAINT, 6, extra=0.45)
+        for y in (9.85, 10.25):
+            m.tube([(2.15 * np.cos(a), y, 2.15 * np.sin(a)) for a in np.linspace(0, 2 * np.pi, pick(d, 36, 16) + 1)], 0.022, BLACK, PAINT, 5, caps=False, extra=0.5)
+        for k in range(pick(d, 24, 12)):
+            a = 2 * np.pi * k / pick(d, 24, 12)
+            m.tube([(2.15 * np.cos(a), 9.38, 2.15 * np.sin(a)), (2.15 * np.cos(a), 10.25, 2.15 * np.sin(a))], 0.014, BLACK, PAINT, 5, extra=0.5)
+        m.box((0, 1.55, 2.12), (0.95, 2.05, 0.22), (0.10, 0.06, 0.035), WOOD, 0.02 if d == 0 else 0)
+        for y in (4.0, 6.6):
+            m.box((0, y, 2.2 - 0.08 * (y - 0.5)), (0.55, 0.85, 0.22), (0.02, 0.03, 0.035), DARKGLASS)
+    return m
+
+
+def toll_booth(d):  # cars drive to -z; the clerk's window looks to +x
+    m = Mesh()
+    W, D, H = 1.16, 2.40, 2.36
+    white, blue, frame = (0.66, 0.67, 0.67), (0.02, 0.09, 0.30), (0.10, 0.105, 0.11)
+    b = 0.012 if d == 0 else 0
+    m.box((0, 0.04, 0), (W + 0.10, 0.08, D + 0.10), (0.42, 0.41, 0.39), CONCRETE, b)
+    m.box((0, 0.56, 0), (W, 0.96, D), white, PAINT, 0.03 if d == 0 else 0, extra=0.38)
+    m.box((0, 0.90, 0), (W + 0.012, 0.16, D + 0.012), blue, PAINT, b, extra=0.35)
+    for x in (-1, 1):
+        for z in (-1, -0.33, 0.33, 1) if d < 2 else (-1, 1):
+            m.box((x * (W / 2 - 0.035), 1.55, z * (D / 2 - 0.035)), (0.07, 1.06, 0.07), frame, PAINT, b, extra=0.35)
+    for x in (-1, 1):
+        m.box((x * (W / 2 - 0.02), 1.53, 0), (0.010, 0.98, D - 0.12), (0.8, 0.9, 0.9), PANE)
+    for z in (-1, 1):
+        m.box((0, 1.53, z * (D / 2 - 0.02)), (W - 0.12, 0.98, 0.010), (0.8, 0.9, 0.9), PANE)
+    m.box((0, H - 0.16, 0), (W + 0.02, 0.20, D + 0.02), white, PAINT, b, extra=0.4)
+    m.box((0, H - 0.02, 0), (W + 0.42, 0.09, D + 0.34), (0.40, 0.41, 0.42), PAINT, 0.02 if d == 0 else 0, extra=0.45)
+    m.box((0, H - 0.265, 0), (0.30, 0.02, 1.5), (0.8, 0.8, 0.78), LAMP, extra=1)
+    m.box((W / 2 + 0.10, 1.04, 0.05), (0.26, 0.035, 0.72), (0.45, 0.46, 0.47), STEEL, b)  # counter for the money
+    if d < 2:
+        m.box((0.05, 1.06, -0.10), (0.55, 0.04, 1.3), (0.16, 0.12, 0.08), WOOD, b)  # desk
+        m.box((0.12, 1.28, -0.42), (0.06, 0.34, 0.46), BLACK, PAINT, 0.012 if d == 0 else 0, extra=0.35)
+        m.box((0.152, 1.28, -0.42), (0.004, 0.28, 0.40), (0.05, 0.20, 0.45), LITBOARD)
+        m.box((0.20, 1.10, 0.30), (0.26, 0.10, 0.30), DARK, PAINT, 0.012 if d == 0 else 0, extra=0.5)
+        m.box((-0.25, 0.72, 0.15), (0.48, 0.10, 0.48), (0.02, 0.025, 0.03), PAINT, 0.03 if d == 0 else 0, extra=0.8)  # chair
+        m.box((-0.47, 1.12, 0.15), (0.08, 0.62, 0.44), (0.02, 0.025, 0.03), PAINT, 0.03 if d == 0 else 0, extra=0.8)
+        m.box((0.10, H + 0.16, 0.55), (0.72, 0.28, 0.80), (0.60, 0.60, 0.58), PAINT, 0.02 if d == 0 else 0, extra=0.5)  # air conditioner
+        m.box((W / 2 - 0.06, 1.75, 1.42), (0.16, 0.42, 0.34), DARK, PAINT, 0.012 if d == 0 else 0, extra=0.4)  # machine for cards
+        m.box((W / 2 - 0.06, 0.80, 1.42), (0.13, 1.50, 0.13), GALV, STEEL, b)
+        m.box((W / 2 + 0.022, 1.80, 1.42), (0.004, 0.16, 0.24), (0.10, 0.42, 0.75), LITBOARD)
+    return m
+
+
+def toll_arm(d):  # the bar is one metre long here; the shader stretches it over the lane and turns it up
+    m = Mesh()
+    m.box((-0.02, 0.50, 0), (0.30, 1.00, 0.34), (0.60, 0.33, 0.015), PAINT, 0.03 if d == 0 else 0, extra=0.4)
+    m.box((-0.02, 1.02, 0), (0.33, 0.05, 0.37), DARK, PAINT, 0.012 if d == 0 else 0, extra=0.5)
+    if d == 0:
+        m.box((-0.02, 0.52, 0.172), (0.22, 0.70, 0.008), (0.52, 0.28, 0.012), PAINT, 0.002, extra=0.4)
+        m.box((0.06, 0.62, 0.180), (0.02, 0.06, 0.012), BLACK, PAINT, extra=0.4)
+        m.tube([(0, 0.92, -0.17), (0, 0.92, -0.26)], 0.055, GALV, STEEL, 16)
+    for k in range(8 if d < 2 else 4):
+        n = 8 if d < 2 else 4
+        m.box(((k + 0.5) / n, 0.92, -0.22), (1.0 / n, 0.10, 0.035), (0.62, 0.025, 0.02) if k % 2 else (0.74, 0.74, 0.72), BAR, extra=0.92)
+    return m
+
+
+def toll_cushion(d):  # soft nose of the island
+    m = Mesh()
+    b = 0.05 if d == 0 else 0
+    for k in range(3):
+        m.box((0, 0.50, 0.32 - 0.32 * k), (0.86 + 0.05 * k, 0.98, 0.29), (0.60, 0.40, 0.015), PAINT, b, extra=0.55)
+    for k in range(pick(d, 5, 3, 2)):
+        n = pick(d, 5, 3, 2)
+        m.box((0, 0.10 + (k + 0.5) * 0.80 / n, 0.468), (0.80, 0.42 / n, 0.012), BLACK, PAINT, extra=0.6)
+    return m
+
+
+def toll_light(d):  # arrow or cross above the lane; it looks to the cars, +z
+    m = Mesh()
+    m.box((0, 0, 0), (0.72, 0.72, 0.12), BLACK, PAINT, 0.02 if d == 0 else 0, extra=0.45, faces=None)
+    h = 0.31
+    m.put([(-h, -h, 0.063), (h, -h, 0.063), (h, h, 0.063), (-h, h, 0.063)], (0, 0, 1), [[0, 1, 2], [0, 2, 3]], (0.02, 0.02, 0.02), LANE, [(0, 1), (1, 1), (1, 0), (0, 0)])
+    return m
+
+
+# Height of the deck of the Rio - Antirrio bridge above the sea, every 40 m from its north end (stage cross of the map)
+RIO = [34.4, 36.4, 38.3, 40.1, 41.9, 43.6, 45.3, 46.9, 48.4, 49.9, 51.3, 52.7, 54.0, 55.2, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 56.0, 54.8, 53.6, 52.3, 50.9, 49.5, 48.0, 46.5, 44.9, 43.2, 41.4, 39.6, 37.8, 35.8, 33.8, 31.8, 29.7, 27.5, 25.2, 22.9, 20.6]
+RIO_PYLONS = (450, 1010, 1570, 2130)
+
+
+def rio(number):  # one of the four pylons with its 92 cables. x: across the bridge, z: along it, y: above the sea
+    def make(d):
+        m, white, grey = Mesh(), (0.70, 0.70, 0.68), (0.46, 0.45, 0.43)
+        at = RIO_PYLONS[number]
+        deck = lambda z: float(np.interp(at + z, np.arange(len(RIO)) * 40.0, RIO))
+        top, foot = deck(0) + 104, deck(0) - 27
+        n = pick(d, 32, 16, 8)
+        m.lathe([(17, -14), (14.0, 1), (13.4, foot)], grey, CONCRETE, n, extra=0.9)
+        ring = lambda y, w, r: np.array([[q[0], y, q[1]] for q in rounded(w, w, r, pick(d, 4, 2, 1))])
+        m.loft([ring(foot - 0.5, 24, 9), ring(foot + 12, 36, 4), ring(foot + 15.5, 38, 2)], grey, CONCRETE, extra=0.9)
+        # four legs lean against each other and carry the head
+        joint = deck(0) + 70
+        for x in (-1, 1):
+            for z in (-1, 1):
+                leg = lambda y, c, w: np.array([[x * c + q[0], y, z * c + q[1]] for q in rounded(w, w, 0.5, pick(d, 3, 1, 1))])
+                m.loft([leg(foot + 15, 17.0, 4.4), leg(deck(0) + 22, 10.6, 4.1), leg(joint, 2.7, 4.0)], white, CONCRETE, extra=0.8)
+        head = lambda y, w, l: np.array([[q[0], y, q[1]] for q in rounded(w, l, 0.8, pick(d, 4, 2, 1))])
+        m.loft([head(joint - 3, 7.6, 7.6), head(joint + 6, 5.6, 6.4), head(top - 2, 4.6, 5.6), head(top, 3.2, 4.2)], white, CONCRETE, extra=0.8)
+        for k in range(23):
+            for z in (-1, 1):
+                far = 20 + k * 11.4
+                for x in (-1, 1):
+                    a, b = np.array([x * 1.9, joint + 3 + k * 1.22, z * 2.4]), np.array([x * 10.9, deck(z * far) - 0.5, z * far])
+                    m.tube([a, b], pick(d, 0.11, 0.13, 0.17), (0.74, 0.74, 0.73), PAINT, pick(d, 8, 5, 3), caps=False, extra=0.45)
+                    if d == 0:
+                        t = unit_(a - b)
+                        m.tube([b, b + t * 2.6], 0.17, GREY, STEEL, 10)
+        if d < 2:
+            m.tube([(0, top, 0), (0, top + 4, 0)], 0.06, GREY, STEEL, 6)
+            m.box((0, top + 4.1, 0), (0.35, 0.35, 0.35), (0.8, 0.05, 0.03), LAMP, extra=1)
+        return m
+    return make
+
+
+def unit_(v):
+    return v / np.linalg.norm(v)
+
+
+PROPS = dict(lamp=lamp, lamp_big=lambda d: lamp(d, 8.6, 1.9, 0.098, 0.048, 0.72, 0.30), signal=signal, stop=stop, yield_=yield_, bus=bus, pylon=pylon, solar=solar, tank=tank, antenna=antenna, limit=limit,
+             curve=curve, bench=bench, bin=container, shrine=shrine, kiosk=kiosk, km=km, ac=ac, fuel=fuel, totem=totem, wind=wind, lighthouse=lighthouse,
+             toll_booth=toll_booth, toll_arm=toll_arm, toll_cushion=toll_cushion, toll_light=toll_light,
+             rio1=rio(0), rio2=rio(1), rio3=rio(2), rio4=rio(3))
+VERTEX = np.dtype([('p', '<f4', 3), ('n', '<i2', 2), ('c', 'u1', 4), ('uv', '<f4', 2), ('uv2', '<f4', 2)])
+
+
+def octahedral(n):
+    n = n / np.maximum(np.abs(n).sum(1, keepdims=True), 1e-9)
+    s = np.where(n[:, :2] >= 0, 1.0, -1.0)
+    xy = np.where(n[:, 2:3] < 0, (1 - np.abs(n[:, 1::-1])) * s, n[:, :2])
+    return np.round(np.clip(xy, -1, 1) * 32767).astype('<i2')
+
+
+def pack(mesh):
+    p, n, c, u, m, t = mesh.arrays()
+    v = np.zeros(len(p), VERTEX)
+    v['p'], v['n'], v['uv'], v['uv2'] = p, octahedral(n), u, m
+    v['c'][:, :3] = np.round(np.sqrt(np.clip(c, 0, 1)) * 255)  # the shader squares it
+    v['c'][:, 3] = 255
+    u2, back = np.unique(v, return_inverse=True)
+    t = back.reshape(-1)[t]
+    t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
+    return u2, t
+
+
+def check(name, mesh):  # every triangle must look the way its corners look
+    p, n, c, u, m, t = mesh.arrays()
+    f = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
+    a = np.linalg.norm(f, axis=1)
+    wrong = (np.einsum('ij,ij->i', f, n[t].sum(1)) < -1e-9) & (a > 1e-9)
+    if wrong.any():
+        print('%s: %d of %d triangles look the wrong way, first materials %s' % (name, wrong.sum(), len(t), sorted(set(m[t[wrong][:, 0], 0].astype(int)))))
+
+
+def main():
+    records, vb, ib, nv, ni = [], [], [], 0, 0
+    for name, make in PROPS.items():
+        sizes = []
+        for d in range(3):
+            mesh = make(d)
+            check('%s %d' % (name, d), mesh)
+            v, t = pack(mesh)
+            hi = v['p'].max(0)
+            clear = v['uv2'][t[:, 0], 0] == PANE  # glass is drawn after everything else
+            for part, keep in (('', ~clear), ('_glass', clear)):
+                if not keep.any():
+                    continue
+                used, back = np.unique(t[keep], return_inverse=True)
+                vv, tt = v[used], back.reshape(-1, 3)
+                records.append(struct.pack('<48s48s4I3f3f4f', ('%s_%d%s' % (name.strip('_'), d, part)).encode(), b'', ni, tt.size, nv, len(vv), *vv['p'].min(0), *vv['p'].max(0), KIND[name], d, 1 if part else 0, 0))
+                vb.append(vv.tobytes())
+                ib.append(tt.reshape(-1).astype('<u4').tobytes())
+                nv, ni = nv + len(vv), ni + tt.size
+            sizes.append(len(t))
+        print('%-10s %s triangles, %.2f m high' % (name.strip('_'), ' '.join('%6d' % s for s in sizes), hi[1]))
+    out = os.path.join(ROOT, 'game', 'data', 'props')
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, 'props.gcm'), 'wb') as f:
+        f.write(struct.pack('<5I', 0x4D534347, 1, len(records), nv, ni) + b''.join(records) + b''.join(vb) + b''.join(ib))
+    print('props.gcm %.2f MB' % (os.path.getsize(os.path.join(out, 'props.gcm')) / 1e6))
+
+
+if __name__ == '__main__':
+    main()

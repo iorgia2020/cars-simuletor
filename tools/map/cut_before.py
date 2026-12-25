@@ -1,0 +1,19 @@
+"""Stage D2: houses keep out of the carriageways. What stands on a road is cut off. Reads ../bld_a.npz and ../net_c.npz, writes ../bld_b.npz (xy, nv, gone)"""
+import numpy as np,shapely,time; from concurrent.futures import ThreadPoolExecutor
+t0=time.time(); L=lambda *a:print(*a,'%.0fs'%(time.time()-t0),flush=True)
+A=np.load('../net_a.npz'); X,Z,ea,eb,cls,flag=[A[k] for k in('X','Z','ea','eb','cls','flag')]; C=np.load('../net_c.npz'); hw,gone=C['hw'],C['gone'].copy(); B=np.load('../bld_a.npz'); xy,nv,use=B['xy'],B['nv'].astype('i8'),B['use']; o=np.concatenate([[0],np.cumsum(nv)])
+ROOM=.55; sel=np.nonzero((cls<=8)&((flag&(1|2|128))==0))[0]; n_=(eb-ea+1)[sel]; rep=np.repeat(np.arange(len(sel)),n_); idx=np.arange(len(rep))+np.repeat(ea[sel]-np.concatenate([[0],np.cumsum(n_)[:-1]]),n_); lines=shapely.linestrings(np.column_stack([X[idx],Z[idx]]),indices=rep); L('roads',len(lines))
+keep=np.nonzero(~gone&(use!=9)&(use!=11))[0]; r=np.repeat(np.arange(len(keep)),nv[keep]); k=np.arange(len(r))+np.repeat(o[keep]-np.concatenate([[0],np.cumsum(nv[keep])[:-1]]),nv[keep]); polys=shapely.polygons(shapely.linearrings(xy[k].astype('f8'),indices=r)); L('houses',len(polys)); T=shapely.STRtree(polys); L('tree')
+def q(a):
+    s=slice(a,a+60000); p=T.query(lines[s],predicate='dwithin',distance=hw[sel[s]].astype('f8')+ROOM-.08); return p[0]+a,p[1]
+with ThreadPoolExecutor(3) as ex: R=list(ex.map(q,range(0,len(lines),60000)))
+i,j=[np.concatenate(a) for a in zip(*R)]; L('houses beside or on a road',len(np.unique(j)),'pairs',len(i))
+u,inv=np.unique(i,return_inverse=True); buf=shapely.buffer(lines[u],hw[sel[u]].astype('f8')+ROOM,quad_segs=3,cap_style='flat',join_style='round'); L('strips')
+order=np.argsort(j,kind='stable'); j,inv=j[order],inv[order]; hs,st=np.unique(j,return_index=True); g=polys[hs]; bad=~shapely.is_valid(g); g[bad]=shapely.buffer(g[bad],0); before=shapely.area(g); times=np.diff(np.concatenate([st,[len(j)]]))
+for r in range(int(times.max())):                                             # one road after the other
+    m=np.nonzero(times>r)[0]; g[m]=shapely.difference(g[m],buf[inv[st[m]+r]])
+L('cut'); parts,pi=shapely.get_parts(g,return_index=True); ar=shapely.area(parts); ok=ar>4; parts,pi,ar=parts[ok],pi[ok],ar[ok]; best=np.full(len(hs),-1); by=np.lexsort((ar,pi)); best[pi[by]]=by      # the largest part stays
+left=np.where(best>=0,ar[best],0); small=(left<9)|((left<.35*before)&(left<45)); lose=np.zeros(len(hs),bool); lose[small]=True; changed=~lose&(before-left>.05); p=shapely.simplify(shapely.polygons(shapely.get_exterior_ring(parts[best[changed]])),.07); p=shapely.set_precision(p,.05); good=(shapely.get_type_id(p)==3)&~shapely.is_empty(p)&(shapely.area(p)>8); L('houses that lose a corner',int(changed.sum()),'that go completely',int(lose.sum()),'not usable',int((~good).sum()))
+gone[keep[hs[lose]]]=True; ch=keep[hs[changed]]; gone[ch[~good]]=True; ch,p=ch[good],p[good]; ring=shapely.get_exterior_ring(p); ccw=shapely.is_ccw(ring); old=polys[hs[changed][good]]; was=shapely.is_ccw(shapely.get_exterior_ring(old)); flip=ccw!=was; ring[flip]=shapely.reverse(ring[flip]); c,ci=shapely.get_coordinates(ring,return_index=True)      # rings stay closed, as in bld_a
+nn=nv.copy(); nn[ch]=np.bincount(ci,minlength=len(ch)); no=np.concatenate([[0],np.cumsum(nn)]); new=np.empty((no[-1],2),xy.dtype); same=np.ones(len(nv),bool); same[ch]=False; r=np.repeat(np.nonzero(same)[0],nv[same]); k=np.arange(len(r))-np.repeat(np.concatenate([[0],np.cumsum(nv[same])[:-1]]),nv[same]); new[no[r]+k]=xy[o[r]+k]; k=np.arange(len(ci))-np.concatenate([[0],np.cumsum(nn[ch])[:-1]])[ci]; new[no[ch][ci]+k]=c
+print('lost area',int((before-left)[changed].sum()),'m2, median %.1f m2'%np.median((before-left)[changed])); np.savez('../bld_b.npz',xy=new,nv=nn.astype(B['nv'].dtype),gone=gone); L('saved')

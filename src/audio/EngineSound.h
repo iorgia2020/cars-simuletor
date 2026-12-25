@@ -1,0 +1,67 @@
+// The sound of the engine. The recording of a real six cylinder with two turbochargers is cut into engine cycles (two turns of
+// the crankshaft); they are played in time with the simulated crankshaft, so pitch, firing order and gear changes are exact.
+// Turbochargers, blow-off valve, injectors and the crackling of the exhaust are calculated from the simulated engine.
+#pragma once
+#include "audio/Clip.h"
+
+namespace gcs {
+
+struct EngineState { // of one moment
+    float rpm = 0, load = 0, pedal = 0;
+    float turbo = 0;     // speed of the turbochargers, 1 at full boost
+    float boost = 0;     // bar in the intake, negative: vacuum
+    float air = 0;       // kg/s
+    bool running = false, cranking = false;
+};
+
+class EngineSound {
+public:
+    bool load(const std::string& folder, std::string& error);
+    void reset();
+    // Adds n samples (up to 64) between two moments: exhaust at the back of the car, bay: engine compartment
+    void render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n);
+    void blowOff(float bar); // boost pressure that is let off
+    void shift(float load, float rpm, int programme); // gear change under load
+    float speedOfCycle() const { return m_shownRpm; } // tests: recorded engine speed that is heard now
+
+private:
+    enum Kind { Idle, Pull, Coast, Kinds };
+    struct Cycle {
+        double begin, end;
+        float rpm, gain;
+    };
+    struct Part {
+        int kind, first, count;
+        float lo, hi;
+    };
+    struct Track { // plays through the recording, jumps to a better place when the speed no longer fits
+        int now = -1, old = -1, part = 0;
+        float mix = 1, step = 0;
+        int held = 0; // cycles since the last jump
+    };
+    void choose(Track& t, int kind, float rpm, int avoid);
+    float read(int cycle, float phase) const;
+
+    std::vector<float> m_x;
+    std::vector<Cycle> m_cycles;
+    std::vector<Part> m_parts;
+    float m_lowest[Kinds] = {}, m_highest[Kinds] = {};
+    Track m_track[Kinds][2];
+    double m_phase = 0; // of the crankshaft, in cycles, 0..1
+    float m_pull = 0, m_loud = 0, m_bright = 1, m_wander = 0, m_wanderTo = 0, m_shownRpm = 0;
+    Ramp m_gain[Kinds];
+    Noise m_random{7};
+    Filter m_tone, m_bayLow, m_bayHigh, m_tick, m_whoosh, m_whistle, m_valve;
+    float m_tickEnergy = 0;
+    double m_blade = 0, m_shaft = 0;
+    float m_valveLevel = 0, m_valveTime = 0, m_valvePhase = 0;
+    Clip m_starter, m_pop[2];
+    Voice m_start, m_pops[4];
+    int m_nextPop = 0;
+    bool m_wasCranking = false;
+    float m_heat = 0;     // petrol that burns in the exhaust after the throttle was closed
+    float m_lastLoad = 0;
+    void pop(float gain, float speed, float hz);
+};
+
+} // namespace gcs

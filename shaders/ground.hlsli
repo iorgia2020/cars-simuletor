@@ -1,0 +1,220 @@
+// Greek ground. The satellite picture gives every place its own colour, photographed materials give it stones, soil and grass.
+#ifndef GROUND_HLSLI
+#define GROUND_HLSLI
+#include "world.hlsli"
+
+// Kinds of land (Corine and OpenStreetMap)
+static const int ROCK = 1, SCRUB = 3, CONIFER = 5, BROADLEAF = 6, OLIVE = 7, VINEYARD = 8, FIELD = 9, ORCHARD = 10, TOWN = 11, INDUSTRY = 12, BEACH = 13, MARSH = 14, LAWN = 15,
+                 MIXED = 16, SQUARE = 18;
+// How much of the ground is covered by dry or green grass, loose stones, needles and leaves, concrete
+static const float4 kCoverA[19] = {
+    float4(0.35, 0.25, 0.05, 0), float4(0.12, 0.55, 0, 0),    float4(0.35, 0.25, 0.05, 0), float4(0.42, 0.34, 0.06, 0), float4(0.42, 0.30, 0.06, 0),
+    float4(0.14, 0.08, 0.85, 0), float4(0.34, 0.05, 0.65, 0), float4(0.42, 0.14, 0.05, 0), float4(0.22, 0.12, 0, 0),    float4(0.74, 0.05, 0, 0),
+    float4(0.52, 0.06, 0.05, 0), float4(0.40, 0.14, 0, 0.30), float4(0.20, 0.26, 0, 0.45), float4(0, 0.10, 0, 0),       float4(0.85, 0, 0.10, 0),
+    float4(1, 0, 0, 0),          float4(0.22, 0.10, 0.70, 0), float4(0.35, 0.25, 0.05, 0), float4(0, 0, 0, 1)};
+// bare rock, sand, watered green, marble slabs
+static const float4 kCoverB[19] = {
+    float4(0.05, 0, 0, 0), float4(0.62, 0, 0, 0),    float4(0.05, 0, 0, 0),    float4(0.16, 0, 0, 0), float4(0.10, 0, 0, 0), float4(0.04, 0, 0.05, 0), float4(0, 0, 0.30, 0),
+    float4(0, 0, 0.12, 0), float4(0, 0, 0, 0),       float4(0, 0, 0.05, 0),    float4(0, 0, 0.40, 0), float4(0, 0, 0.15, 0), float4(0, 0, 0, 0),       float4(0, 1, 0, 0),
+    float4(0, 0, 0.70, 0), float4(0, 0, 1, 0),       float4(0.03, 0, 0.12, 0), float4(0, 0, 0, 0),    float4(0, 0, 0, 1)};
+
+int landAt(int2 c) { return min(int(gTexArrayUint[draw.texClass].Load(int4(clamp(c, 0, 127), draw.sliceClass, 0)).r), 18); }
+
+float3 satelliteColour(float2 metres) {
+    float2 uv = (metres / draw.tile.z * draw.tile.w + draw.border) / (draw.tile.w + 2 * draw.border);
+    float3 s = gTexArray[draw.texColour].Sample(sAnisoClamp, float3(uv, draw.sliceColour)).rgb;
+    return s * s * 0.58;
+}
+// Colours the plants of the summer pictures for the season
+float3 seasonColour(float3 s, float height) {
+    float hi = max(s.r, max(s.g, s.b)), lo = min(s.r, min(s.g, s.b));
+    float plants = smoothstep(0.20, 0.45, (hi - lo) / max(hi, 0.01)) * smoothstep(1.5, 5, height), green = fSeason.w * 0.75 + fSeason.x * 0.6;
+    return lerp(s, lum(s) * float3(0.86, 1.10, 0.48), plants * green);
+}
+
+// Lines between slabs; size in metres
+float joints(float2 q, float2 size, float width, out float2 slab) {
+    float2 t = q / size, f = frac(t), w = max(fwidth(t), 1e-5), half_ = width * 0.5 / size;
+    slab = floor(t);
+    float2 d = min(f, 1 - f), l = 1 - smoothstep(half_, half_ + w * 1.2, d);
+    return max(l.x, l.y) * (1 - smoothstep(0.25, 0.7, max(w.x, w.y)));
+}
+
+Surface groundSurface(WorldVertex i) {
+    Surface o = defaultSurface();
+    float2 local = i.world.xz - draw.offset.xz;
+    float3 wn = normalize(i.normal);
+    float height = i.world.y, distance = length(i.world - fCamera), toRoad = i.uv.x, pavement = i.uv.y, town = i.colour.r, bigCity = i.colour.g, toWater = i.uv.z;
+    Place p = placeOn(i.world.xz);
+    Place g = onSlope(p, i.world, wn, ditherNoise(i.position.xy)); // for the textures; the large patterns stay
+    float2 q = patternPlace(i.world);
+    float4 wide = pattern(p, 21), middle = pattern(p, 137); // repeat after 390 m and 60 m
+    float3 s = seasonColour(satelliteColour(draw.tile.xy + local + (middle.rg - 0.5) * 9), height);
+    float slope = 1 - wn.y, steep = smoothstep(0.20, 0.36, slope), close = 1 - smoothstep(70, 420, distance);
+    float3 colour, bump = float3(0, 0, 1);
+    float roughness = 0.95;
+
+    if (draw.flags & 1) {
+        float4 fine = pattern(p, 1171); // 7 m
+        float grain = fine.a - 0.5;
+        // Kinds of land around this place; their borders wander
+        float2 c = (draw.tile.xy + local + (middle.rg - 0.5) * 26 + (fine.rg - 0.5) * 5) / 16 - 0.5;
+        int2 ci = int2(floor(c));
+        float2 cf = smoothstep(0.2, 0.8, c - ci);
+        int k00 = landAt(ci), k10 = landAt(ci + int2(1, 0)), k01 = landAt(ci + int2(0, 1)), k11 = landAt(ci + int2(1, 1));
+        float4 A = lerp(lerp(kCoverA[k00], kCoverA[k10], cf.x), lerp(kCoverA[k01], kCoverA[k11], cf.x), cf.y);
+        float4 B = lerp(lerp(kCoverB[k00], kCoverB[k10], cf.x), lerp(kCoverB[k01], kCoverB[k11], cf.x), cf.y);
+        float built = lerp(0.12, 1, saturate(max(town, bigCity))); // between the houses of a village there is soil and grass
+        A = float4(A.x + A.w * (1 - built) * 0.45, A.y + A.w * (1 - built) * 0.25, A.z, A.w * built);
+        A.x = saturate(A.x + 0.30 * (1 - smoothstep(1, 9, toRoad)) * (1 - A.w)); // weeds along the road
+        float beach = (1 - smoothstep(3, 9, toWater + middle.r * 4)) * step(height, 5) * (1 - A.w) * (1 - steep);
+        B.y = max(B.y, beach);
+        A.xyz *= 1 - B.y * 0.8;
+
+        float u1 = smoothstep(0.06, 0.94, wide.r * 0.42 + middle.r * 0.43 + fine.r * 0.15 + grain * 0.12), u2 = smoothstep(0.06, 0.94, wide.g * 0.35 + middle.g * 0.45 + fine.g * 0.2 + grain * 0.15);
+        float u3 = smoothstep(0.04, 0.96, middle.b * 0.65 + fine.r * 0.35);
+        float rockAmount = saturate(B.x + smoothstep(0.05, 0.24, slope) * 0.9 * (1 - A.w));
+        float grass = covers(A.x, u1, 0.30), stones = covers(A.y, u2, 0.22), litter = covers(A.z, smoothstep(0.05, 0.95, middle.g * 0.6 + fine.g * 0.4), 0.35), yard = covers(A.w, u2, 0.10);
+        float rock = covers(rockAmount, u3, 0.14), sand = B.y;
+        bool bumps = distance < 110;
+
+        // Colour of grass through the year; some spots stay green in summer
+        float3 dry = fSeason.x * float3(0.115, 0.165, 0.052) + fSeason.y * float3(0.355, 0.275, 0.150) + fSeason.z * float3(0.275, 0.225, 0.125) + fSeason.w * float3(0.105, 0.142, 0.055);
+        float3 lush = float3(0.072, 0.118, 0.036);
+        float3 grassColour = lerp(dry, lush, saturate(B.z + smoothstep(0.86, 0.97, wide.g) * 0.5)) * (0.85 + 0.3 * middle.g);
+        grassColour *= lerp(1, clamp(s * 1.10 / dry, 0.55, 1.5), 0.55 * (1 - B.z));
+
+        // The satellite sees the same mixture from above: every material takes a part of its colour
+        float follow = lerp(0.45, 0.85, smoothstep(30, 300, distance)) * lerp(1, 0.45, max(A.w, B.w)) * (1 - 0.8 * beach);
+        float3 real = clamp(s, 0.03, 0.6);
+
+        Layer l = lay(T_SOIL, T_SOIL_N, g, 1171, bumps);
+        l.colour *= 0.55 + 0.45 * lum(look(T_SOIL, g, 131).rgb) / lum(mean_soil_a);
+        l.colour *= lerp(1, clamp(real * 1.08 / mean_soil_a, 0.5, 2), follow);
+        if (stones > 0.01) {
+            Layer x = lay(T_SCREE, T_SCREE_N, g, 4551, bumps);
+            x.colour *= lerp(1, clamp(real * 1.35 / mean_scree_a, 0.5, 1.8), follow * 0.8);
+            l = blend(l, x, grown(stones, x.colour, mean_scree_a) * 0.9);
+        }
+        if (litter > 0.01) {
+            Layer x = lay(T_LITTER, T_LITTER_N, g, 4819, bumps);
+            x.colour *= float3(0.62, 0.55, 0.50) * lerp(1, clamp(real * 0.85 / (mean_litter_a * 0.58), 0.5, 1.6), follow * 0.7);
+            l = blend(l, x, grown(litter, x.colour, mean_litter_a * 0.58));
+        }
+        if (grass > 0.01) {
+            Layer x = lay(T_GRASS, T_GRASS_N, g, 5120, bumps);
+            float3 e = x.colour / mean_grass_a;
+            x.colour = lerp(e, lum(e), 0.4) * grassColour * (0.7 + 0.3 * lum(look(T_GRASS, g, 613).rgb) / lum(mean_grass_a));
+            l = blend(l, x, grown(grass, e, 1));
+        }
+        if (rock > 0.01) {
+            Layer x = lay(T_OUTCROP, T_OUTCROP_N, g, 585, bumps);
+            float plants = smoothstep(0.35, 0.65, (x.colour.g - x.colour.b) / max(x.colour.g, 0.01)) ; // the photograph has green grass between the rocks
+            float3 stone = lum(x.colour) * float3(1.12, 1.0, 0.84) * 1.55;
+            stone *= lerp(1, clamp(real * 1.25 / 0.19, 0.6, 1.6), follow * 0.7);
+            x.colour = lerp(stone, lum(x.colour) / 0.12 * lerp(grassColour, l.colour, 0.5) * 0.9, plants);
+            x.roughness = max(x.roughness, 0.7);
+            l = blend(l, x, rock);
+        }
+        if (sand > 0.01) {
+            Layer x = lay(T_SAND, T_SAND_N, g, 1638, bumps);
+            x.colour *= float3(1.42, 1.38, 1.22) * lerp(0.42, 1, smoothstep(-0.3, 2.2, toWater + fine.r * 0.8));
+            x.roughness = lerp(0.35, 0.9, smoothstep(0, 1.6, toWater));
+            float shingle = covers(0.35, u2, 0.12);
+            if (shingle > 0.01) x = blend(x, lay(T_GRAVEL, T_GRAVEL_N, g, 5461, bumps), shingle);
+            l = blend(l, x, sand);
+        }
+        if (yard > 0.01 && B.w < 0.9) {
+            Layer x = lay(T_CONCRETE, T_CONCRETE_N, g, 2731, bumps);
+            x.colour *= float3(0.78, 0.77, 0.78) * (0.8 + 0.3 * middle.r) * lerp(1, clamp(real * 1.3 / 0.23, 0.6, 1.5), 0.5);
+            l = blend(l, x, yard);
+        }
+        if (B.w > 0.01) { // marble slabs of a square
+            float2 slab;
+            float line_ = joints(q, float2(1, 0.5), 0.012, slab);
+            Layer x = lay(T_CONCRETE, T_CONCRETE_N, g, 2731, false);
+            x.colour = lerp(float3(0.46, 0.43, 0.38), float3(0.54, 0.51, 0.46), hash21(slab)) * (0.45 + 0.55 * x.colour / mean_concrete_a) * (1 - 0.45 * line_);
+            x.roughness = 0.62;
+            l = blend(l, x, smoothstep(0.4, 0.6, B.w));
+        }
+        if (steep > 0.01) { // bare rock with layers
+            float2 wall = abs(wn.x) > abs(wn.z) ? float2(q.y, height) : float2(q.x, height), wx = ddx(wall), wy = ddy(wall);
+            float3 a = gTex[tex(T_CLIFF)].SampleGrad(sWrap, wall / 6.5, wx / 6.5, wy / 6.5).rgb, b = gTex[tex(T_CLIFF)].SampleGrad(sWrap, wall / 31 + 0.3, wx / 31, wy / 31).rgb;
+            float strata = 0.5 + 0.5 * sin(height * 0.55 + middle.r * 9 + fine.g * 2);
+            Layer x;
+            x.colour = lerp(a, a * lum(b) / lum(mean_cliff_a), 0.7) * lerp(0.84, 1.10, strata) * lerp(float3(1.05, 0.98, 0.88), float3(1.12, 0.93, 0.74), wide.r);
+            x.normal = unpackNormal(gTex[tex(T_CLIFF_N)].SampleGrad(sWrap, wall / 6.5, wx / 6.5, wy / 6.5));
+            x.roughness = 0.88;
+            l = blend(l, x, steep);
+        }
+
+        colour = lerp(l.colour, s * (0.80 + 0.40 * middle.r * wide.g + 0.2 * (fine.g - 0.5)), smoothstep(60, 420, distance) * 0.85 * (1 - 0.5 * steep));
+        bump = l.normal;
+        roughness = l.roughness;
+        if (toWater < 0.5) { // sea floor: sand, stones and dark meadows of sea grass
+            float below = smoothstep(0.5, -1.0, toWater), meadow = covers(0.42 * smoothstep(-6, -30, toWater), u2, 0.10), boulders = covers(0.25, u3, 0.08);
+            float3 floor_ = lerp(float3(0.44, 0.40, 0.32) * (0.8 + 0.4 * fine.r), float3(0.17, 0.15, 0.12) * (0.6 + 0.8 * fine.g), boulders);
+            colour = lerp(colour, lerp(floor_, float3(0.035, 0.050, 0.028), meadow), below);
+        }
+
+        // Edge of the road and pavement
+        if (toRoad < 40) {
+            if (pavement < 0.01) { // gravel and dust beside the asphalt
+                float edge = 1 - smoothstep(0.35, 1.5, toRoad + middle.g * 0.9 + grain * 0.6 - 0.35);
+                if (edge > 0.01) {
+                    Layer x = lay(T_GRAVEL, T_GRAVEL_N, g, 5461, bumps);
+                    x.colour *= float3(0.72, 0.80, 0.98) * lerp(1, clamp(real / 0.2, 0.7, 1.4), 0.35);
+                    colour = lerp(colour, x.colour, edge);
+                    bump = lerp(bump, x.normal, edge);
+                    roughness = lerp(roughness, x.roughness, edge);
+                }
+            } else if (toRoad < pavement + 0.06) {
+                float2 slab;
+                float line_ = joints(q, 0.4, 0.012, slab);
+                float3 concrete = look(T_CONCRETE, p, 2731).rgb / mean_concrete_a;
+                float grime = middle.r * fine.g;
+                float3 c0 = lerp(float3(0.36, 0.345, 0.315), float3(0.43, 0.405, 0.36), hash21(slab)) * (0.55 + 0.45 * concrete) * (1 - 0.45 * line_) * (1 - 0.4 * grime);
+                float3 slabBump = float3(0, 0, 1);
+                if (hash21(floor((q + float2(middle.g * 9, 0)) / 170) + 3) < 0.62) {
+                    float3 e = look(T_PAVER, p, 2560).rgb / mean_paver_a;
+                    c0 = float3(0.36, 0.35, 0.325) * lerp(e, lum(e), 0.5) * (1 - 0.35 * grime);
+                    slabBump = unpackNormal(look(T_PAVER_N, p, 2560));
+                }
+                if (pavement > 1.9 && bigCity > 0.5) { // yellow strip for the blind
+                    float strip = smoothstep(0.58, 0.60, toRoad) * (1 - smoothstep(0.98, 1.0, toRoad));
+                    c0 = lerp(c0, float3(0.52, 0.40, 0.12) * (0.6 + 0.4 * concrete), strip * 0.85);
+                }
+                float kerb = 1 - smoothstep(0.15, 0.17, toRoad);
+                colour = lerp(c0, float3(0.47, 0.455, 0.42) * (0.5 + 0.5 * concrete), kerb);
+                roughness = 0.80;
+                bump = lerp(float3(0, 0, 1), slabBump, (1 - kerb) * (1 - smoothstep(20, 60, distance)));
+            } else if (town > 0.5) { // concrete yards along the street
+                float city = step(0.5, bigCity) * (B.z > 0.6 || A.z > 0.5 ? 0 : 1);
+                float y = 1 - smoothstep(pavement + lerp(3, 9, city), pavement + lerp(9, 24, city), toRoad + (middle.r - 0.5) * 5 * city);
+                y *= lerp(0.55, 0.94, city);
+                float3 concrete = look(T_CONCRETE, p, 2731).rgb / mean_concrete_a;
+                colour = lerp(colour, float3(0.27, 0.255, 0.235) * concrete * (1 - 0.3 * middle.g * fine.r), y);
+                bump = lerp(bump, float3(0, 0, 1), y * city);
+                roughness = lerp(roughness, 0.84, y);
+            }
+        }
+    } else { // kilometres away
+        colour = lerp(s * (0.80 + 0.40 * middle.r * wide.g + 0.1), lum(s) * float3(1.05, 1.0, 0.92), steep * 0.4);
+        if (toWater < -1) {
+            colour = lerp(float3(0.05, 0.11, 0.13), colour, 0.25);
+            roughness = 0.1;
+        }
+    }
+
+    float wet = fWeather.x;
+    colour *= lerp(1, 0.58, wet);
+    roughness = lerp(roughness, 0.45, wet * 0.7);
+    o.albedo = clamp(colour, 0.004, 0.85);
+    o.roughness = clamp(roughness, 0.05, 1);
+    o.specular = 0.35;
+    o.normal = flatNormal(wn, normalize(float3(bump.xy * close, bump.z)), 1.15);
+    o.occlusion = lerp(1, saturate(0.45 + 0.55 * bump.z), close);
+    return o;
+}
+
+#endif

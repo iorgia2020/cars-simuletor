@@ -1,0 +1,106 @@
+#include "core/Files.h"
+#include <windows.h>
+#include <shlobj.h>
+
+namespace gcs {
+
+std::wstring widen(std::string_view s) {
+    if (s.empty()) return {};
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0);
+    std::wstring w(size_t(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), w.data(), n);
+    return w;
+}
+
+std::string narrow(std::wstring_view w) {
+    if (w.empty()) return {};
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(size_t(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+namespace files {
+namespace {
+std::string g_game, g_save;
+
+void useForwardSlashes(std::string& s) {
+    for (char& c : s)
+        if (c == '\\') c = '/';
+    if (!s.empty() && s.back() != '/') s += '/';
+}
+} // namespace
+
+void init(const std::string& saveFolderOverride) {
+    std::wstring path(32768, L'\0');
+    path.resize(GetModuleFileNameW(nullptr, path.data(), DWORD(path.size())));
+    g_game = narrow(path.substr(0, path.find_last_of(L"\\/") + 1));
+    useForwardSlashes(g_game);
+
+    if (!saveFolderOverride.empty()) {
+        g_save = saveFolderOverride;
+    } else {
+        PWSTR folder = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &folder)))
+            g_save = narrow(folder) + "/GreeceCarSimulator";
+        else
+            g_save = g_game + "saves"; // no user profile (rare): keep everything next to the program
+        CoTaskMemFree(folder);
+    }
+    useForwardSlashes(g_save);
+    makeFolder(g_save);
+}
+
+const std::string& gameFolder() { return g_game; }
+const std::string& saveFolder() { return g_save; }
+std::string data(const std::string& name) { return g_game + "data/" + name; }
+
+bool exists(const std::string& path) { return GetFileAttributesW(widen(path).c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+bool read(const std::string& path, Bytes& out) {
+    HANDLE f = CreateFileW(widen(path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size{};
+    GetFileSizeEx(f, &size);
+    out.resize(size_t(size.QuadPart));
+    size_t done = 0;
+    while (done < out.size()) {
+        DWORD n = 0;
+        if (!ReadFile(f, out.data() + done, DWORD(std::min<size_t>(out.size() - done, 1u << 30)), &n, nullptr) || n == 0) break;
+        done += n;
+    }
+    CloseHandle(f);
+    return done == out.size();
+}
+
+std::string readText(const std::string& path) {
+    Bytes b;
+    if (!read(path, b)) return {};
+    return std::string(b.begin(), b.end());
+}
+
+bool makeFolder(const std::string& path) {
+    std::wstring w = widen(path);
+    for (size_t i = 1; i <= w.size(); i++)
+        if (i == w.size() || w[i] == L'/' || w[i] == L'\\') {
+            std::wstring part = w.substr(0, i);
+            if (part.size() > 2) CreateDirectoryW(part.c_str(), nullptr);
+        }
+    DWORD a = GetFileAttributesW(w.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+bool writeSafely(const std::string& path, const void* data, size_t size) {
+    std::wstring target = widen(path), temp = target + L".tmp";
+    HANDLE f = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    DWORD n = 0;
+    bool ok = WriteFile(f, data, DWORD(size), &n, nullptr) && n == size && FlushFileBuffers(f);
+    CloseHandle(f);
+    if (ok) ok = MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    if (!ok) DeleteFileW(temp.c_str());
+    return ok;
+}
+
+} // namespace files
+} // namespace gcs
