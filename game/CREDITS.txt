@@ -1,0 +1,87 @@
+GREECE CAR SIMULATOR - CREDITS AND LICENCES
+The full licence texts are in LICENSES.txt.
+
+CARS
+BMW M4 Competition 2022:
+  "BMW M4 Competition" by samsidparty, CC BY 4.0
+  https://sketchfab.com/3d-models/bmw-m4-competition-1b9a4e0b06b546449a32c0b33d52b4ff
+  Changes made: scaled to the real wheelbase, split into parts, new materials, brake calipers, number plates and textures added.
+Parked cars:
+  "CARLA Simulator content" (c) Computer Vision Center (CVC), Universitat Autonoma de Barcelona (UAB), and the CARLA contributors,
+  CC BY 4.0   https://carla.org   https://bitbucket.org/carla-simulator/carla-content
+  "Tesla 2018 Model 3" (c) Ameer Studio (Sketchfab), CC BY 4.0, as distributed in the CARLA content
+  Changes made: converted, simplified, scaled to the real size, new materials and Greek number plates.
+Licence: https://creativecommons.org/licenses/by/4.0/
+Car makers' names, model names and badges are trademarks of their owners and are used here only to identify the cars.
+This game is not made, licensed or endorsed by any car maker.
+
+MAP OF GREECE
+Roads, streets, buildings, place names, coastlines, water, signs and signals:
+  (c) OpenStreetMap contributors, Open Database Licence (ODbL) 1.0   https://www.openstreetmap.org/copyright
+  Overture Maps Foundation, release 2026-12-16.0 (roads, buildings, base, divisions)   https://overturemaps.org
+  Building footprints also from Microsoft ML Buildings (ODbL 1.0); some road data from TomTom (ODbL 1.0)
+  Shops, hotels, stations and other services: Overture Maps Foundation places, with data from Meta, Microsoft, Uberall, PinMeTo,
+  OpenTravel (CDLA-Permissive 2.0), Foursquare (Apache 2.0) and AllThePlaces (CC0)
+Elevation: Copernicus DEM GLO-30. Produced using Copernicus WorldDEM-30 (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH
+  2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved.
+Ground colour and land cover: (c) ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by the ESA
+  WorldCover consortium, CC BY 4.0   https://esa-worldcover.org
+Changes made: clipped, reprojected, smoothed, simplified, combined; road heights, widths, building floors and roofs partly estimated.
+The packed map (data/map) is a database derived from OpenStreetMap and is offered under the ODbL 1.0
+  https://opendatacommons.org/licenses/odbl/1-0/
+
+PLANTS AND ROCKS
+All CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), found through the Objaverse index.
+Changes made to all of them: rebuilt for several distances, resized, recoloured, new leaf pictures.
+  "Old olive tree" by massive-graphisme  https://sketchfab.com/3d-models/6328df8a0f214143a880a72b86db2ab4
+  "African Olive" by Valery.Li  https://sketchfab.com/3d-models/9ac2e799b40b4d129074ee04c4e6a57f
+  "Cypress tree" by ElectroNick  https://sketchfab.com/3d-models/249d8cb553a8469e9d645713f8e96ed1
+  "Umbrella pine" by Alwoke  https://sketchfab.com/3d-models/b263487bab864018a92b609882ce7989
+  "Poplar Piramidal" by kelvladmail  https://sketchfab.com/3d-models/011a095846a24f84bed42d669050e427
+  "More Realistic Trees Free!" by Nicholas-3D  https://sketchfab.com/3d-models/b5b506fc4f5d4af9b546283bdf0c6a15
+  "Realistic Trees Pack of 2 Free" by Nicholas-3D  https://sketchfab.com/3d-models/08b4a9eac77a40419fd59402cc7b2deb
+  "Reed Plants Pack" by Nicholas-3D  https://sketchfab.com/3d-models/bc77ea5218e44f2dbc23b2a4aef0c898
+  "Oak Tree" by BazukaliKartal  https://sketchfab.com/3d-models/caf081828df84d7cbb07b4107991facc
+  "Oak tree" by massive-graphisme  https://sketchfab.com/3d-models/3dc59560f2d24345bdbe65c44636453b
+  "Date Palm" by evolveduk  https://sketchfab.com/3d-models/11acf710e6c149daa8d6fb8cdc5d087f
+  "Acacia tree" by evolveduk  https://sketchfab.com/3d-models/bb14c2bb679b4d0bb1c578a27e2ddabf
+  "Pine Trees : Lowpoly & Highpoly Versions" by Chenuka Wijesundara  https://sketchfab.com/3d-models/0f739e8af25f4421a0d7f5ce6868f4d5
+  "3D Bush - 01" by Grand Dog Studio  https://sketchfab.com/3d-models/d43e3ef7785540e18a69d35c5035499d
+  "Photorealistic Bush" by Adrian Sheremet  https://sketchfab.com/3d-models/8db54bf299954daa9ee29b233e923672
+  "Moss Rock 14" by Kless Gyzen  https://sketchfab.com/3d-models/f612d3d436784570a19893e89c94019f
+  "Rock 17 (Free)" by Kless Gyzen  https://sketchfab.com/3d-models/112533f65f3d4848ae14d18ed59f0db2
+
+SOUNDS
+Recordings from freesound.org, cut, levelled and looped for this game:
+  "BMWM3 01" by ikbenraar, CC BY 4.0  https://freesound.org/s/415276/  (engine of the car)
+  "BMW 114i E87 Foley Horn Short Inside Mono" by Soundholder, CC BY 3.0  https://freesound.org/s/425496/  (horn)
+  "big metal side impact 2" by Halleck, CC BY 4.0  https://freesound.org/s/121622/  (collisions)
+  "Collision 1" by JustInvoke, CC BY 3.0  https://freesound.org/s/446126/  (collisions)
+  "Backfire" by JustInvoke, CC BY 3.0  https://freesound.org/s/446101/  (exhaust)
+  "BMW 114i E87 Engine Start Idle Off" by Soundholder, CC BY 3.0  https://freesound.org/s/425493/  (starter)
+  "inside car 50 km asphalt 190710 0056" by klankbeeld, CC BY 4.0  https://freesound.org/s/566284/  (road noise)
+  "Cars Passing By Rainy Day Atmo" by equiloud, CC BY 4.0  https://freesound.org/s/334903/  (wet road)
+  CC0 (public domain):
+  71739 (audible-edge), 332059 (qubodup), 251662 (OBXJohn), 82366 (gynation), 489766 (nickronk123), 534023
+  (Fission9), 347854 (cognito perceptu), 242018 (Samulis), 545322 (The_Cri), 385935 (Pól), 438977 (Kinoton),
+  162215 and 162222 (surrey_film), 573682 (The_Frisbee_of_Peace), 563294 (Cinetony), 521766 (gecop), 522222
+  (Nox_Sound), 188050 (AntumDeluge)
+
+MATERIALS (all CC0, public domain)
+Poly Haven (https://polyhaven.com): asphalt, rock, beach, grass, marble, tiles, pavement, cobbles, plaster, stone walls, roof tiles,
+  metal sheet and wood.
+ambientCG (https://ambientcg.com): asphalt, ground, concrete, leather, fabric and carpet. Partly taken from the MatSynth collection.
+  Changes made: resized, combined.
+
+TYPEFACES (SIL Open Font Licence 1.1)
+Inter (c) 2020 The Inter Project Authors; Sofia Sans (c) 2019 The Sofia Sans Project Authors.
+On signs and shops: Advent Pro, Alegreya, Arima, Comfortaa, Commissioner, Fira Sans Condensed, GFS Didot, Jura, Mansalva, Syne
+  (c) their authors, from Google Fonts.
+The names on made-up shop signs are common Greek words and do not stand for real companies.
+
+PROGRAM LIBRARIES
+SDL 3 (zlib), Jolt Physics (MIT), OpenAL Soft (LGPL 2 or later, in the separate file OpenAL32.dll, which may be replaced;
+  source: https://openal-soft.org), Zstandard (BSD), libwebp (BSD), Dear ImGui (MIT), stb (MIT), DirectX-Headers (MIT),
+  runtime of GCC and MinGW-w64.
+
+Everything else (the engine, the road and town builder, the other models, the pictures of signs) was made for this game.
