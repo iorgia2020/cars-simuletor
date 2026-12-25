@@ -10,6 +10,7 @@ enum class Selector { Park, Reverse, Neutral, Drive };
 struct GearboxData {
     std::vector<float> gears;
     float reverse = 3.5f, final = 3.15f, efficiency = 0.94f, shiftTime = 0.16f;
+    bool fixed = false; // electric cars: one gear, always connected
     float converter = 0.0062f, converterGain = 1.8f, inertia = 0.05f;
     void read(const Ini& ini);
 };

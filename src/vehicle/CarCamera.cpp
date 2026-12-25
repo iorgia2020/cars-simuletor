@@ -6,7 +6,7 @@ namespace {
 Vec3 direction(float yaw, float pitch) { return {std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch)}; }
 } // namespace
 
-bool CarCamera::update(Camera& out, const VehicleSystem& car, const CarRenderer& model, const WorldManager& map, Vec2 turn, Vec2 drag, bool back, float dt) {
+bool CarCamera::update(Camera& out, const VehicleSystem& car, const CarSeat& seat, const WorldManager& map, Vec2 turn, Vec2 drag, bool back, float dt) {
     const CarPose& pose = car.pose();
     const VehiclePhysics& p = car.physics();
     bool jump = m_cut || back != m_back;
@@ -53,7 +53,7 @@ bool CarCamera::update(Camera& out, const VehicleSystem& car, const CarRenderer&
         float yaw = heading + m_lookIn + m_turn.x * 2.3f + m_drag.x, tilt = pitch - 0.055f + m_turn.y * 0.6f - m_drag.y;
         // Looking to the side the driver also leans a little
         float side = clamp(m_turn.x * 2.3f + m_drag.x, -2.4f, 2.4f);
-        Vec3 eye = model.marker("eye") + m_head + Vec3{side * 0.035f, 0, -std::fabs(side) * 0.03f};
+        Vec3 eye = seat.eye + m_head + Vec3{side * 0.035f, 0, -std::fabs(side) * 0.03f};
         out.position = pose.position + rotate(pose.rotation, eye);
         out.forward = direction(yaw, clamp(tilt, -1.4f, 1.4f));
         out.up = roof;
@@ -62,7 +62,7 @@ bool CarCamera::update(Camera& out, const VehicleSystem& car, const CarRenderer&
         return jump;
     }
     if (view == CameraView::Bonnet && !back) {
-        out.position = pose.position + rotate(pose.rotation, {0, 1.13f, -0.55f});
+        out.position = pose.position + rotate(pose.rotation, seat.bonnet);
         float yaw = heading + m_turn.x * 1.5f + m_drag.x;
         out.forward = direction(yaw, slope - 0.07f + m_turn.y * 0.4f);
         out.up = up;
@@ -75,7 +75,7 @@ bool CarCamera::update(Camera& out, const VehicleSystem& car, const CarRenderer&
     bool far = view == CameraView::Far;
     float drift = std::atan2(p.sideSpeed(), std::max(fast, 6.0f)) * smoothstep(5, 14, speed);
     float wantedYaw = heading + drift * 0.65f + (back ? kPi : 0);
-    float length = far ? 7.6f : 5.5f, height = far ? 1.95f : 1.36f;
+    float length = (far ? 7.6f : 5.5f) + seat.longer, height = (far ? 1.95f : 1.36f) + seat.higher;
     if (jump) {
         m_yaw = wantedYaw;
         m_slope = slope;

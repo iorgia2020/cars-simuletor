@@ -13,6 +13,8 @@ struct Place { // from OpenStreetMap: towns, villages, sights
     std::string name, english, kind;
     double x = 0, z = 0;
     float weight = 0;
+    bool lived() const { return kind == "city" || kind == "town" || kind == "village" || kind == "hamlet"; }
+    const std::string& title(bool inEnglish) const { return inEnglish && !english.empty() ? english : name; }
 };
 
 class MapFile {

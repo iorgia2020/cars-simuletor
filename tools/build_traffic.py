@@ -31,10 +31,13 @@ from build_props import VERTEX, octahedral  # noqa: E402
 
 # name in the files, name, how often it is seen in Greek streets
 CARS = [('c3', 'Citroen C3', 10), ('micra', 'Nissan Micra', 10), ('leon', 'Seat Leon', 9), ('a2', 'Audi A2', 4), ('gran', 'BMW 2 Series Gran Tourer', 6), ('minis', 'Mini Cooper S', 3),
-        ('mini21', 'Mini Cooper S 2021', 3), ('niro', 'Kia Niro', 5), ('prius', 'Toyota Prius', 5), ('tt', 'Audi TT', 2), ('beetle', 'VW Beetle', 2), ('ccc', 'Mercedes C-Class Coupe', 4),
+        ('mini21', 'Mini Cooper S 2021', 3), ('niro', 'Kia Niro', 5), ('prius', 'Toyota Prius', 5), ('tt', 'Audi TT', 2), ('beetle', 'VW New Beetle', 2), ('ccc', 'Mercedes C-Class Coupe', 4),
         ('mercc', 'Mercedes Coupe', 4), ('etron', 'Audi e-tron', 2), ('tesla', 'Tesla Model 3', 3), ('patrol', 'Nissan Patrol', 3), ('wrangler', 'Jeep Wrangler', 2)]
-# some models are larger or smaller than the real car
-SIZE = {'mini21': 0.845, 'mercc': 0.88, 'gran': 0.97, 'wrangler': 1.06, 'beetle': 1.03}
+# some models are larger or smaller than the real car: factor that gives the published wheelbase
+SIZE = {'c3': 0.917, 'micra': 0.984, 'leon': 0.951, 'a2': 0.960, 'gran': 0.9475, 'minis': 0.993, 'mini21': 0.829, 'niro': 0.978, 'prius': 0.958, 'tt': 0.934, 'ccc': 1.003, 'mercc': 0.839, 'etron': 1.010,
+        'patrol': 1.046, 'wrangler': 1.028}
+# wheels that are only a black disc in the source are replaced by those of another car
+WHEELS = {'c3': 'micra', 'beetle': 'micra', 'a2': 'micra', 'mercc': 'gran', 'prius': 'gran'}
 # kinds, must match shaders/prop.hlsl
 PAINT, SOLID, TEXTURED, GLASS, LENS, PLATE, LAMP = range(7)
 # colour (linear), roughness, metal
@@ -112,8 +115,15 @@ class Materials:
         return len(self.list) - 1
 
 
-def assemble(car, h, parts, materials, wanted):
-    """All parts in one mesh: position, normal, uv, material, wheel (0 body, 1 front left, 2 front right, 3 rear left, 4 rear right)"""
+def assemble(car, h, parts, materials, wanted, donor=None):
+    """All parts in one mesh: position, normal, uv, material, wheel (0 body, 1 front left, 2 front right, 3 rear left, 4 rear right, 5 steering wheel)"""
+    if donor:
+        other, dh, dp = donor
+        grow = h['wr'] / dh['wr']
+        parts = [p + (car, h) for p in parts if not p[0].startswith(('wheel', 'tire'))]
+        parts += [(g, m, p * [1, grow, grow], n, uv, t, other, dh) for g, m, p, n, uv, t in dp if g.startswith(('wheel', 'tire'))]
+    else:
+        parts = [p + (car, h) for p in parts]
     P, N, U, M, W, T, at = [], [], [], [], [], [], 0
 
     def put(p, n, uv, t, m, w, wheel=None, mirror=False):
@@ -124,10 +134,7 @@ def assemble(car, h, parts, materials, wanted):
             p = p + wheel
         P.append(p), N.append(n), U.append(uv), M.append(np.full(len(p), m)), W.append(np.full(len(p), w)), T.append(t + at)
         at += len(p)
-    limits = {}
-    for group, name, p, n, uv, t in parts:
-        limits.setdefault(name, []).append(len(t))
-    for group, name, p, n, uv, t in parts:
+    for group, name, p, n, uv, t, owner, head in parts:
         if not len(t) or group.startswith('cal'):
             continue
         if name == 'plate':
@@ -145,7 +152,7 @@ def assemble(car, h, parts, materials, wanted):
             t = out[:k].reshape(-1, 3).astype(np.int64)
             used, back = np.unique(t, return_inverse=True)
             t, p, n, uv = back.reshape(-1, 3), v[used, :3].astype(float), v[used, 3:6].astype(float), v[used, 6:8].astype(float)
-        m = materials.get(car, group, name, h)
+        m = materials.get(owner, group, name, head)
         if group.startswith('wheel') or group.startswith('tire'):
             e = 1 if group.split('_')[1][0] == 'r' else 0
             c = np.array(h['wheel'][e], float)
@@ -153,7 +160,7 @@ def assemble(car, h, parts, materials, wanted):
             put(p, n, uv, t, m, 1 + 2 * e, c * [-1, 1, 1], True)
         elif group == 'steer':
             c = np.array(h['steer']['c'], float)
-            put(p, n, uv, t, m, 0, c)
+            put(p, n, uv, t, m, 5, c)
         else:
             put(p, n, uv, t, m, 0)
     return [np.concatenate(x) for x in (P, N, U, M, W)] + [np.vstack(T)]
@@ -296,16 +303,20 @@ def main():
             if level < 2:
                 h, parts = load(os.path.join(source, car + ('.car' if level == 0 else '_lo.car')), SIZE.get(car, 1))
                 error = 0.0011 if level == 0 else 0.004
-                mesh = assemble(car, h, parts, materials, error)
+                donor = WHEELS.get(car)
+                donor = donor and (donor,) + load(os.path.join(source, donor + ('.car' if level == 0 else '_lo.car')), SIZE.get(donor, 1))
+                mesh = assemble(car, h, parts, materials, error, donor)
                 while level == 1 and len(mesh[5]) > 18000 and error < 0.05:
                     error *= 1.6
-                    mesh = assemble(car, h, parts, materials, error)
+                    mesh = assemble(car, h, parts, materials, error, donor)
                 kinds = np.array([m[0] for m in materials.list])
                 light = shade(mesh, kinds, 40 if level == 0 else 64)
                 if level == 0:
                     lo, hi = mesh[0].min(0), mesh[0].max(0)
                     w = h['wheel']
-                    cars.append((title, often, w, h['wr'], lo, hi))
+                    turns = any(p[0] == 'steer' for p in parts)
+                    s = SIZE.get(car, 1)
+                    cars.append((title, often, w, h['wr'], lo, hi, [x * s for x in h['eye']], h['steer']['c'], h['steer']['ax'] if turns else (0, 0, 0)))
                 v, t = pack(mesh, light, 64)
                 last = v, t
             else:
@@ -330,8 +341,8 @@ def main():
     name = lambda s: ('car_' + s if s else '').encode()
     with open(os.path.join(out, 'traffic.bin'), 'wb') as f:
         f.write(struct.pack('<II', len(cars), len(materials.list)))
-        for title, often, w, r, lo, hi in cars:
-            f.write(struct.pack('<48sf3f3ff3f3f', title.encode(), often, *w[0], *w[1], r, *lo, *hi))
+        for title, often, w, r, lo, hi, eye, centre, axis in cars:
+            f.write(struct.pack('<48sf3f3ff3f3f9f', title.encode(), often, *w[0], *w[1], r, *lo, *hi, *eye, *centre, *axis))
         for kind, lamp, tex, colour, rough, metal in materials.list:
             f.write(struct.pack('<II64s64s64s3fff', kind, lamp, name(tex[0]), name(tex[1]), name(tex[2]), *colour, rough, metal))
     print('traffic.gcm %.1f MB, %d materials, %d pictures' % (os.path.getsize(os.path.join(out, 'traffic.gcm')) / 1e6, len(materials.list), len(materials.pictures)))

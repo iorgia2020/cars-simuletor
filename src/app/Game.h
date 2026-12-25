@@ -9,6 +9,7 @@
 #include "audio/AudioEngine.h"
 #include "core/Jobs.h"
 #include "input/InputManager.h"
+#include "missions/MissionSystem.h"
 #include "render/ParticleSystem.h"
 #include "render/Renderer.h"
 #include "save/SaveSystem.h"
@@ -40,6 +41,7 @@ private:
     void actions();                 // keys of the driver
     void menuEvents();              // what was chosen in the menu
     void menuCamera(float dt);
+    int hidden(float side) const; // how much stands between the camera of the menu and the car, seen from this side
     void go(double x, double z, float heading, bool showLoading); // to another road
     void save();
     void photo();
@@ -50,6 +52,15 @@ private:
     void enterGame();
     void drive(float dt);
     void sound(float dt);
+    // GameCareer.cpp: the player's cars, money, work
+    void beginMode(int mode, bool again);   // 1 career, 2 free
+    void showCar(const CarLook& look);      // this car stands in the world now
+    void updateGarage(float dt);
+    void fillOtherCar();                    // the picture of a car that is not the M4
+    void career(float dt);                  // while driving
+    bool other() const { return m_model >= 0; }
+    CarSeat seat() const;
+    CarLook activeLook() const;
     void writeSound(); // of a film
     CarView carView(DVec3 origin) const;
     bool placeOnRoad(double x, double z, float heading, bool keepDirection); // the right lane of the nearest road
@@ -65,6 +76,17 @@ private:
     WorldManager m_world;
     Renderer m_renderer;
     CarRenderer m_car;
+    CarCatalogue m_catalogue;
+    GarageSystem m_garage;
+    NavigationSystem m_navigation;
+    MissionSystem m_missions;
+    CarLook m_shown{CarCatalogue::kM4, 0, 0};
+    int m_model = -1;      // of the traffic models; -1: the M4
+    MovingCar m_otherCar;
+    float m_lookTime = 0, m_hitTime = 0, m_fast = 0, m_stationWait = 0;
+    DVec3 m_lastPlace;
+    double m_station = 1e9; // m to the next petrol pump
+    Collision m_struck;     // in this frame
     ParticleSystem m_particles;
     CarEffects m_effects;
     DVec3 m_lastCamera;
@@ -96,9 +118,14 @@ private:
     float m_yaw = 0, m_pitch = 0;
     std::string m_shotRequest;
     State m_state = State::Test;
-    float m_menuAngle = 0.55f, m_menuInside = 0, m_saveTime = 0, m_pictures = 60, m_mouseTime = 0;
+    float m_menuAngle = 0.55f, m_menuSide = 0.75f, m_menuLook = 0, m_menuInside = 0, m_menuLift = 0, m_saveTime = 0, m_pictures = 60, m_mouseTime = 0;
     bool m_firstDrive = true, m_photo = false, m_cursor = true;
     uint64_t m_nextFrame = 0; // for the limit of pictures per second
+    bool m_auto = false;        // tests: the test driver follows the navigation
+    float m_autoLimit = 60, m_autoBend = 3;
+    const Route* m_autoRoute = nullptr;
+    int m_waited = 0;
+    MissionSystem::Phase m_autoPhase = MissionSystem::Phase::None;
     bool m_showUi = false;      // tests: menu and instruments on the picture
     bool m_blind = false;       // tests of the driving: no picture is drawn
     bool m_running = false;     // the car is driven, otherwise it stands still in time

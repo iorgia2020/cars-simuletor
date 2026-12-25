@@ -27,6 +27,7 @@ public:
     bool slider(const std::string& text, float& v, float lo, float hi, float step, const std::function<std::string(float)>& name);
     bool colours(const std::string& text, int& v, const std::vector<Colour>& list, const std::vector<std::string>& names);
     bool keys(const std::string& text, Action a, const std::string& waiting);
+    void line(const std::string& text, const std::string& value, Colour colour); // two texts
     void bar(const std::string& text, float v, float lo, float hi);              // only shows a value
 
     bool back() const { return m_back; }

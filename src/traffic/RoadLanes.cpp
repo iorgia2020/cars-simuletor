@@ -63,6 +63,12 @@ std::vector<float> lanesOf(const gr::Edge& e, bool back, float& width) {
 }
 } // namespace
 
+float rightLane(const gr::Edge& road, bool back) {
+    float width = 0;
+    std::vector<float> lanes = lanesOf(road, back, width);
+    return lanes.empty() ? 0 : lanes.front();
+}
+
 LanePlace Lane::at(float s) const {
     LanePlace p;
     if (points.size() < 2) return p;

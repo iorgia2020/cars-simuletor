@@ -1,0 +1,99 @@
+#include "app/PhysicsTest.h"
+#include "core/Files.h"
+#include "core/Log.h"
+#include "garage/GarageSystem.h"
+
+namespace gcs {
+
+int testEconomy() {
+    int checks = 0, failed = 0;
+    auto check = [&](const char* name, bool good) {
+        checks++;
+        if (!good) failed++, log::error("BAD economy: %s", name);
+    };
+    CarCatalogue cars;
+    cars.load();
+    GarageSystem g;
+    g.init(cars);
+    g.load(Ini());
+    check("nothing chosen at the first start", g.mode() == GarageSystem::Mode::None && g.cars().size() == 1);
+    g.begin(GarageSystem::Mode::Career);
+    check("career: one car and the savings", g.cars().size() == 1 && g.money() == GarageSystem::kStart && g.active().id == "nissan_micra_2014");
+    check("an expensive car cannot be bought", !g.buy(CarCatalogue::kM4, 0) && g.cars().size() == 1 && g.money() == GarageSystem::kStart);
+    check("the last car cannot be sold", !g.sell(0));
+    check("an unknown car cannot be bought", !g.buy("no_such_car", 0));
+    double before = g.money();
+    check("a cheap car can be bought", g.buy("citroen_c3_2005", 3) && g.money() == before - 3200 && g.active().id == "citroen_c3_2005" && g.active().paint == 3);
+    check("money is never made by buying and selling", g.value(g.active()) < 3200);
+    before = g.money();
+    double value = g.value(g.cars()[0]);
+    check("selling the other car", g.sell(0) && g.cars().size() == 1 && g.active().id == "citroen_c3_2005" && std::fabs(g.money() - before - value) < 0.01);
+    // Fuel
+    g.active().fuel = 0.5f;
+    before = g.money();
+    double price = g.fillPrice(g.active(), false);
+    check("price of half a tank", std::fabs(price - 22.5 * 1.79) < 0.1);
+    check("delivery costs more", g.fillPrice(g.active(), true) > price + 20);
+    check("filling up", g.fill(false) && g.active().fuel == 1 && std::fabs(before - g.money() - price) < 0.01 && !g.fill(false));
+    g.pay(g.money() - 9, "x");
+    g.active().fuel = 0;
+    check("little money buys a little petrol", g.fill(false) && g.active().fuel > 0.05f && g.active().fuel < 0.2f && g.money() < 0.01);
+    g.active().fuel = 0;
+    check("without money the road service helps", g.fill(true) && g.active().fuel > 0.05f);
+    // Damage
+    check("a touch does nothing", g.hit(1.5f) == 0);
+    float a = g.hit(5), b = g.hit(14);
+    check("harder hits cost more", a > 0 && b > a * 4 && g.active().condition < 1);
+    check("a repair needs money", !g.repair());
+    g.earn(5000, "x");
+    before = g.money();
+    price = g.repairPrice(g.active());
+    check("repair", g.repair() && g.active().condition == 1 && std::fabs(before - g.money() - price) < 0.01 && g.repairPrice(g.active()) == 0);
+    for (int i = 0; i < 40; i++) g.hit(25);
+    check("condition stays between 0 and 1, the car is worth something", g.active().condition >= 0 && g.value(g.active()) >= 150);
+    // Challenges
+    g.newDay(20261225);
+    check("three different challenges", g.challenges().size() == 3 && g.challenges()[0].kind != g.challenges()[1].kind && g.challenges()[1].kind != g.challenges()[2].kind && g.challenges()[0].kind != g.challenges()[2].kind);
+    before = g.money();
+    double all = 0;
+    for (const DailyChallenge& c : g.challenges()) all += c.reward;
+    for (int i = 0; i < 60000; i++) g.drive(1, true, true, true);
+    for (int i = 0; i < 5; i++) g.finishedJob(true), g.finishedJob(false);
+    check("challenges pay once, good driving every 5 km", std::fabs(g.money() - before - all - 12 * 90) < 100);
+    double now = g.money();
+    g.newDay(20261225);
+    g.finishedJob(true);
+    check("the same day gives nothing new", g.money() == now);
+    g.newDay(20261226);
+    check("a new day brings new challenges", !g.challenges()[0].paid && g.challenges()[0].done == 0);
+    // Saving
+    Ini f;
+    g.save(f);
+    std::string path = files::saveFolder() + "economy_test.ini";
+    check("written", f.save(path));
+    Ini r;
+    check("read", r.load(path));
+    GarageSystem h;
+    h.init(cars);
+    h.load(r);
+    check("the saved game is the same", std::fabs(h.money() - g.money()) < 0.011 && h.cars().size() == g.cars().size() && h.active().id == g.active().id && h.active().paint == g.active().paint &&
+                                              std::fabs(h.active().condition - g.active().condition) < 1e-3 && h.bookings().size() == g.bookings().size() && h.bookings().front().text == g.bookings().front().text &&
+                                              h.challenges().size() == 3 && h.challenges()[2].goal == g.challenges()[2].goal);
+    // Free driving
+    g.begin(GarageSystem::Mode::Free);
+    check("free driving: all cars, nothing costs money", g.cars().size() == cars.all().size() && g.active().id == CarCatalogue::kM4 && g.can(1e9));
+    g.active().fuel = 0.1f;
+    check("free petrol", g.fill(true) && g.active().fuel == 1 && g.money() == 0);
+    // Every car can be bought and read again
+    g.begin(GarageSystem::Mode::Career);
+    g.earn(1e6, "x");
+    bool good = true;
+    for (const CarOffer& o : cars.all()) good = good && g.buy(o.id, 1) && g.value(g.active()) < o.price && g.value(g.active()) > o.price * 0.5;
+    check("every car can be bought", good && g.cars().size() == cars.all().size() + 1);
+    while (g.cars().size() > 1) good = good && g.sell(int(g.cars().size()) - 1);
+    check("every car can be sold", good && g.money() < 1e6 + GarageSystem::kStart);
+    log::info("economy: %d checks, %d failed", checks, failed);
+    return failed;
+}
+
+} // namespace gcs

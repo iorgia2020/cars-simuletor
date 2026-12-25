@@ -1,0 +1,61 @@
+{
+ "citroen_c3_2005": {
+  "efficiency": 0.8968,
+  "drag": 0.85
+ },
+ "audi_a2_2002": {
+  "efficiency": 0.8682,
+  "drag": 0.8574
+ },
+ "vw_new_beetle_2001": {
+  "efficiency": 0.8877,
+  "drag": 0.8788
+ },
+ "nissan_micra_2014": {
+  "efficiency": 0.8478,
+  "drag": 0.85
+ },
+ "audi_tt_2008": {
+  "efficiency": 0.97,
+  "drag": 0.9311,
+  "grip": 1.0424
+ },
+ "seat_leon_fr_2015": {
+  "efficiency": 0.8918,
+  "drag": 0.9223
+ },
+ "nissan_patrol_1995": {
+  "efficiency": 0.7178,
+  "drag": 0.6961
+ },
+ "bmw_218i_gran_tourer_2016": {
+  "efficiency": 0.8867,
+  "drag": 0.8029
+ },
+ "mini_cooper_s_2015": {
+  "efficiency": 0.8796,
+  "drag": 0.9443
+ },
+ "jeep_wrangler_rubicon_2003": {
+  "efficiency": 0.7847,
+  "drag": 0.8463
+ },
+ "kia_niro_hybrid_2020": {
+  "efficiency": 0.7281
+ },
+ "tesla_model_3_2021": {
+  "grip": 1.15,
+  "efficiency": 0.97
+ },
+ "mini_cooper_s_2021": {
+  "efficiency": 0.9075,
+  "drag": 0.869
+ },
+ "mercedes_c200_coupe_2017": {
+  "efficiency": 0.9396,
+  "drag": 0.9488
+ },
+ "audi_etron_55_2020": {
+  "efficiency": 0.9202
+ }
+}

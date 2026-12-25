@@ -1,6 +1,7 @@
 // A moving map with the real roads around the car, for the corner of the picture and the screen in the car
 #pragma once
 #include "core/Jobs.h"
+#include "navigation/NavigationSystem.h"
 #include "ui/UiDraw.h"
 #include "world/MapFile.h"
 #include <memory>
@@ -17,6 +18,11 @@ public:
     void draw(UiDraw& d, float x, float y, float w, float h, DVec3 car, float heading, float metres, float arrow, float alpha = 1);
     std::string street;   // name of the road under the car
     std::string place;    // nearest town or village
+    int limit = 50;       // km/h on this road
+    bool unpaved = false;
+    const Route* route = nullptr; // drawn on the map
+    float routeAt = 0;            // m of it are behind the car
+    bool finish = false;          // its end is a finish line
 
 private:
     struct Road {

@@ -10,6 +10,9 @@ void EngineData::read(const Ini& f) {
     inertia = f.need(s, "inertia");
     torque = f.need(s, "torque");
     power = f.need(s, "power") * 1000;
+    electric = f.flag(s, "electric", false);
+    recovery = f.number(s, "recovery", 0);
+    if (electric) return;
     air = f.need(s, "air");
     fillingRpm = f.numbers(s, "filling_rpm");
     filling = f.needAll(s, "filling", std::max<size_t>(fillingRpm.size(), 2));
@@ -29,7 +32,7 @@ void Engine::init(const EngineData& d) {
 void Engine::reset(bool running) {
     m_running = m_awake = running;
     m_cranking = m_cut = false;
-    speed = running ? m_d.idle * kPi / 30 : 0;
+    speed = running && !m_d.electric ? m_d.idle * kPi / 30 : 0;
     m_torque = m_turboPressure = m_energy = m_plate = m_load = m_airFlow = m_idleSum = m_blowOff = 0;
     m_pressure = 1;
     m_gate = 1;
@@ -37,6 +40,10 @@ void Engine::reset(bool running) {
 
 void Engine::start() {
     if (m_running || m_cranking) return;
+    if (m_d.electric) {
+        m_running = true;
+        return;
+    }
     m_cranking = true;
     m_crankTime = 0;
 }
@@ -51,7 +58,21 @@ float Engine::filling(float rpm) const {
 
 float Engine::fullTorque(float rpm) const { return std::min(m_d.torque, m_d.power / std::max(rpm * kPi / 30, 10.0f)); }
 
+void Engine::motor(float pedal, float most, float allowed, float dt) {
+    float n = rpm(), full = fullTorque(n) * saturate((m_d.limit - n) / 200), p = clamp(pedal, 0, 1), target = 0;
+    if (m_running) {
+        target = std::min(p * (0.5f + 0.5f * p) * full, most) * allowed;
+        if (p < 0.02f) target = -std::min(m_d.recovery, fullTorque(n)) * smoothstep(4, 40, speed);
+    }
+    m_torque = m_demand = damp(m_torque, target, 0.018f, dt);
+    m_load = saturate(std::fabs(m_torque) / m_d.torque);
+    m_plate = p;
+    float power = m_torque * speed;
+    fuelUsed += (power > 0 ? power / 0.90f : power * 0.70f) * dt / 3.6e6f + (m_running ? 0.6f / 3600 * dt : 0.0f); // 600 W for everything else
+}
+
 void Engine::control(float pedal, float most, float allowed, float shiftCut, float blip, float dt) {
+    if (m_d.electric) return motor(pedal, most, allowed, dt);
     float n = rpm(), fill = filling(n), drag_ = drag(n);
 
     if (m_cranking) {
@@ -68,7 +89,6 @@ void Engine::control(float pedal, float most, float allowed, float shiftCut, flo
 
     // What the control unit wants: torque at the crankshaft
     float full = fullTorque(n), wanted = 0;
-    bool idling = false;
     if (m_running) {
         float p = clamp(pedal, 0, 1), map = p * (0.55f + 0.45f * p); // the first half of the pedal is finer
         map = lerp(map, std::pow(p, 0.75f), smoothstep(0.75f, 1.0f, p));
@@ -79,7 +99,6 @@ void Engine::control(float pedal, float most, float allowed, float shiftCut, flo
         if (n < m_d.idle + 350) {
             m_idleSum = clamp(m_idleSum + error * 9.0f * dt, -25, 110);
             wanted = std::max(wanted, clamp(m_idleSum + error * 3.2f, -drag_, 190));
-            idling = pedal < 0.02f;
         } else {
             m_idleSum = damp(m_idleSum, 10, 0.3f, dt);
         }
@@ -143,7 +162,6 @@ void Engine::control(float pedal, float most, float allowed, float shiftCut, flo
     if (!m_running) m_torque = -drag_ * saturate(speed * 0.2f) - speed * 0.4f;
     if (m_cranking) m_torque = clamp((27 - speed) * 14, -60, 230) - drag_ * 0.5f;
     m_load = m_running ? saturate((m_torque + drag_) / (m_d.torque + drag_)) : 0;
-    (void)idling;
 }
 
 } // namespace gcs

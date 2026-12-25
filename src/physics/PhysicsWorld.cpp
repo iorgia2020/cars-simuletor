@@ -238,6 +238,10 @@ void PhysicsWorld::createCar(const std::vector<std::vector<Vec3>>& hulls, float 
     s.mAngularDamping = 0;
     s.mMaxLinearVelocity = 200;
     s.mMotionQuality = JPH::EMotionQuality::LinearCast;
+    if (!m->car.IsInvalid()) { // another car
+        m->system.GetBodyInterfaceNoLock().RemoveBody(m->car);
+        m->system.GetBodyInterfaceNoLock().DestroyBody(m->car);
+    }
     m->car = m->system.GetBodyInterfaceNoLock().CreateAndAddBody(s, JPH::EActivation::Activate);
     m->listener.car = m->car;
 }

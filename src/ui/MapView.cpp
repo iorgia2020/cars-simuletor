@@ -1,4 +1,5 @@
 #include "ui/MapView.h"
+#include "ui/Language.h"
 
 namespace gcs {
 
@@ -98,10 +99,19 @@ void MapView::update(DVec3 car) {
         float distance = 0, along = 0;
         int e = m_map->core().nearest(car.x, car.z, 30, distance, along, (1 << gr::TRACK) | (1 << gr::PEDES) | (1 << gr::RUNWAY));
         street = e >= 0 ? m_map->roadName(uint32_t(e)) : "";
+        if (e >= 0) {
+            const gr::Core& c = m_map->core();
+            const uint16_t kind = c.efl[size_t(e)];
+            const int type = c.ecl[size_t(e)];
+            static const int usual[8] = {130, 110, 90, 90, 90, 50, 50, 30};
+            limit = c.espd[size_t(e)] ? c.espd[size_t(e)] : (kind & gr::F_URBAN && type >= gr::PRIMARY ? std::min(usual[std::min(type, 7)], 50) : usual[std::min(type, 7)]);
+            unpaved = kind & gr::F_UNPAVED;
+        }
         double best = 4e8;
         for (const Place& q : m_map->places()) {
+            if (!q.lived()) continue;
             double dx = q.x - car.x, dz = q.z - car.z, d = dx * dx + dz * dz;
-            if (d < best) best = d, place = q.name;
+            if (d < best) best = d, place = q.title(Language::now);
         }
     }
 }
@@ -134,6 +144,31 @@ void MapView::draw(UiDraw& d, float x, float y, float w, float h, DVec3 car, flo
                 a = b;
             }
         }
+    if (route && route->points.size() > 1) { // the way
+        const auto& p = route->points;
+        const size_t n = p.size();
+        size_t first = size_t(std::lower_bound(route->along.begin(), route->along.end(), routeAt) - route->along.begin());
+        const float t = std::max(7 * scale, 4.6f * h / 260);
+        for (int pass = 0; pass < 2; pass++) {
+            Vec2 a = centre;
+            float since = 0;
+            for (size_t i = first; i < n; i++) {
+                Vec2 b = place({float(p[i].x - m_now->x), float(p[i].z - m_now->z)});
+                since = length(b - a);
+                if (since < 2.5f && i + 1 < n) continue;
+                bool visible = std::max(a.x, b.x) > x - 8 && std::min(a.x, b.x) < x + w + 8 && std::max(a.y, b.y) > y - 8 && std::min(a.y, b.y) < y + h + 8;
+                if (visible) d.line(a.x, a.y, b.x, b.y, pass ? t : t + h * 0.016f, (pass ? Colour::hex(0x35C8FF) : Colour::hex(0x06283A)).fade(alpha));
+                a = b;
+            }
+        }
+        // Its end; when it is outside the map, at the edge
+        Vec2 e = place({float(route->end.x - m_now->x), float(route->end.z - m_now->z)});
+        const float r = h * 0.045f;
+        e = {clamp(e.x, x + r * 1.4f, x + w - r * 1.4f), clamp(e.y, y + r * 1.4f, y + h - r * 1.4f)};
+        d.disc(e.x, e.y, r * 1.25f, Colour::hex(0x06283A).fade(alpha));
+        d.disc(e.x, e.y, r, (finish ? Colour::hex(0xFFFFFF) : Colour::hex(0xFFB02E)).fade(alpha));
+        d.disc(e.x, e.y, r * 0.42f, Colour::hex(0x0C1218).fade(alpha));
+    }
     // The car
     Vec2 c = centre;
     d.shadow(c.x - arrow, c.y - arrow, arrow * 2, arrow * 2, Colour{0, 0, 0, 0.55f * alpha}, arrow, arrow * 0.8f);

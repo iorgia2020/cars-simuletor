@@ -14,6 +14,7 @@ struct RoadPoint { // a place on a road
     double x = 0, z = 0;
     Vec3 direction; // along the road
     float halfWidth = 0;
+    float lane = 0, laneBack = 0; // middle of the right lane, to the right of the middle of the road; for the other direction
     bool oneWay = false, tunnel = false, bridge = false;
     std::string name;
 };

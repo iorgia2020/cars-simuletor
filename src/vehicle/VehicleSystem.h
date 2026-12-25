@@ -23,6 +23,7 @@ class VehicleSystem {
 public:
     void init(WorldManager& map);
     void destroy();
+    void setCar(const CarData& data, int cylinders); // another car at the same place, standing; the M4 is there from the start
     void reset(DVec3 position, float heading); // on the road, engine running, P or D
 
     // Moves the car in fixed steps; the rest of the time is kept for the next frame
@@ -63,7 +64,9 @@ public:
     double odometer = 0; // km
     float trip = 0;
     float fuel = 1; // share of the tank; the engine stops at 0
-    float tank() const { return 59; } // litres
+    float tank() const { return m_physics.data().tank; } // litres or kWh
+    float condition = 1; // 1 like new .. 0 wreck: less power, the steering pulls to one side
+    int cylinders() const { return m_cylinders; } // 0: electric
     std::vector<CarStep> heard; // steps of the physics since the sound took them
 
 private:
@@ -82,6 +85,7 @@ private:
     float m_rest = 0, m_steering = 0, m_throttle = 0, m_brake = 0, m_still = 0, m_blink = 0, m_dark = 0, m_turnedBack = 0;
     int m_lights = 0, m_indicator = 0;
     float m_fuelUsed = 0;
+    int m_cylinders = 6;
     bool m_high = false, m_flash = false, m_up = false, m_down = false, m_ready = false, m_hold = false;
 };
 

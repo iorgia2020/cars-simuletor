@@ -24,6 +24,11 @@ struct CarData {
     float dragArea = 0.75f, topSpeed = 70;
     float knee = 0.13f, open = 0.4f, bumpStop = 0.04f, antiDive = 0, antiLift = 0, antiSquat = 0;
     float steeringRatio = 14.6f, steeringLock = 8.2f, ackermann = 0.5f, steeringTrail = 0.028f;
+    float drive[2] = {0, 1};   // share of the engine for the front and the rear axle
+    bool launch = true;        // has launch control
+    float tank = 59, density = 0.745f; // litres and kg per litre, electric cars: kWh and 1
+    Vec3 half{0.93f, 1.36f, 0}; // half width, height
+    float front = -2.28f, rear = 2.38f; // ends of the body behind the middle between the axles
     float handBrake = 1500, lockMax = 2500, lockPreload = 60;
     EngineData engine;
     GearboxData gearbox;
@@ -95,6 +100,8 @@ private:
     void part(float h, bool first, Forces& sum);
     void electronics(float dt);
     float suspension(int w, float& barShare) const;
+    float shaft(const float* spin) const { return m_d.drive[0] * (spin[0] + spin[1]) * 0.5f + m_d.drive[1] * (spin[2] + spin[3]) * 0.5f; } // speed behind the differentials
+    float shaft() const { return m_d.drive[0] * (m_wheel[0].spin + m_wheel[1].spin) * 0.5f + m_d.drive[1] * (m_wheel[2].spin + m_wheel[3].spin) * 0.5f; }
 
     CarData m_d;
     PhysicsWorld* m_world = nullptr;

@@ -8,6 +8,12 @@ void GearboxData::read(const Ini& f) {
     reverse = f.need(s, "reverse");
     final = f.need(s, "final");
     efficiency = f.need(s, "efficiency");
+    fixed = f.flag(s, "fixed", false);
+    if (fixed) {
+        converter = 0;
+        inertia = f.need(s, "inertia");
+        return;
+    }
     shiftTime = f.need(s, "shift_time");
     converter = f.need(s, "converter");
     converterGain = f.need(s, "converter_gain");
@@ -94,8 +100,9 @@ void Gearbox::control(const GearboxInput& in, float dt) {
                 return lerp(t[i], t[i + 1], x - float(i));
             };
             int prog = std::clamp(in.programme, 0, 2);
-            float up = std::min(look(ups[prog]), limit - 130), down = look(downs[prog]);
-            if (in.brake > 0.15f && prog > 0) down = std::max(down, prog == 2 ? 3400.0f : 2500.0f); // engine braking, ready for the way out of the bend
+            float scale = limit / 7200; // the tables are for an engine that turns up to 7200
+            float up = std::min(look(ups[prog]) * scale, limit - 130), down = look(downs[prog]) * scale;
+            if (in.brake > 0.15f && prog > 0) down = std::max(down, (prog == 2 ? 3400.0f : 2500.0f) * scale); // engine braking, ready for the way out of the bend
             float now = rpmIn(m_gear), engine = in.engineSpeed * toRpm;
             bool top = m_gear < gears();
             if (top && ((now > up && m_calm <= 0) || engine > limit - 90 || now > limit - 130) && m_since > 0.28f && !(in.slipping && now < limit - 200)) {
@@ -116,6 +123,11 @@ void Gearbox::control(const GearboxInput& in, float dt) {
         m_capacity = 0;
         m_lock = 0;
         m_shift = 0;
+        return;
+    }
+    if (m_d.fixed) {
+        m_capacity = 6000;
+        m_lock = 1;
         return;
     }
     if (m_shift != 0) {

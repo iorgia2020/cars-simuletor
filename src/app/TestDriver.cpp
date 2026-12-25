@@ -1,5 +1,6 @@
 #include "app/TestDriver.h"
 #include "core/Log.h"
+#include "traffic/RoadLanes.h"
 
 namespace gcs {
 
@@ -13,10 +14,6 @@ bool TestDriver::start(const WorldManager& map, const VehicleSystem& car, float 
     float distance = 0, along = 0;
     int e = c.nearest(p.x, p.z, 60, distance, along, (1 << gr::TRACK) | (1 << gr::PEDES) | (1 << gr::RUNWAY) | (1 << gr::SERVICE));
     if (e < 0) return false;
-    struct Raw {
-        double x, z;
-        float offset;
-    };
     std::vector<Raw> raw;
     uint32_t edge = uint32_t(e);
     int from = -1;
@@ -72,6 +69,34 @@ bool TestDriver::start(const WorldManager& map, const VehicleSystem& car, float 
         from = int(node);
         edge = uint32_t(next);
     }
+    return prepare(raw, p, limit, bend);
+}
+
+bool TestDriver::start(const gr::Core& map, const Route& route, const VehicleSystem& car, float limit, float bend) {
+    m_points.clear();
+    m_at = 0;
+    m_worst = m_sum = 0;
+    std::vector<Raw> raw;
+    for (size_t i = 0; i < route.points.size(); i++) {
+        const Route::Point &q = route.points[i], &a = route.points[i ? i - 1 : 0], &b = route.points[i ? i : 1];
+        float distance = 0, along = 0, lane = 1.8f;
+        int e = map.nearest(q.x, q.z, 12, distance, along, (1 << gr::TRACK) | (1 << gr::PEDES) | (1 << gr::RUNWAY));
+        gr::Edge g;
+        if (e >= 0 && map.edge(uint32_t(e), int(q.x), int(q.z), g)) {
+            size_t k = 0;
+            float best = 1e9f;
+            for (size_t j = 0; j + 1 < g.p.size(); j++) {
+                float mx = (g.p[j].x + g.p[j + 1].x) * 0.5f - float(q.x - int(q.x)), mz = (g.p[j].z + g.p[j + 1].z) * 0.5f - float(q.z - int(q.z));
+                if (mx * mx + mz * mz < best) best = mx * mx + mz * mz, k = j;
+            }
+            lane = rightLane(g, double(g.p[k + 1].x - g.p[k].x) * (b.x - a.x) + double(g.p[k + 1].z - g.p[k].z) * (b.z - a.z) < 0);
+        }
+        raw.push_back({q.x, q.z, lane});
+    }
+    return prepare(raw, car.pose().position, limit, bend);
+}
+
+bool TestDriver::prepare(const std::vector<Raw>& raw, DVec3 p, float limit, float bend) {
     if (raw.size() < 3) return false;
 
     // Every 2 m, in the right lane, corners of the drawing rounded off
@@ -151,6 +176,15 @@ DriverInput TestDriver::drive(const VehicleSystem& car, float dt) {
     d.throttle = clamp(push, 0, 1);
     d.brake = error < -0.4f ? clamp(-error * 0.13f, 0, 0.8f) : 0;
     if (m_at + 3 >= m_points.size()) d.throttle = 0, d.brake = v > 0.5f ? 0.5f : 0.2f; // the end: stop and stay
+    // Something is in the way: a few metres back, then on
+    m_stuck = std::fabs(p.speed()) < 0.3f && d.throttle > 0.3f ? m_stuck + dt : 0;
+    if (m_stuck > 2.5f) m_back = 3.2f, m_stuck = 0;
+    if (m_back > 0) {
+        m_back -= dt;
+        d.throttle = 0;
+        d.brake = m_back > 0.4f ? 0.55f : 0;
+        d.steer = -0.25f * d.steer;
+    }
     return d;
 }
 

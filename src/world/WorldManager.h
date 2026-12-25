@@ -62,6 +62,7 @@ public:
 
     void drawWater(const ViewConstants& view, DVec3 origin, float wind); // after the light
     void setMoving(const std::vector<MovingCar>* cars) { m_props.setMoving(cars); } // the traffic
+    void setPlayer(const MovingCar* car) { m_props.setPlayer(car); }
     const std::vector<TrafficModel>& carModels() const { return m_props.cars(); }
     void drawGlass(); // of cars, bus stops ...: after the light
     void setTime(double seconds) { m_props.setTime(seconds); } // of the traffic lights

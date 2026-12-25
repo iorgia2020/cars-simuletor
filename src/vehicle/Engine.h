@@ -1,5 +1,6 @@
 // Petrol engine with two turbochargers. Air, exhaust gas, turbochargers and wastegate are calculated, so the delay of the
 // boost, the torque at every speed and the whistle of the turbochargers follow from the same numbers.
+// An electric motor has the same outside: torque and power are its limits, it slows the car down when the pedal is released.
 #pragma once
 #include "core/Ini.h"
 #include "core/Math.h"
@@ -13,6 +14,8 @@ struct EngineData {
     float air = 268; // Nm per bar in the cylinders
     std::vector<float> fillingRpm, filling;
     float dragConstant = 20, dragPerRpm = 0.0085f;
+    bool electric = false;
+    float recovery = 0; // electric: Nm against the movement without the pedal
     float boost = 1.7f, turboEnergy = 5600, turbine = 0.011f;
     void read(const Ini& ini);
 };
@@ -43,13 +46,14 @@ public:
     float airFlow() const { return m_airFlow; }           // kg/s
     bool fuelCut() const { return m_cut; }
     float takeBlowOff() { float b = m_blowOff; m_blowOff = 0; return b; } // bar that were let off since the last call
-    float fuelUsed = 0;                                   // kg
+    float fuelUsed = 0;                                   // kg, electric: kWh
     float fullTorque(float rpm) const;                    // the control unit does not allow more
     float drag(float rpm) const { return m_d.dragConstant + m_d.dragPerRpm * rpm; }
     const EngineData& data() const { return m_d; }
 
 private:
     float filling(float rpm) const;
+    void motor(float pedal, float most, float allowed, float dt);
     EngineData m_d;
     bool m_running = false, m_cranking = false, m_cut = false, m_awake = false; // m_awake: has reached its idle speed since the start
     float m_crankTime = 0;

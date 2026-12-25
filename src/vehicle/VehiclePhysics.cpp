@@ -77,8 +77,19 @@ void CarData::read(const Ini& f) {
     handBrake = f.need("brakes", "hand_brake");
     lockMax = f.need("differential", "lock_max");
     lockPreload = f.need("differential", "preload");
+    drive[0] = clamp(f.number("differential", "front", 0), 0, 1);
+    drive[1] = 1 - drive[0];
+    launch = f.flag("gearbox", "launch", true);
     engine.read(f);
     gearbox.read(f);
+    tank = f.number("car", "tank", tank);
+    density = engine.electric ? 1 : 0.745f;
+    if (f.has("body", "size")) { // width, height, front end, rear end
+        std::vector<float> s = f.needAll("body", "size", 4);
+        half = {s[0] * 0.5f, s[1], 0};
+        front = s[2];
+        rear = s[3];
+    }
 }
 
 void VehiclePhysics::init(const CarData& data, PhysicsWorld& world, GroundSurface& ground) {
@@ -97,11 +108,14 @@ void VehiclePhysics::init(const CarData& data, PhysicsWorld& world, GroundSurfac
     // Shape for collisions: bumper to bumper, and the cabin above it. Points around the centre of mass.
     float h = m_d.gravityHeight, z = m_d.gravityZ();
     std::vector<Vec3> lower, upper;
+    auto fit = [&](Vec3 p, float side) { // the numbers below are those of the M4
+        return Vec3{p.x * side * m_d.half.x / 0.93f, (p.y - 0.16f) * (m_d.half.y - 0.16f) / 1.20f + 0.16f - h, (p.z < 0 ? p.z * m_d.front / -2.28f : p.z * m_d.rear / 2.38f) - z};
+    };
     for (float x : {-1.0f, 1.0f}) {
         for (Vec3 p : {Vec3{0.86f, 0.16f, -1.95f}, {0.55f, 0.17f, -2.28f}, {0.90f, 0.45f, -1.70f}, {0.62f, 0.60f, -2.26f}, {0.88f, 0.72f, -1.45f}, {0.92f, 0.16f, 1.55f},
                        {0.93f, 0.55f, 1.70f}, {0.70f, 0.24f, 2.30f}, {0.72f, 0.62f, 2.38f}, {0.80f, 0.95f, 1.95f}, {0.90f, 0.85f, 0.2f}, {0.91f, 0.16f, 0.0f}})
-            lower.push_back({p.x * x, p.y - h, p.z - z});
-        for (Vec3 p : {Vec3{0.82f, 0.85f, -0.95f}, {0.55f, 1.34f, -0.10f}, {0.56f, 1.36f, 0.45f}, {0.60f, 1.20f, 1.20f}, {0.78f, 0.90f, 1.85f}}) upper.push_back({p.x * x, p.y - h, p.z - z});
+            lower.push_back(fit(p, x));
+        for (Vec3 p : {Vec3{0.82f, 0.85f, -0.95f}, {0.55f, 1.34f, -0.10f}, {0.56f, 1.36f, 0.45f}, {0.60f, 1.20f, 1.20f}, {0.78f, 0.90f, 1.85f}}) upper.push_back(fit(p, x));
     }
     world.createCar({lower, upper}, m_sprungMass, m_d.inertia);
 }
@@ -189,20 +203,27 @@ void VehiclePhysics::electronics(float dt) {
     m_torqueLimit = 1e9f;
     float ratio = m_gearbox.ratio(), direction = ratio < 0 ? -1.0f : 1.0f;
     // Both pedals at standstill in D: launch control, until the driver lifts
-    if (controls.throttle > 0.9f && controls.brake > 0.3f && v < 1 && mode != Stability::Off) m_launch = true;
+    if (controls.throttle > 0.9f && controls.brake > 0.3f && v < 1 && mode != Stability::Off && m_d.launch) m_launch = true;
     if (controls.throttle < 0.7f || m_speed > 45) m_launch = false;
     if (mode != Stability::Off && ratio != 0 && controls.throttle > 0.02f) {
         // Traction: the engine gives what the rear tyres can take
         auto driven = [&](int i) { return m_wheel[i].slipX * direction > 0 ? m_wheel[i].use : 0.0f; };
-        float use = std::max(std::min(driven(2), driven(3)) + 0.25f * std::fabs(driven(2) - driven(3)), 0.5f * std::max(driven(2), driven(3)));
+        float use = 0;
+        for (int a = 0; a < 4; a += 2)
+            if (m_d.drive[a / 2] > 0) use = std::max(use, std::max(std::min(driven(a), driven(a + 1)) + 0.25f * std::fabs(driven(a) - driven(a + 1)), 0.5f * std::max(driven(a), driven(a + 1))));
         float target = m_launch ? 1.0f : (mode == Stability::Full ? 0.90f : 1.65f), top = mode == Stability::Full || m_launch ? 1.10f : 1.45f;
         float error = target - use;
         m_traction = clamp(m_traction + dt * (error > 0 ? std::min(error, 0.5f) * 2.0f : std::max(error, -3.0f) * 1.6f), 0.3f, top);
-        float radius = m_d.axle[1].tyre.radius, grip = 0;
-        for (int i = 2; i < 4; i++) grip += std::sqrt(std::max(sqr(m_wheel[i].grip) - sqr(m_wheel[i].forceY) * (mode == Stability::Full ? 1.0f : 0.4f), sqr(m_wheel[i].grip * 0.2f)));
+        float radius = m_d.axle[m_d.drive[1] > 0 ? 1 : 0].tyre.radius, grip = 1e9f;
+        for (int a = 0; a < 4; a += 2) { // the axle with the least grip for its share decides
+            if (m_d.drive[a / 2] <= 0) continue;
+            float both = 0;
+            for (int i = a; i < a + 2; i++) both += std::sqrt(std::max(sqr(m_wheel[i].grip) - sqr(m_wheel[i].forceY) * (mode == Stability::Full ? 1.0f : 0.4f), sqr(m_wheel[i].grip * 0.2f)));
+            grip = std::min(grip, both / m_d.drive[a / 2]);
+        }
         float wheels = m_traction * grip * radius * (1 - clamp((use - target - 0.10f) * 0.5f, 0, 0.8f));
         float pump = 0, turbine = 0, gain = 1, r = std::fabs(ratio), input = m_gearbox.data().efficiency * r;
-        if (m_gearbox.converterWorks()) m_gearbox.converter(m_engine.speed, (m_wheel[2].spin + m_wheel[3].spin) * 0.5f * ratio, pump, turbine);
+        if (m_gearbox.converterWorks()) m_gearbox.converter(m_engine.speed, shaft() * ratio, pump, turbine);
         if (pump > 20 && m_gearbox.clutch() < 100) gain = turbine / pump;
         float forward = std::max(-m_acceleration.z * direction, 0.0f);
         m_torqueLimit = std::max(wheels / (input * gain) + m_d.engine.inertia * r * forward / radius, 15.0f);
@@ -212,12 +233,13 @@ void VehiclePhysics::electronics(float dt) {
             m_startLimit = controls.brake > 0.3f ? 900 : wheels / input;
             float used = std::min(turbine, m_startLimit) / gain;
             m_torqueLimit = clamp(used + (300 - m_engine.speed) * 6, 0, m_d.engine.torque);
-        } else if (controls.brake > 0.3f && v < 1) m_torqueLimit = 220; // held by the brakes
+        } else if (controls.brake > 0.3f && v < 1) m_torqueLimit = std::min(220.0f, m_d.engine.torque * 0.6f); // held by the brakes
         else if (use > target + 0.05f && controls.throttle > 0.1f) m_stabilityTime = 0.15f;
         // What the converter gives too much at the start goes into the brakes, also one wheel that spins alone
         float excess = std::min(turbine, m_startLimit) * input - wheels;
-        for (int i = 2; i < 4; i++) {
-            if (excess > 0 && driven(i) > target && v < 20) m_extraBrake[i] = std::max(m_extraBrake[i], std::min(excess * 0.5f, 2200.0f));
+        for (int i = 0; i < 4; i++) {
+            if (m_d.drive[i / 2] <= 0) continue;
+            if (excess > 0 && driven(i) > target && v < 20) m_extraBrake[i] = std::max(m_extraBrake[i], std::min(excess * 0.5f * m_d.drive[i / 2], 2200.0f));
             float more = m_wheel[i].slide - m_wheel[i ^ 1].slide;
             if (more > 1.0f && driven(i) > 1.6f && v < 25) m_extraBrake[i] = std::max(m_extraBrake[i], std::min(more * 260, 1300.0f));
         }
@@ -349,34 +371,41 @@ void VehiclePhysics::part(float h, bool first, Forces& sum) {
 
     // Drive train
     float ratio = m_gearbox.ratio(), eta = m_d.gearbox.efficiency, engineInertia = m_d.engine.inertia + 0.035f;
-    float wheelInertia = m_d.axle[1].inertia + 0.5f * m_d.gearbox.inertia * ratio * ratio;
+    float wheelInertia[2], easy = 0; // easy: how much the shaft gains for one Nm
+    for (int a = 0; a < 2; a++) {
+        wheelInertia[a] = m_d.axle[a].inertia + 0.5f * m_d.drive[a] * m_d.gearbox.inertia * ratio * ratio;
+        easy += 0.5f * sqr(m_d.drive[a]) / wheelInertia[a];
+    }
     float spin[4];
-    for (int i = 0; i < 4; i++) spin[i] = m_wheel[i].spin - h * alongForce[i] * radius[i] / (i < 2 ? m_d.axle[0].inertia : wheelInertia);
+    for (int i = 0; i < 4; i++) spin[i] = m_wheel[i].spin - h * alongForce[i] * radius[i] / wheelInertia[i / 2];
     float engine = m_engine.speed, engineBefore = engine, drive = 0;
     engine += h * m_engine.torque() / engineInertia;
     if (ratio != 0) {
-        float input = ratio * (m_wheel[2].spin + m_wheel[3].spin) * 0.5f, pump = 0, turbine = 0;
+        float input = ratio * shaft(), pump = 0, turbine = 0;
         if (m_gearbox.converterWorks()) m_gearbox.converter(m_engine.speed, input, pump, turbine);
         if (turbine > m_startLimit) pump *= m_startLimit / turbine, turbine = m_startLimit;
         engine -= h * pump / engineInertia;
-        float free = ratio * (spin[2] + spin[3]) * 0.5f + h * turbine * ratio * ratio * eta / (2 * wheelInertia);
+        float free = ratio * shaft(spin) + h * turbine * ratio * ratio * eta * easy;
         // Torque that would bring both sides of the clutch to the same speed within this step, limited by what the clutch holds
-        float hold = m_gearbox.clutch(), lock = (engine - free) / (h * (1 / engineInertia + ratio * ratio * eta / (2 * wheelInertia)));
+        float hold = m_gearbox.clutch(), lock = (engine - free) / (h * (1 / engineInertia + ratio * ratio * eta * easy));
         lock = clamp(lock, -hold, hold);
         engine -= h * lock / engineInertia;
         float torque = turbine + lock;
         drive = torque * ratio * (torque > 0 ? eta : 1 / eta);
     }
     m_engine.speed = std::max(engine, 0.0f);
-    float share = h * drive * 0.5f / wheelInertia;
-    spin[2] += share;
-    spin[3] += share;
-    // Differential with a clutch between the two wheels
-    float needed = (spin[2] - spin[3]) * wheelInertia / (2 * h), closed = m_d.lockPreload + 0.30f * std::fabs(drive) * smoothstep(3, 12, std::fabs(m_speed));
-    if (drive > 0) closed += m_d.lockMax * smoothstep(0.6f, 3.5f, std::fabs(spin[2] - spin[3]) * 0.33f);
-    needed = clamp(needed, -std::min(closed, m_d.lockMax), std::min(closed, m_d.lockMax));
-    spin[2] -= h * needed / wheelInertia;
-    spin[3] += h * needed / wheelInertia;
+    for (int a = 0; a < 2; a++) {
+        if (m_d.drive[a] <= 0) continue;
+        float &left = spin[a * 2], &right = spin[a * 2 + 1], pull = drive * m_d.drive[a], share = h * pull * 0.5f / wheelInertia[a];
+        left += share;
+        right += share;
+        // Differential with a clutch between the two wheels
+        float needed = (left - right) * wheelInertia[a] / (2 * h), closed = m_d.lockPreload + 0.30f * std::fabs(pull) * smoothstep(3, 12, std::fabs(m_speed));
+        if (pull > 0) closed += m_d.lockMax * smoothstep(0.6f, 3.5f, std::fabs(left - right) * 0.33f);
+        needed = clamp(needed, -std::min(closed, m_d.lockMax), std::min(closed, m_d.lockMax));
+        left -= h * needed / wheelInertia[a];
+        right += h * needed / wheelInertia[a];
+    }
 
     // Brakes and rolling resistance can stop a wheel but not turn it backwards
     for (int i = 0; i < 4; i++) {
@@ -389,7 +418,7 @@ void VehiclePhysics::part(float h, bool first, Forces& sum) {
             if (m_gearbox.selector() == Selector::Park && std::fabs(m_speed) < 2) brake += 4000;
         }
         w.brakeTorque = brake;
-        float inertia = i < 2 ? a.inertia : wheelInertia, most = h * (brake + resist[i]) / inertia;
+        float inertia = wheelInertia[i / 2], most = h * (brake + resist[i]) / inertia;
         float after = std::fabs(spin[i]) > most ? spin[i] - sign(spin[i]) * most : 0;
         T += X * (a.inertia * (after - w.spin) / h);
         w.spin = after;
@@ -442,9 +471,10 @@ void VehiclePhysics::step() {
     g.engineInertia = m_d.engine.inertia + 0.035f;
     g.engineIdle = m_d.engine.idle * kPi / 30;
     g.engineLimit = m_d.engine.limit * kPi / 30;
-    g.outputSpeed = (m_wheel[2].spin + m_wheel[3].spin) * 0.5f;
+    g.outputSpeed = shaft();
     g.sideways = m_acceleration.x;
-    g.slipping = m_wheel[2].slipX > 0 && m_wheel[3].slipX > 0 && std::max(m_wheel[2].use, m_wheel[3].use) > 1.5f;
+    const int d = m_d.drive[1] > 0 ? 2 : 0; // a driven axle
+    g.slipping = m_wheel[d].slipX > 0 && m_wheel[d + 1].slipX > 0 && std::max(m_wheel[d].use, m_wheel[d + 1].use) > 1.5f;
     g.up = controls.shiftUp;
     g.down = controls.shiftDown;
     g.manual = controls.manual;

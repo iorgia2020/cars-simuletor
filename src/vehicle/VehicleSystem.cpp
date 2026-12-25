@@ -15,6 +15,17 @@ void VehicleSystem::init(WorldManager& map) {
     m_physics.init(d, *m_world, m_ground);
 }
 
+void VehicleSystem::setCar(const CarData& data, int cylinders) {
+    m_physics.init(data, *m_world, m_ground);
+    m_cylinders = cylinders;
+    m_fuelUsed = m_physics.engine().fuelUsed;
+    if (!m_ready) return;
+    Vec3 f = rotate(m_pose.rotation, {0, 0, -1});
+    reset(m_pose.position, std::atan2(f.x, -f.z));
+    m_physics.engine().reset(false);
+    heard.clear();
+}
+
 void VehicleSystem::destroy() {
     if (m_world) m_ground.clear();
     m_world.reset();
@@ -75,15 +86,15 @@ CarPose VehicleSystem::capture() const {
 CarStep VehicleSystem::listen() {
     CarStep s;
     Engine& e = m_physics.engine();
-    s.rpm = e.rpm();
+    s.rpm = e.rpm() * float(m_cylinders) / 6; // the recordings are of a straight six: the same number of explosions per second
     s.load = e.load();
     s.pedal = m_throttle;
     s.turbo = e.turboSpeed();
     s.boost = e.boost();
     s.air = e.airFlow();
     s.blowOff = e.takeBlowOff();
-    s.running = e.running();
-    s.cranking = e.cranking();
+    s.running = e.running() && m_cylinders > 0; // electric cars are silent
+    s.cranking = e.cranking() && m_cylinders > 0;
     s.shifting = m_physics.gearbox().shifting();
     s.speed = m_physics.speed();
     for (int i = 0; i < 4; i++) {
@@ -178,8 +189,9 @@ void VehicleSystem::drive(const DriverInput& in, const DrivingSettings& settings
         m_steering = approach(m_steering, smoothed, step);
     }
 
-    c.steering = m_steering;
-    c.throttle = m_throttle;
+    const float broken = 1 - condition;
+    c.steering = m_steering + (broken > 0.25f ? (broken - 0.25f) * 0.16f * smoothstep(3, 15, fast) * d.steeringRatio * 0.4f : 0.0f); // bent suspension
+    c.throttle = m_throttle * (1 - 0.65f * smoothstep(0.15f, 1.0f, broken));
     c.brake = m_hold ? std::max(m_brake, 0.35f) : m_brake;
     c.handBrake = in.handBrake;
     c.manual = !settings.automatic;
@@ -247,9 +259,8 @@ void VehicleSystem::update(const DriverInput& input, const DrivingSettings& sett
         odometer += way;
         trip += float(way);
     }
-    // Petrol: 0.745 kg per litre
     float used = m_physics.engine().fuelUsed;
-    fuel = std::max(fuel - std::max(used - m_fuelUsed, 0.0f) / (0.745f * tank()), 0.0f);
+    fuel = std::max(fuel - std::max(used - m_fuelUsed, 0.0f) / (m_physics.data().density * tank()), 0.0f);
     m_fuelUsed = used;
     if (fuel <= 0 && (m_physics.engine().running() || m_physics.engine().cranking())) m_physics.engine().stop();
     // Between the last two steps, so the picture is smooth at every frame rate

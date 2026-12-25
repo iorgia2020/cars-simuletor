@@ -8,6 +8,11 @@ namespace gcs {
 
 enum class CameraView { Near, Far, Inside, Bonnet, Count };
 
+struct CarSeat { // where the cameras of a car are; the numbers of the M4
+    Vec3 eye{-0.36f, 1.13f, 0.36f}, bonnet{0, 1.13f, -0.55f};
+    float longer = 0, higher = 0; // than the M4, m
+};
+
 class CarCamera {
 public:
     CameraView view = CameraView::Near;
@@ -16,7 +21,7 @@ public:
     void next() { view = CameraView((int(view) + 1) % int(CameraView::Count)), m_cut = true; }
     void cut() { m_cut = true; } // the car was moved: no smoothing from the old place
     // turn: -1..1 from the stick, drag: radians from the mouse. True when the picture jumps
-    bool update(Camera& out, const VehicleSystem& car, const CarRenderer& model, const WorldManager& map, Vec2 turn, Vec2 drag, bool back, float dt);
+    bool update(Camera& out, const VehicleSystem& car, const CarSeat& seat, const WorldManager& map, Vec2 turn, Vec2 drag, bool back, float dt);
     bool inside() const { return view == CameraView::Inside && !m_back; }
 
 private:

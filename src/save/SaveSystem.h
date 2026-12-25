@@ -1,6 +1,7 @@
 // Settings and progress of the player: two small text files in %LOCALAPPDATA%\GreeceCarSimulator
 #pragma once
 #include "core/Ini.h"
+#include "garage/GarageSystem.h"
 #include "input/InputManager.h"
 #include "render/Renderer.h"
 #include "vehicle/VehicleSystem.h"
@@ -38,6 +39,7 @@ struct Progress {
     int paint = 0, leather = 0;
     float hour = 10.5f, timeSpeed = 1;
     int day = 160, weather = 1;
+    int mode = 0; // 0 not chosen, 1 career, 2 free: each has its own cars and its own file
 };
 
 class SaveSystem {
@@ -46,6 +48,8 @@ public:
     void saveSettings(const Settings& s, const InputManager& input);
     void loadProgress(Progress& p);
     void saveProgress(const Progress& p);
+    bool loadGarage(int mode, GarageSystem& g); // false: this way to play was never begun
+    void saveGarage(const GarageSystem& g);
 
 private:
     Ini m_settings, m_progress;

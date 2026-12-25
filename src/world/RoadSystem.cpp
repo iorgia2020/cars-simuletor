@@ -1,3 +1,4 @@
+#include "traffic/RoadLanes.h"
 #include "world/RoadSystem.h"
 #include <numeric>
 
@@ -65,6 +66,9 @@ RoadPoint RoadSystem::nearest(double x, double z, float radius) const {
     r.edge = uint32_t(e);
     r.distance = std::sqrt(best);
     r.halfWidth = edge.hw;
+    const bool against = (edge.fl & gr::F_ONEWAY) && (edge.fl & gr::F_REVERSE);
+    r.lane = rightLane(edge, against);
+    r.laneBack = against || (edge.fl & gr::F_ONEWAY) ? r.lane : rightLane(edge, true);
     r.oneWay = edge.fl & gr::F_ONEWAY;
     if (r.oneWay && edge.fl & gr::F_REVERSE) r.direction = -r.direction; // the way the traffic goes
     r.tunnel = edge.fl & gr::F_TUNNEL;

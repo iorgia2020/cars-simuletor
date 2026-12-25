@@ -1,5 +1,8 @@
 // Everything flat on the picture: menu pages, instruments for the outside views, messages, loading picture
 #pragma once
+#include "garage/GarageSystem.h"
+#include "missions/MissionSystem.h"
+#include "render/FrameData.h"
 #include "save/SaveSystem.h"
 #include "ui/CarScreens.h"
 #include "ui/MapView.h"
@@ -23,6 +26,16 @@ struct UiContext { // what the pages show and change
     InputManager& input;
     MapView& map;
     Device& device;
+    GarageSystem& garage;
+    MissionSystem& missions;
+    NavigationSystem& navigation;
+    const MapFile& file;
+    CarLook shown;           // the car that stands in the world
+    bool m4 = true;
+    const Camera* camera = nullptr;
+    double station = 1e9;    // m to the next petrol pump
+    DVec3 target;            // end of the way
+    bool targetNear = false;
     float pictures = 60; // per second
     bool inside = false; // the driver's view
     uint32_t renderWidth = 0, renderHeight = 0;
@@ -30,8 +43,10 @@ struct UiContext { // what the pages show and change
 
 class UIManager {
 public:
-    enum class Page { None, Main, Pause, Places, Car, World, Settings, Graphics, View, Sound, Driving, Controls, Keys, Wheel, Credits, Quit };
-    enum class Event { Drive, Resume, Place, MainMenu, Reset, Quit, Screen, Graphics, Paint, Weather, Moved, Accepted, Back };
+    enum class Page { None, Main, Pause, Places, Car, World, Settings, Graphics, View, Sound, Driving, Controls, Keys, Wheel, Credits, Quit,
+                      Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer };
+    enum class Event { Drive, Resume, Place, MainMenu, Reset, Quit, Screen, Graphics, Weather, Moved, Accepted, Back,
+                       Career, Free, NewCareer, Traded, Look, Job, CancelJob, Navigate, StopNavigation };
 
     void init(Device& device, GraphicsPipeline& pipelines);
     void destroy() { m_draw.destroy(); }
@@ -41,11 +56,16 @@ public:
     void close() { m_page = Page::None, m_path.clear(); }
     Page page() const { return m_page; }
     bool isOpen() const { return m_page != Page::None; }
-    bool lookInside() const { return m_page == Page::Car && m_leather; } // the leather is being chosen
+    bool lookInside() const { return m_page == Page::OwnCar && m_leather; } // the leather is being chosen
     void frame(UiContext& c, float dt); // reads the input, changes the settings, prepares the picture
     void finish(Texture& target) { m_draw.end(target); }
     std::vector<Event> events;          // of this frame
-    int place = 0;                      // chosen with Event::Place
+    int place = 0;                      // chosen with Event::Place, Event::Job
+    DVec3 target;                       // with Event::Navigate
+    std::string targetName;
+    CarLook look;                       // the car that is looked at in the menu; no id: the active one
+    void result(const MissionSystem::Result& r) { m_result = r, m_resultTime = 7; }
+    bool speaking() const { return m_messageTime > 0 || m_resultTime > 0; }
     void message(const std::string& text, float seconds = 3);
     void help(float seconds) { m_help = seconds; } // the most important keys
     void black(float amount) { m_black = amount; } // then becomes clear by itself
@@ -56,7 +76,15 @@ private:
     void instruments(UiContext& c, float dt);
     void mainPage(UiContext& c);
     void page(UiContext& c);
-    void carData();
+    // CareerPages.cpp
+    void careerPage(UiContext& c, float x, float y, float w, float bottom);
+    void balance(UiContext& c);
+    void carPanel(const CarOffer& o, const CarOffer* other);
+    void work(UiContext& c, float dt); // over the driving picture: task, next turn, end of the way
+    void paintRow(const std::string& id, int& paint);
+    int m_offer = 0, m_paint = 0, m_own = 0, m_tryPaint = 0, m_tryLeather = 0, m_tryCar = -1;
+    MissionSystem::Result m_result;
+    float m_resultTime = 0;
     void title(const std::string& text);
     void footer(UiContext& c);
     void to(Page p) { m_next = p; }

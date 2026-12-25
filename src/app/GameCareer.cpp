@@ -1,0 +1,208 @@
+// The player's cars, money and work: connects GarageSystem, MissionSystem and NavigationSystem with the car in the world
+#include "app/Game.h"
+#include "core/Log.h"
+#include "ui/Language.h"
+#include <SDL3/SDL.h>
+
+namespace gcs {
+
+CarLook Game::activeLook() const {
+    const OwnedCar& c = m_garage.active();
+    return {c.id, c.paint, c.leather};
+}
+
+CarSeat Game::seat() const {
+    CarSeat s;
+    if (!other()) {
+        s.eye = m_car.marker("eye");
+        return s;
+    }
+    const TrafficModel& t = m_world.carModels()[size_t(m_model)];
+    s.eye = t.eye;
+    s.bonnet = {0, t.eye.y + 0.03f, t.eye.z - 1.08f};
+    s.longer = (t.hi.z - t.lo.z) - 4.79f;
+    s.higher = std::max(t.hi.y - 1.39f, -0.05f) * 0.8f;
+    return s;
+}
+
+void Game::showCar(const CarLook& look) {
+    const CarOffer& o = m_catalogue.get(look.id);
+    if (o.id != m_shown.id) {
+        int model = -1;
+        const auto& list = m_world.carModels();
+        for (size_t i = 0; !o.model.empty() && i < list.size(); i++)
+            if (list[i].name == o.model) model = int(i);
+        if (!o.model.empty() && model < 0) fatal("The model \"" + o.model + "\" is missing in data/props/traffic.bin. Unpack the whole folder of the game again.");
+        m_model = model;
+        m_vehicle.setCar(o.data, o.cylinders);
+        m_audio.moved();
+        m_effects.reset();
+        m_otherCar = MovingCar();
+        m_view.cut();
+        m_cut = true;
+        log::info("car: %s", o.title.c_str());
+    }
+    m_shown = {o.id, look.paint, look.leather};
+    if (!other()) m_car.setPaint(look.paint, look.leather);
+}
+
+void Game::beginMode(int mode, bool again) {
+    if (m_state != State::Test) save();
+    m_missions.cancel(m_navigation);
+    m_navigation.stop();
+    if (again || !m_save.loadGarage(mode, m_garage)) {
+        OwnedCar before = m_garage.active();
+        bool first = m_garage.mode() == GarageSystem::Mode::None;
+        m_garage.begin(mode == 1 ? GarageSystem::Mode::Career : GarageSystem::Mode::Free);
+        if (first && mode == 2) m_garage.active().paint = before.paint, m_garage.active().leather = before.leather;
+    }
+    m_progress.mode = mode;
+    if (m_state != State::Test) {
+        showCar(activeLook());
+        save();
+        m_ui.open(UIManager::Page::Main);
+    } else {
+        showCar(activeLook());
+    }
+}
+
+void Game::updateGarage(float dt) {
+    if (m_state == State::Test) return;
+    // While the player looks at cars, the chosen one stands on the street
+    CarLook wanted = activeLook();
+    if (m_state != State::Driving && !m_ui.look.id.empty()) wanted = m_ui.look;
+    if (!(wanted == m_shown)) {
+        m_lookTime += dt;
+        if (wanted.id == m_shown.id || m_lookTime > 0.18f || m_state == State::Driving) showCar(wanted), m_lookTime = 0; // not for every row that is passed
+    } else {
+        m_lookTime = 0;
+    }
+    OwnedCar& c = m_garage.active();
+    if (m_state == State::Driving) {
+        c.fuel = m_vehicle.fuel;
+        c.kilometres = m_vehicle.odometer;
+        m_vehicle.condition = c.condition;
+    } else {
+        m_vehicle.fuel = c.fuel;
+        m_vehicle.odometer = c.kilometres;
+        m_vehicle.condition = c.condition;
+    }
+    SDL_Time now = 0;
+    SDL_DateTime t{};
+    if (SDL_GetCurrentTime(&now) && SDL_TimeToDateTime(now, &t, true)) m_garage.newDay(t.year * 10000 + t.month * 100 + t.day);
+    m_missions.collect();
+}
+
+void Game::fillOtherCar() {
+    if (!other() || !m_vehicle.ready()) return;
+    const CarPose& p = m_vehicle.pose();
+    const CarLamps& l = m_haveTestLamps ? m_testLamps : m_vehicle.lamps();
+    const TrafficModel& t = m_world.carModels()[size_t(m_model)];
+    MovingCar& o = m_otherCar;
+    const bool first = o.model != m_model;
+    o.before = o.position, o.beforeX = o.x, o.beforeY = o.y, o.beforeZ = o.z;
+    o.model = m_model;
+    o.position = p.position;
+    o.x = rotate(p.rotation, {1, 0, 0}), o.y = rotate(p.rotation, {0, 1, 0}), o.z = rotate(p.rotation, {0, 0, 1});
+    if (first || m_cut) o.before = o.position, o.beforeX = o.x, o.beforeY = o.y, o.beforeZ = o.z;
+    const auto& paints = streetPaints();
+    o.paint = paints[size_t(std::clamp(m_shown.paint, 0, int(paints.size()) - 1))].colour;
+    o.random = 0.37f;
+    const bool front = m_vehicle.physics().data().drive[0] > 0.6f;
+    o.spin = p.wheel[front ? 0 : 2].spin;
+    o.steer = p.wheel[0].steer;
+    o.steering = p.steering;
+    for (int i = 0; i < 4; i++) o.travel[i] = p.wheel[i].centre.y - (i < 2 ? t.front.y : t.rear.y);
+    o.head = std::max(l.low, l.high);
+    o.tail = l.rear;
+    o.brake = l.brake;
+    o.left = std::max(l.left, 0.0f);
+    o.right = std::max(l.right, 0.0f);
+}
+
+void Game::career(float dt) {
+    m_hitTime -= dt;
+    if (!m_vehicle.ready() || !m_running) return;
+    const VehiclePhysics& p = m_vehicle.physics();
+    const DVec3 place = p.position();
+    m_navigation.update(place, dt);
+    if (m_state != State::Driving && m_state != State::Test) return;
+    if (m_auto) {
+        const bool race = m_missions.phase() == MissionSystem::Phase::Countdown;
+        if (!m_navigation.route() || race) m_testDriver.stop(), m_autoRoute = nullptr;
+        else if (m_autoRoute != m_navigation.route() && m_missions.phase() != MissionSystem::Phase::Loading) {
+            m_autoRoute = m_navigation.route();
+            Vec3 f = rotate(p.rotation(), {0, 0, -1});
+            if (std::fabs(wrapAngle(std::atan2(f.x, -f.z) - m_autoRoute->direction)) > 1.2f) placeOnRoad(m_autoRoute->points[0].x, m_autoRoute->points[0].z, m_autoRoute->direction, true); // this driver cannot turn round
+            m_testDriver.start(m_map.core(), *m_autoRoute, m_vehicle, m_autoLimit, m_autoBend);
+        }
+        if (m_missions.phase() != m_autoPhase) {
+            m_autoPhase = m_missions.phase();
+            log::info("job: %s; at %.0f m of the way, %.1f s", m_missions.task().c_str(), double(m_navigation.driven()), double(m_missions.time()));
+        }
+    }
+    if (m_navigation.failed()) {
+        m_ui.message(tr("Δεν βρέθηκε δρόμος μέχρι εκεί", "There is no road to that place"));
+        m_missions.cancel(m_navigation);
+        m_navigation.stop();
+    }
+    // Hits
+    m_struck.speed = std::min(m_struck.speed, m_fast * 1.15f + 0.6f); // a car that only leans on a wall breaks nothing
+    m_fast = std::max(length(p.velocity()), m_fast - 25 * dt); // the speed before the hit
+    if (m_struck.speed > 2.2f && m_hitTime <= 0) {
+        m_hitTime = 0.5f;
+        float damage = m_garage.hit(m_struck.speed);
+        m_missions.hit(damage);
+        if (m_auto) log::info("hit at %.1f %.1f %.1f: %.1f m/s, from %.1f %.1f %.1f of the car, speed %.0f km/h, %.1f m beside the way", place.x, place.y, place.z, double(m_struck.speed), double(m_struck.place.x), double(m_struck.place.y), double(m_struck.place.z), double(p.speed() * 3.6f), double(m_navigation.beside()));
+        m_vehicle.condition = m_garage.active().condition;
+        if (damage > 0.01f && m_garage.career()) m_ui.message(tr("Ζημιά! Επισκευή: ", "Damage! Repair: ") + euro(m_garage.repairPrice(m_garage.active())), 3);
+    }
+    // Way that was driven, for the challenges
+    float metres = float(std::hypot(place.x - m_lastPlace.x, place.z - m_lastPlace.z));
+    if (metres > 0.5f) {
+        if (metres < 30) {
+            float hour = m_progress.hour;
+            m_garage.drive(metres, std::fabs(p.speed()) * 3.6f < float(m_mapView.limit) + 12, hour > 21 || hour < 6, m_mapView.unpaved);
+        }
+        m_lastPlace = place;
+    }
+    // Work
+    m_missions.update(place, p.speed(), p.acceleration(), dt, m_navigation, m_garage);
+    if (m_missions.place) { // to the start line
+        m_missions.place = false;
+        const Route& r = *m_missions.job().route;
+        placeOnRoad(r.points[0].x, r.points[0].z, r.direction, true);
+        m_ui.black(1);
+        m_cut = true;
+    }
+    if (m_missions.result.fresh) {
+        m_missions.result.fresh = false;
+        m_ui.result(m_missions.result);
+        log::info("job done: %s, %s, %.0f euro; balance %.0f, fuel %.0f %%, condition %.0f %%", m_missions.result.title.c_str(), m_missions.result.text.c_str(), m_missions.result.money, m_garage.money(), double(m_vehicle.fuel * 100), double(m_garage.active().condition * 100));
+        m_audio.cue(Cue::Accept);
+        if (m_state == State::Driving) save();
+    }
+    if (!m_garage.news.empty() && !m_ui.speaking()) {
+        m_ui.message(m_garage.news.front(), 4);
+        m_garage.news.erase(m_garage.news.begin());
+    }
+    // Petrol pumps
+    m_stationWait -= dt;
+    if (m_stationWait <= 0) {
+        m_stationWait = 0.4f;
+        auto list = m_world.findObjects(gr::I_FUEL, place);
+        m_station = list.empty() ? 1e9 : std::hypot(list[0].place.x - place.x, list[0].place.z - place.z);
+    }
+    if (m_controls.pressed(Action::Use) && m_station < 9 && std::fabs(p.speed()) < 0.5f && m_vehicle.fuel < 0.99f) {
+        m_garage.active().fuel = m_vehicle.fuel;
+        double price = m_garage.fillPrice(m_garage.active(), false), before = m_garage.money();
+        if (m_garage.fill(false)) {
+            m_vehicle.fuel = m_garage.active().fuel;
+            m_ui.message(m_garage.career() ? tr("Γέμισε   -", "Filled up   -") + euro(std::min(price, before)) : tr("Γέμισε", "Filled up"));
+        } else {
+            m_ui.message(tr("Δεν φτάνουν τα χρήματα", "Not enough money"));
+        }
+    }
+}
+
+} // namespace gcs

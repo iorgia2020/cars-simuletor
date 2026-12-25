@@ -226,6 +226,12 @@ bool Menu::keys(const std::string& text, Action a, const std::string& waiting) {
     return false;
 }
 
+void Menu::line(const std::string& text, const std::string& value, Colour colour) {
+    float s = m_scale;
+    m_draw->text(Font::Text, 20 * s, m_x + 20 * s, m_y + 8 * s, text, kSoft);
+    m_draw->text(Font::Strong, 20 * s, m_x + m_w - 20 * s, m_y + 8 * s, value, colour, Align::Right);
+    m_y += 34 * s;
+}
 void Menu::bar(const std::string& text, float v, float lo, float hi) {
     float s = m_scale, h = 40 * s, x = m_x + m_w * 0.50f, w = m_w * 0.50f - 20 * s, cy = m_y + h * 0.5f, t = saturate((v - lo) / (hi - lo)), zero = saturate((0 - lo) / (hi - lo));
     m_draw->text(Font::Text, 21 * s, m_x + 20 * s, m_y + 12 * s, text, kSoft);

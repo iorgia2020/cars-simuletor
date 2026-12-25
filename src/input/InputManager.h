@@ -21,7 +21,7 @@ enum class Action : int {
     Camera, LookLeft, LookRight, LookBack,
     Lights, HighBeam, IndicatorLeft, IndicatorRight, Hazard, Horn, Wipers,
     Engine, GearMode, Programme, Stability, Park, Reverse, Neutral, Drive,
-    Reset, Display, Photo, Menu, Count
+    Reset, Display, Photo, Use, Menu, Count
 };
 constexpr int kActions = int(Action::Count);
 

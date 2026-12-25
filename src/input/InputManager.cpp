@@ -42,6 +42,7 @@ const ActionInfo kInfo[kActions] = {
     {"reset", SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_R, SDL_GAMEPAD_BUTTON_BACK, "Back"},
     {"display", SDL_SCANCODE_TAB, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"photo", SDL_SCANCODE_F12, SDL_SCANCODE_UNKNOWN, -1, ""},
+    {"use", SDL_SCANCODE_F, SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_SOUTH, "A"},
     {"menu", SDL_SCANCODE_ESCAPE, SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_START, "Start"},
 };
 static_assert(std::size(kInfo) == kActions);

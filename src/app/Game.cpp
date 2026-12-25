@@ -14,6 +14,9 @@ void Game::start() {
     m_controls.init();
     bool known = m_save.loadSettings(m_settings, m_controls);
     m_save.loadProgress(m_progress);
+    m_catalogue.load();
+    m_garage.init(m_catalogue);
+    m_garage.load(Ini());
     if (!known && !test) { // first start: the language of Windows
         int n = 0;
         if (SDL_Locale** l = SDL_GetPreferredLocales(&n)) {
@@ -60,6 +63,8 @@ void Game::start() {
     m_traffic.init(m_jobs, m_world);
     m_world.setMoving(&m_traffic.cars());
     m_mapView.init(m_device, m_jobs, m_map);
+    m_navigation.init(m_jobs, m_map);
+    m_missions.init(m_jobs, m_map);
     m_screens.init(m_device);
     m_screens.setQuality(m_device.height());
     m_car.setScreens(m_screens.dial(), m_screens.middle());
@@ -73,8 +78,13 @@ void Game::start() {
     m_weather.setDay(m_progress.day);
     m_weather.set(test ? Weather::FewClouds : Weather(m_progress.weather), true);
     m_car.setPaint(m_progress.paint, m_progress.leather);
-    m_vehicle.odometer = m_progress.odometer;
-    m_vehicle.fuel = m_progress.fuel;
+    if (!test) {
+        OwnedCar& first = m_garage.active(); // the M4 of a player who did not choose yet
+        first.paint = m_progress.paint, first.leather = m_progress.leather, first.fuel = m_progress.fuel;
+        if (m_progress.saved) first.kilometres = first.bought = m_progress.odometer;
+        if (m_progress.mode && !m_save.loadGarage(m_progress.mode, m_garage)) m_progress.mode = 0;
+        showCar(activeLook());
+    }
     m_view.view = CameraView(m_settings.view.camera);
     if (!test) enterGame();
 }
@@ -175,10 +185,9 @@ void Game::save() {
         m_progress.x = p.x;
         m_progress.z = p.z;
         m_progress.heading = std::atan2(f.x, -f.z);
-        m_progress.odometer = m_vehicle.odometer;
-        m_progress.fuel = m_vehicle.fuel;
     }
     m_save.saveProgress(m_progress);
+    m_save.saveGarage(m_garage);
     m_save.saveSettings(m_settings, m_controls);
     m_saveTime = 0;
 }
@@ -191,7 +200,7 @@ void Game::enter(State s) {
     m_cameraOnCar = s == State::Driving || s == State::Paused;
     m_cut = true;
     if (s == State::Menu) {
-        m_ui.open(UIManager::Page::Main);
+        m_ui.open(m_progress.mode ? UIManager::Page::Main : UIManager::Page::Mode);
         m_ui.black(1);
     } else if (s == State::Paused) {
         m_ui.open(UIManager::Page::Pause);
@@ -266,6 +275,8 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
                 break;
             case Event::Place: {
                 const StartPlace& p = startPlaces()[size_t(m_ui.place)];
+                m_missions.cancel(m_navigation);
+                m_navigation.stop();
                 go(p.x, p.z, p.heading, true);
                 enter(State::Driving);
                 if (m_firstDrive) m_ui.help(12);
@@ -291,7 +302,23 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
                 m_world.setPlantDetail(m_settings.graphics.vegetation);
                 m_cut = true;
                 break;
-            case Event::Paint: m_car.setPaint(m_progress.paint, m_progress.leather); break;
+            case Event::Career: beginMode(1, false); break;
+            case Event::Free: beginMode(2, false); break;
+            case Event::NewCareer: beginMode(1, true); break;
+            case Event::Traded: save(); break;
+            case Event::Look: m_missions.look(m_vehicle.pose().position, m_garage.worth()); break;
+            case Event::Job:
+                m_missions.accept(size_t(m_ui.place), m_navigation);
+                enter(State::Driving);
+                m_firstDrive = false;
+                break;
+            case Event::CancelJob: m_missions.cancel(m_navigation); break;
+            case Event::Navigate:
+                m_navigation.go(m_ui.target.x, m_ui.target.z, m_ui.targetName);
+                enter(State::Driving);
+                m_firstDrive = false;
+                break;
+            case Event::StopNavigation: m_navigation.stop(); break;
             case Event::Weather: m_weather.set(Weather(m_progress.weather), true); break;
             case Event::Moved: m_audio.cue(Cue::Move); break;
             case Event::Accepted: m_audio.cue(Cue::Accept); break;
@@ -301,6 +328,29 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
                 break;
         }
     }
+}
+
+int Game::hidden(float side) const {
+    const CarPose& p = m_vehicle.pose();
+    const Vec3 f = rotate(p.rotation, {0, 0, -1}), flat = normalize(Vec3{f.x, 0, f.z}), right{-flat.z, 0, flat.x};
+    const float half = 2.0f + seat().longer * 0.5f;
+    int count = 0;
+    for (float turn : {-0.3f, 0.0f, 0.3f}) {
+        const Vec3 way = flat * std::cos(side + turn) + right * std::sin(side + turn);
+        DVec3 eye = p.position + way * (7.4f + seat().longer * 1.2f) + Vec3{0, 1.05f, 0};
+        eye.y = std::max(eye.y, m_world.surface(eye.x, eye.z).height + 0.55);
+        for (float along : {-0.9f, -0.3f, 0.3f, 0.9f}) // from the car to the camera
+            for (float height : {0.45f, 1.1f}) {
+                DVec3 from = p.position + flat * (half * along) + Vec3{0, height, 0};
+                Vec3 d = eye - from;
+                if (m_vehicle.world().ray(from, d).hit) count++;
+            }
+        // and nothing just in front of the lens
+        const Vec3 aside = normalize(cross(p.position - eye, Vec3{0, 1, 0}));
+        for (float s : {-0.9f, 0.9f})
+            if (m_vehicle.world().ray(eye, normalize(Vec3(p.position - eye) + aside * (s * 2.5f)) * 5.0f).hit) count++;
+    }
+    return count;
 }
 
 void Game::menuCamera(float dt) { // slowly around the car; into the car while the leather is chosen
@@ -322,15 +372,27 @@ void Game::menuCamera(float dt) { // slowly around the car; into the car while t
         return;
     }
     m_menuAngle += dt * 0.055f;
-    float swing = 0.75f + 0.55f * std::sin(m_menuAngle), distance = 7.4f;
+    if (m_menuLook -= dt; m_cut || m_menuLook <= 0) { // a free view of the car: trees, posts and parked cars may stand around it
+        m_menuLook = 1.5f;
+        if (int now = hidden(m_menuSide); now > 0) {
+            float best = m_menuSide;
+            int least = now;
+            for (float side : {0.75f, -0.75f, 0.35f, -0.35f, 1.2f, -1.2f, 2.4f, -2.4f, 2.8f, -2.8f, 1.7f, -1.7f})
+                if (int n = hidden(side); n < least) least = n, best = side;
+            if (least * 3 < now * 2) m_menuSide = best, m_cut = true;
+        }
+    }
+    float swing = m_menuSide + 0.3f * std::sin(m_menuAngle), distance = 7.4f + seat().longer * 1.2f;
     Vec3 f = rotate(p.rotation, {0, 0, -1}), flat = normalize(Vec3{f.x, 0, f.z}), right{-flat.z, 0, flat.x};
     DVec3 eye = p.position + (flat * std::cos(swing) + right * std::sin(swing)) * distance + Vec3{0, 1.05f, 0};
     eye.y = std::max(eye.y, m_world.surface(eye.x, eye.z).height + 0.55);
-    Vec3 d = (p.position + Vec3{0, 0.62f, 0}) - eye, side = normalize(cross(d, Vec3{0, 1, 0}));
+    Vec3 d = (p.position + Vec3{0, 0.62f + seat().higher * 0.5f, 0}) - eye, side = normalize(cross(d, Vec3{0, 1, 0}));
     d += side * -1.75f; // the car stands to the right of the menu
     c.position = eye;
     c.forward = normalize(d);
-    c.fovY = radians(33);
+    m_menuLift = damp(m_menuLift, m_ui.look.id.empty() ? 0.0f : 1.0f, m_cut ? 0.001f : 0.12f, dt); // with a table below the car
+    c.forward = normalize(c.forward + Vec3{0, -0.105f * m_menuLift, 0});
+    c.fovY = radians(33 + 3 * m_menuLift);
     c.zNear = 0.1f;
 }
 
@@ -383,18 +445,17 @@ void Game::drive(float dt) {
         m_view.headMovement = m_settings.view.headMovement;
         Vec2 drag{};
         if (m_controls.mouse.right) drag = {m_controls.mouse.dx * 0.0035f * m_controls.settings.mouseSpeed, m_controls.mouse.dy * 0.0030f * m_controls.settings.mouseSpeed};
-        if (m_view.update(m_input.camera, m_vehicle, m_car, m_world, m_controls.look(), drag, m_controls.held(Action::LookBack), dt)) m_cut = true;
+        if (m_view.update(m_input.camera, m_vehicle, seat(), m_world, m_controls.look(), drag, m_controls.held(Action::LookBack), dt)) m_cut = true;
     }
 }
 
 void Game::sound(float dt) {
     if (!m_audio.running()) {
         m_vehicle.heard.clear();
-        m_vehicle.takeCollision();
         return;
     }
     m_audio.steps(m_vehicle.heard);
-    Collision hit = m_vehicle.takeCollision();
+    const Collision hit = m_struck;
     float thunder = 0;
     if (m_weather.takeThunder(thunder)) m_audio.thunder(thunder);
     if (!m_vehicle.ready()) return;
@@ -463,6 +524,17 @@ CarView Game::carView(DVec3 origin) const {
     c.half = {0.93f, 0.62f, 2.38f};
     Vec3 place = p.position - origin;
     c.centre = place + c.y * 0.78f + c.z * 0.107f;
+    if (other()) {
+        const TrafficModel& t = m_world.carModels()[size_t(m_model)];
+        c.half = {(t.hi.x - t.lo.x) * 0.5f, (t.hi.y - 0.15f) * 0.5f, (t.hi.z - t.lo.z) * 0.5f};
+        c.centre = place + c.y * (0.15f + c.half.y) + c.z * ((t.hi.z + t.lo.z) * 0.5f);
+        float on = std::max(l.low, l.high);
+        for (int k = 0; k < 2; k++) {
+            c.head[k] = Vec4(place + rotate(p.rotation, {(k ? 0.70f : -0.70f) * t.hi.x, 0.66f, t.lo.z + 0.02f}), 20.0f * on);
+            c.headDir[k] = Vec4(rotate(p.rotation, normalize(Vec3{0, -0.014f, -1})), on > 0.02f ? 1.0f + l.high : 0.0f);
+        }
+        return c;
+    }
     static const char* const low[2] = {"low_l", "low_r"};
     for (int k = 0; k < 2; k++) {
         Vec3 m = m_car.marker(low[k]) + Vec3{0, 0, -0.06f};
@@ -498,6 +570,7 @@ void Game::frame() {
 
     m_controls.update(dt);
     m_script.step();
+    updateGarage(dt);
     if (m_state == State::Driving) {
         actions();
         if (m_controls.pressed(Action::Menu)) enter(State::Paused);
@@ -530,8 +603,11 @@ void Game::frame() {
         m_traffic.update(own ? m_vehicle.pose().position : eye, m_input.camera.forward, own ? &m_vehicle : nullptr, traffic, m_progress.hour, m_time, m_sky.night, m_weather.view().rain > 0.3f, dt);
     }
     drive(dt);
+    m_struck = m_vehicle.takeCollision();
+    career(dt);
+    fillOtherCar();
     if (m_state == State::Menu || (m_state == State::Paused && m_ui.page() == UIManager::Page::Car)) menuCamera(dt);
-    else if (m_state == State::Paused) m_view.update(m_input.camera, m_vehicle, m_car, m_world, {}, {}, false, 0.0001f);
+    else if (m_state == State::Paused) m_view.update(m_input.camera, m_vehicle, seat(), m_world, {}, {}, false, 0.0001f);
     else if (!m_cameraOnCar) updateFreeCamera(dt);
     sound(dt);
     if (m_state != State::Paused) m_particles.update(dt, m_weather.view());
@@ -552,11 +628,21 @@ void Game::frame() {
         info.stability = m_settings.driving.stability;
         m_screens.setQuality(m_device.height());
         m_car.setScreens(m_screens.dial(), m_screens.middle());
-        m_screens.draw(m_ui.draw(), m_vehicle, m_mapView, info, m_state == State::Paused ? 0.0001f : dt);
+        if (!other()) m_screens.draw(m_ui.draw(), m_vehicle, m_mapView, info, m_state == State::Paused ? 0.0001f : dt);
     }
     bool ui = m_showUi || m_state != State::Test;
     if (ui) {
-        UiContext c{m_settings, m_progress, m_vehicle, m_weather, m_controls, m_mapView, m_device};
+        UiContext c{m_settings, m_progress, m_vehicle, m_weather, m_controls, m_mapView, m_device, m_garage, m_missions, m_navigation, m_map};
+        c.shown = m_shown;
+        c.m4 = !other();
+        c.camera = &m_input.camera;
+        c.station = m_station;
+        if (const Route* r = m_navigation.route()) {
+            DVec3 end{r->end.x, 0, r->end.z};
+            c.targetNear = std::hypot(end.x - m_vehicle.pose().position.x, end.z - m_vehicle.pose().position.z) < 500;
+            if (c.targetNear) end.y = m_world.surface(end.x, end.z).height;
+            c.target = end;
+        }
         c.pictures = m_pictures;
         c.inside = m_view.inside();
         c.renderWidth = m_renderer.renderWidth();
@@ -578,7 +664,8 @@ void Game::frame() {
     float town = saturate(float(m_input.lamps.size()) / 130.0f);
     m_input.town = m_cut ? town : damp(m_input.town, town, 1.5f, dt);
     m_input.car = carView(origin);
-    bool car = m_input.car.present;
+    bool car = m_input.car.present && !other();
+    m_world.setPlayer(m_input.car.present && other() ? &m_otherCar : nullptr);
     if (car) {
         m_car.upload();
         m_car.update(m_vehicle.pose(), m_haveTestLamps ? m_testLamps : m_vehicle.lamps(), m_cut);
@@ -589,7 +676,8 @@ void Game::frame() {
         if (car) m_car.drawSurfaces(origin);
     };
     scene.shadows = [&](int map, const ViewConstants& v, DVec3 origin) {
-        if (map == LightingSystem::kCarMap) m_car.drawShadow(origin);
+        if (map == LightingSystem::kCarMap && !other()) m_car.drawShadow(origin);
+        else if (map == LightingSystem::kCarMap) return;
         else m_world.draw(Pass::Shadow, v, origin, nullptr);
     };
     scene.environment = [&](const ViewConstants& v, DVec3 origin) { m_world.draw(Pass::Environment, v, origin, nullptr); };
@@ -650,7 +738,7 @@ bool Game::placeOnRoad(double x, double z, float heading, bool keepDirection) {
         bool turn = keepDirection && !r.oneWay && std::fabs(wrapAngle(heading - along)) > kPi * 0.5f;
         if (turn) r.direction = -r.direction, along += kPi;
         Vec3 side{-r.direction.z, 0, r.direction.x};
-        float lane = r.oneWay ? r.halfWidth * 0.25f : std::min(r.halfWidth * 0.5f, 2.2f);
+        float lane = turn ? r.laneBack : r.lane; // beside the parked cars
         x = r.x + double(side.x * lane);
         z = r.z + double(side.z * lane);
         heading = keepDirection ? along : along + heading;
@@ -824,7 +912,7 @@ void Game::registerCommands() {
         m_cameraOnCar = false;
     });
     m_script.add("inside", [this](const Script::Arguments& a) { // [turn] [pitch] [field of view] [x y z]: the eyes of the driver
-        Vec3 eye = m_car.marker("eye");
+        Vec3 eye = seat().eye;
         if (a.size() >= 6) eye = {Script::number(a, 3), Script::number(a, 4), Script::number(a, 5)};
         Vec3 f = rotate(m_vehicle.pose().rotation, {0, 0, -1});
         m_input.camera.position = m_vehicle.pose().position + rotate(m_vehicle.pose().rotation, eye);
@@ -887,6 +975,36 @@ void Game::registerCommands() {
         m_controls.menu.accept = Script::number(a, 2) > 0;
         m_controls.menu.back = Script::number(a, 3) > 0;
         m_script.waitFrames(1);
+    });
+    m_script.add("vehicle", [this](const Script::Arguments& a) { // id of a car [paint] [leather]
+        if (a.empty() || !m_catalogue.has(a[0])) return log::warn("no such car");
+        showCar({a[0], int(Script::number(a, 1)), int(Script::number(a, 2))});
+    });
+    m_script.add("mode", [this](const Script::Arguments& a) { beginMode(int(Script::number(a, 0, 1)), true); });
+    m_script.add("money", [this](const Script::Arguments& a) { m_garage.earn(Script::real(a, 0), "test"); });
+    m_script.add("offers", [this](const Script::Arguments&) { // makes offers and writes them
+        m_missions.look(m_vehicle.pose().position, m_garage.worth());
+        for (int i = 0; i < 1200 && m_missions.looking(); i++) SDL_Delay(50), m_missions.collect();
+        for (const Job& j : m_missions.offers())
+            log::info("offer %d: %s, from %s to %s, %.0f m + %.0f m, %d euro, calm %.0f s, %zu turns", int(j.kind), j.cargo.c_str(), j.from.c_str(), j.to.c_str(), double(j.approach), double(j.route->length), j.pay, double(j.route->time), j.route->turns.size());
+    });
+    m_script.add("job", [this](const Script::Arguments& a) { m_missions.accept(size_t(Script::number(a, 0)), m_navigation); });
+    m_script.add("work", [this](const Script::Arguments& a) { // tests: the car does job number a by itself. [km/h] [sideways m/s2]
+        m_missions.accept(size_t(Script::number(a, 0)), m_navigation);
+        m_autoLimit = Script::number(a, 1, 60);
+        m_autoBend = Script::number(a, 2, 3);
+        m_running = m_auto = m_cameraOnCar = true;
+        m_autoRoute = nullptr;
+    });
+    m_script.add("until", [this](const Script::Arguments& a) { // waits until the job is done, at most so many frames
+        if (m_missions.active() && m_waited < int(Script::number(a, 0, 100000))) {
+            if (++m_waited % 4000 == 0) log::info("%.0f m of the way, %.0f m beside it, %.0f km/h, %.0f m left, throttle %.2f, brake %.2f, engine %d, gear %d", double(m_navigation.driven()), double(m_navigation.beside()), double(m_vehicle.physics().speed() * 3.6f), double(m_navigation.left()), double(m_vehicle.throttlePedal()), double(m_vehicle.brakePedal()), int(m_vehicle.physics().engine().running()), m_vehicle.physics().gearbox().gear());
+            m_script.again();
+        }
+        else m_waited = 0;
+    });
+    m_script.add("jump", [this](const Script::Arguments&) { // tests: to the end of the way
+        if (const Route* r = m_navigation.route()) go(r->end.x, r->end.z, 0, false);
     });
     m_script.add("quit", [this](const Script::Arguments&) { m_quit = true; });
 }

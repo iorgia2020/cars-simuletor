@@ -42,7 +42,8 @@ struct PropVertex {
 struct Thing {
     float4 r0, r1, r2, own; // rows of the matrix
     float3 place;           // of its square
-    float4 b0, b1, b2, state; // moving cars: rows of the last frame; turn of the wheels, steering, lamps
+    float4 b0, b1, b2, state; // moving cars: rows of the last frame; turn of the wheels, steering, lamps, steering wheel
+    float4 travel, centre, axis; // movement of the wheels against the body; the steering wheel
 };
 Thing loadThing(uint number) {
     ByteAddressBuffer lists = gBuffers[prop.lists], all = gBuffers[prop.objects];
@@ -53,12 +54,15 @@ Thing loadThing(uint number) {
     t.r2 = asfloat(all.Load4(at + 32));
     t.own = asfloat(all.Load4(at + 48));
     t.place = asfloat(lists.Load3(prop.squares + (e >> 20) * 16));
-    t.b0 = t.b1 = t.b2 = t.state = 0;
+    t.b0 = t.b1 = t.b2 = t.state = t.travel = t.centre = t.axis = 0;
     if (prop.flags & 2) {
         t.b0 = asfloat(all.Load4(at + 64));
         t.b1 = asfloat(all.Load4(at + 80));
         t.b2 = asfloat(all.Load4(at + 96));
         t.state = asfloat(all.Load4(at + 112));
+        t.travel = asfloat(all.Load4(at + 128));
+        t.centre = asfloat(all.Load4(at + 144));
+        t.axis = asfloat(all.Load4(at + 160));
     }
     return t;
 }
@@ -66,14 +70,22 @@ float3 rotated(Thing t, float3 v) { return float3(dot(t.r0.xyz, v), dot(t.r1.xyz
 float randomOf(Thing t) { return (prop.flags & 2) ? t.own.w : frac(sin(dot(float2(t.r0.w, t.r2.w), float2(12.9898, 78.233))) * 43758.547); }
 
 // Wheels of a car: turned around the axle, the front ones also to the side
-void turnWheel(inout float3 p, inout float3 n, float number, float random, float2 moving) {
+float3 around(float3 v, float3 axis, float a) { return v * cos(a) + cross(axis, v) * sin(a) + axis * (dot(axis, v) * (1 - cos(a))); }
+void turnWheel(inout float3 p, inout float3 n, float number, float random, Thing t) {
     int w = int(number * 255 + 0.5);
     if (w == 0) return;
+    if (w == 5) { // the steering wheel
+        if (dot(t.axis.xyz, t.axis.xyz) > 0.5) {
+            p = around(p - t.centre.xyz, t.axis.xyz, -t.state.w) + t.centre.xyz;
+            n = around(n, t.axis.xyz, -t.state.w);
+        }
+        return;
+    }
     float3 c = float3((w & 1) ? -prop.side : prop.side, prop.wheels.z, w < 3 ? prop.wheels.x : prop.wheels.y);
     float spin = random * 6.2831853 + float(w) * 1.7, steer = w < 3 && frac(random * 7.3) > 0.55 ? (frac(random * 31.7) - 0.5) * 0.7 : 0;
     if (prop.flags & 2) {
-        spin = moving.x;
-        steer = w < 3 ? moving.y : 0;
+        spin = t.state.x;
+        steer = w < 3 ? t.state.y : 0;
     }
     float cs = cos(spin), sn = sin(spin), ct = cos(steer), st = sin(steer);
     float3 q = p - c;
@@ -82,6 +94,7 @@ void turnWheel(inout float3 p, inout float3 n, float number, float random, float
     q.xz = float2(q.x * ct + q.z * st, -q.x * st + q.z * ct);
     n.xz = float2(n.x * ct + n.z * st, -n.x * st + n.z * ct);
     p = q + c;
+    p.y += w == 1 ? t.travel.x : (w == 2 ? t.travel.y : (w == 3 ? t.travel.z : t.travel.w));
 }
 
 void turnBlades(inout float3 p, inout float3 n, float random) { // of a wind turbine, around the hub 78 m above the ground
@@ -123,7 +136,7 @@ PropVertex vs(VertexIn i, uint number : SV_InstanceID) {
     Thing t = loadThing(number);
     float3 p = i.position, n = octDecode(i.normal);
     float random = randomOf(t);
-    if (prop.flags & 1) turnWheel(p, n, i.colour.a, random, t.state.xy);
+    if (prop.flags & 1) turnWheel(p, n, i.colour.a, random, t);
     if (i.uv1.x > 16.5 && i.uv1.x < 17.5) turnBlades(p, n, random);
     if (i.uv1.x > 17.5 && i.uv1.x < 18.5) turnBar(p, n, t);
     PropVertex v = finish(float3(dot(t.r0, float4(p, 1)), dot(t.r1, float4(p, 1)), dot(t.r2, float4(p, 1))) + t.place, normalize(rotated(t, n)), i, t.own, random, i.position.y);
@@ -339,6 +352,12 @@ Surface carSurface(PropVertex i) {
         float outer = smoothstep(0.52, 0.62, abs(i.side)), blink = (i.side < 0 ? (on & 8) : (on & 16)) ? outer : 0;
         if (m.lamp == 2) s.emission += float3(1.0, 0.02, 0.008) * ((on & 2 ? 0.5f : 0.0f) + (on & 4 ? 4.0f : 0.0f)) * (0.4 + s.albedo.r) + float3(1.0, 0.30, 0.01) * 5 * blink;
         else s.emission += float3(1.0, 0.96, 0.88) * (on & 1 ? 14.0f : 0.0f) * (0.25 + luminance(s.albedo)) + float3(1.0, 0.33, 0.01) * 5 * blink;
+    }
+    // The driver looks at the cabin: light that was thrown around in it, half of it from the sunlit ground beside the car
+    float close = 1 - smoothstep(1.3, 1.7, length(vEye - i.world));
+    if (close > 0 && m.kind != kCarPaint) {
+        float3 sky = skyIrradiance(float3(0, 1, 0)), ground = (sky + fSunColour * saturate(fSunDir.y)) * float3(0.25, 0.225, 0.185);
+        s.emission += (s.albedo + 0.012) / PI * (sky * 0.30 + ground * 0.8) * 0.16 * (0.75 + 0.25 * n.y) * close;
     }
     // Dust of the street: on top, and thrown up behind the wheels
     float low = saturate(1 - i.uv.w / 0.55), film = dust * (0.16 * saturate(n.y) * (0.4 + 0.6 * noise) + 0.45 * low * low * noise);

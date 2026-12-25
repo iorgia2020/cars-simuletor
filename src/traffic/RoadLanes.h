@@ -37,6 +37,9 @@ struct Lane { // middle line of one lane between two junctions, or the way throu
 };
 using LanePointer = std::shared_ptr<Lane>;
 
+// Middle of the right lane, metres to the right of the middle of the road seen in the direction of travel. back: against the drawn direction
+float rightLane(const gr::Edge& road, bool back);
+
 class RoadLanes {
 public:
     struct Arm { // a road at a junction

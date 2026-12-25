@@ -58,7 +58,7 @@ std::string actionName(Action a) {
         {"Κοίτα πίσω", "Look back"}, {"Φώτα", "Lights"}, {"Μεγάλα φώτα", "High beam"}, {"Φλας αριστερά", "Indicator left"}, {"Φλας δεξιά", "Indicator right"},
         {"Αλάρμ", "Hazard lights"}, {"Κόρνα", "Horn"}, {"Υαλοκαθαριστήρες", "Wipers"}, {"Μηχανή εμπρός / σβηστή", "Engine start / stop"}, {"Αυτόματο / χειροκίνητο", "Automatic / manual"},
         {"Πρόγραμμα οδήγησης", "Driving programme"}, {"Ευστάθεια DSC", "Stability control DSC"}, {"Κιβώτιο P", "Selector P"}, {"Κιβώτιο R", "Selector R"}, {"Κιβώτιο N", "Selector N"}, {"Κιβώτιο D", "Selector D"},
-        {"Επιστροφή στον δρόμο", "Back to the road"}, {"Οθόνη αυτοκινήτου", "Screen in the car"}, {"Φωτογραφία", "Photo"}, {"Μενού", "Menu"}};
+        {"Επιστροφή στον δρόμο", "Back to the road"}, {"Οθόνη αυτοκινήτου", "Screen in the car"}, {"Φωτογραφία", "Photo"}, {"Γέμισμα στο πρατήριο", "Fill up at the station"}, {"Μενού", "Menu"}};
     return names[int(a)][Language::now];
 }
 } // namespace
@@ -90,7 +90,7 @@ void UIManager::loading(Texture& target, float width, float height, float progre
     Colour top = Colour::hex(0x0B1420), low = Colour::hex(0x05080D);
     m_draw.fill(0, 0, width, height, top, top, low, low);
     logo(110 * s, height * 0.40f, 104 * s);
-    m_draw.text(Font::Text, 26 * s, 114 * s, height * 0.40f + 108 * s, tr("Αττική σε πραγματικό μέγεθος  ·  BMW M4 Competition", "Attica in real size  ·  BMW M4 Competition"), kSoft);
+    m_draw.text(Font::Text, 26 * s, 114 * s, height * 0.40f + 108 * s, tr("Οι αληθινοί δρόμοι της Ελλάδας σε πραγματικό μέγεθος", "The real roads of Greece in real size"), kSoft);
     float w = width - 220 * s, y = height - 130 * s;
     m_draw.box(110 * s, y, w, 6 * s, Colour{1, 1, 1, 0.13f}, 3 * s);
     m_draw.box(110 * s, y, std::max(w * saturate(progress), 6 * s), 6 * s, kAccent, 3 * s);
@@ -117,34 +117,8 @@ void UIManager::footer(UiContext& c) {
         x += m_draw.text(Font::Text, 19 * s, x, y + 1 * s, what, kSoft) + 28 * s;
     };
     hint(pad ? "A" : "Enter", tr("Επιλογή", "Select"));
-    hint(pad ? "B" : "Esc", m_page == Page::Main ? tr("Έξοδος", "Quit") : (m_page == Page::Pause ? tr("Συνέχεια", "Continue") : tr("Πίσω", "Back")));
+    hint(pad ? "B" : "Esc", m_page == Page::Main || m_page == Page::Mode ? tr("Έξοδος", "Quit") : (m_page == Page::Pause ? tr("Συνέχεια", "Continue") : tr("Πίσω", "Back")));
     hint(pad ? "D-pad" : "↑ ↓ ← →", tr("Μετακίνηση", "Move"));
-}
-
-void UIManager::carData() { // published values of BMW for the M4 Competition Coupé (G82, rear-wheel drive, 2022)
-    float s = m_s, w = 520 * s, x = m_w - w - 90 * s, y = m_h - 520 * s;
-    if (m_w < 1500 * s) return;
-    m_draw.noClip();
-    m_draw.box(x, y, w, 420 * s, kPanel, 14 * s);
-    m_draw.text(Font::Head, 40 * s, x + 30 * s, y + 30 * s, "BMW M4 COMPETITION 2022", kWhite);
-    m_draw.text(Font::Text, 19 * s, x + 30 * s, y + 76 * s, tr("Στοιχεία του κατασκευαστή", "Values of the manufacturer"), kSoft);
-    const std::pair<std::string, std::string> rows[] = {
-        {tr("Κινητήρας", "Engine"), tr("6 κύλινδροι σε σειρά, 2.993 cm³, 2 turbo", "Straight six, 2,993 cc, twin turbo")},
-        {tr("Ισχύς", "Power"), tr("510 PS στις 6.250 σ.α.λ.", "510 PS at 6,250 rpm")},
-        {tr("Ροπή", "Torque"), tr("650 Nm στις 2.750 – 5.500 σ.α.λ.", "650 Nm at 2,750 – 5,500 rpm")},
-        {tr("Κιβώτιο", "Gearbox"), tr("Αυτόματο 8 σχέσεων M Steptronic", "8-speed M Steptronic")},
-        {"0 – 100 km/h", tr("3,9 s", "3.9 s")},
-        {tr("Τελική ταχύτητα", "Top speed"), "250 km/h"},
-        {tr("Βάρος", "Weight"), tr("1.725 kg, κίνηση πίσω", "1,725 kg, rear-wheel drive")},
-        {tr("Λάστιχα", "Tyres"), "275/35 ZR19 · 285/30 ZR20"},
-    };
-    y += 116 * s;
-    for (const auto& r : rows) {
-        m_draw.box(x + 30 * s, y - 7 * s, w - 60 * s, 1 * s, Colour{1, 1, 1, 0.10f});
-        m_draw.text(Font::Text, 19 * s, x + 30 * s, y + 6 * s, r.first, kSoft);
-        m_draw.text(Font::Strong, 19 * s, x + w - 30 * s, y + 6 * s, r.second, kWhite, Align::Right);
-        y += 35 * s;
-    }
 }
 
 void UIManager::mainPage(UiContext& c) {
@@ -152,23 +126,34 @@ void UIManager::mainPage(UiContext& c) {
     bool pause = m_page == Page::Pause;
     if (pause) title(tr("Παύση", "Paused"));
     else logo(98 * s, 110 * s, 84 * s);
-    m_menu.area(100 * s, (pause ? 220 : 290) * s, 560 * s, m_h - 110 * s);
+    m_menu.area(100 * s, (pause ? 210 : 250) * s, 620 * s, m_h - 100 * s);
+    const bool busy = c.missions.active(), career = c.garage.career();
     if (pause) {
         if (m_menu.large(tr("Συνέχεια", "Continue"))) send(Event::Resume);
+        if (busy && m_menu.large(tr("Ακύρωση δουλειάς", "Cancel the job"))) send(Event::CancelJob);
         if (m_menu.large(tr("Επιστροφή στον δρόμο", "Back to the road"))) send(Event::Reset);
     } else if (m_menu.large(tr("Οδήγηση", "Drive"))) {
         send(Event::Drive);
     }
-    if (m_menu.large(tr("Επιλογή δρόμου", "Choose a road"))) to(Page::Places);
-    if (m_menu.large(tr("Αυτοκίνητο", "Car"))) to(Page::Car);
+    if (!busy) { // a job is finished with the car it was begun with
+        if (m_menu.large(tr("Δουλειές και αγώνες", "Work and races"))) {
+            if (c.missions.offers().empty()) send(Event::Look);
+            to(Page::Work);
+        }
+        if (career && m_menu.large(tr("Αντιπροσωπεία", "Dealership"))) to(Page::Dealer);
+        if (m_menu.large(career ? tr("Γκαράζ", "Garage") : tr("Συλλογή αυτοκινήτων", "Car collection"))) to(Page::Garage);
+    }
+    if (career && m_menu.large(tr("Οικονομικά", "Money"))) to(Page::Money);
+    if (m_menu.large(tr("Πλοήγηση GPS", "GPS navigation"))) to(Page::Navigation);
+    if (!busy && m_menu.large(tr("Ταξίδι σε άλλη πόλη", "Travel to another town"))) to(Page::Places);
     if (m_menu.large(tr("Ώρα και καιρός", "Time and weather"))) to(Page::World);
     if (m_menu.large(tr("Ρυθμίσεις", "Settings"))) to(Page::Settings);
     if (pause && m_menu.large(tr("Κεντρικό μενού", "Main menu"))) send(Event::MainMenu);
     if (m_menu.large(tr("Έξοδος", "Quit"))) to(Page::Quit);
     m_draw.noClip();
     if (!pause) {
-        m_draw.text(Font::Strong, 24 * s, m_w - 90 * s, m_h - 100 * s, "BMW M4 Competition 2022", kWhite, Align::Right);
-        m_draw.text(Font::Text, 20 * s, m_w - 90 * s, m_h - 66 * s, std::string(carPaints()[size_t(c.progress.paint)].name) + "  ·  " + format("%.0f km", c.progress.odometer), kSoft, Align::Right);
+        m_draw.text(Font::Strong, 24 * s, m_w - 90 * s, m_h - 100 * s, c.garage.catalogue().get(c.shown.id).title + format("  %d", c.garage.catalogue().get(c.shown.id).year), kWhite, Align::Right);
+        m_draw.text(Font::Text, 20 * s, m_w - 90 * s, m_h - 66 * s, (c.m4 ? std::string(carPaints()[size_t(c.shown.paint)].name) : tr(streetPaints()[size_t(c.shown.paint)].greek, streetPaints()[size_t(c.shown.paint)].english)) + "  ·  " + kilometres(c.garage.active().kilometres), kSoft, Align::Right);
     }
 }
 
@@ -178,6 +163,7 @@ void UIManager::page(UiContext& c) {
     const std::string off = tr("Όχι", "Off"), on = tr("Ναι", "On");
     const float x = 80 * s, y = 200 * s, w = 780 * s, bottom = m_h - 100 * s;
     const Settings before = t;
+    look = CarLook();
     switch (m_page) {
         case Page::Main:
         case Page::Pause: mainPage(c); break;
@@ -192,30 +178,6 @@ void UIManager::page(UiContext& c) {
                 }
                 m_menu.note(Language::now ? list[i].textEnglish : list[i].text);
             }
-            break;
-        }
-        case Page::Car: {
-            title(tr("Αυτοκίνητο", "Car"));
-            m_menu.area(x, y, w, bottom);
-            std::vector<Colour> colours;
-            std::vector<std::string> names;
-            for (const CarPaint& p : carPaints()) colours.push_back(Colour::linear(p.colour)), names.push_back(p.name);
-            int paint = c.progress.paint, leather = c.progress.leather;
-            bool a = m_menu.colours(tr("Χρώμα", "Paint"), paint, colours, names);
-            colours.clear();
-            names.clear();
-            for (const CarLeather& p : carLeathers()) colours.push_back(Colour::linear(p.colour)), names.push_back(p.name);
-            bool b = m_menu.colours(tr("Δέρμα Merino", "Merino leather"), leather, colours, names);
-            m_leather = m_menu.focus() == 1;
-            if (a || b) {
-                c.progress.paint = paint;
-                c.progress.leather = leather;
-                send(Event::Paint);
-            }
-            if (m_menu.button(tr("Γέμισμα βενζίνης", "Fill the tank"), format("%.0f / %.0f l", double(c.car.fuel * c.car.tank()), double(c.car.tank())))) c.car.fuel = 1;
-            m_menu.note(tr("Αυθεντικά χρώματα του τιμοκαταλόγου της BMW. Στην επιλογή του δέρματος η κάμερα πάει μέσα στο αυτοκίνητο.",
-                           "Original colours from the price list of BMW. The camera moves into the car while you choose the leather."));
-            if (!m_leather) carData();
             break;
         }
         case Page::World: {
@@ -249,6 +211,10 @@ void UIManager::page(UiContext& c) {
             if (m_menu.button(tr("Χειρισμός", "Controls"))) to(Page::Controls);
             m_menu.choice("Γλώσσα / Language", t.language, {"Ελληνικά", "English"});
             Language::now = t.language;
+            if (m_page == Page::Settings && !c.missions.active()) {
+                if (m_menu.button(tr("Τρόπος παιχνιδιού", "Way to play"), c.garage.career() ? tr("Καριέρα", "Career") : tr("Ελεύθερη οδήγηση", "Free driving"))) to(Page::Mode);
+                if (c.garage.career() && m_menu.button(tr("Νέα καριέρα από την αρχή", "New career from the start"))) to(Page::NewCareer);
+            }
             if (m_menu.button(tr("Συντελεστές και άδειες", "Credits and licences"))) to(Page::Credits);
             break;
         }
@@ -418,6 +384,7 @@ void UIManager::page(UiContext& c) {
             break;
         }
         case Page::None: break;
+        default: careerPage(c, x, y, w, bottom);
     }
     if (std::memcmp(&before, &t, sizeof t) != 0) m_changed = true;
 }
@@ -426,7 +393,7 @@ void UIManager::instruments(UiContext& c, float dt) {
     const ViewSettings& v = c.settings.view;
     const VehiclePhysics& p = c.car.physics();
     float s = m_s;
-    bool show = v.instruments == 2 || (v.instruments == 1 && !c.inside);
+    bool show = v.instruments == 2 || (v.instruments == 1 && (!c.inside || !c.m4)); // only the M4 has working instruments
     float unit = v.miles ? 2.23694f : 3.6f;
     m_speed = damp(m_speed, std::fabs(p.speed()) * unit, 0.05f, dt);
     m_rpm = damp(m_rpm, p.engine().rpm(), 0.03f, dt);
@@ -435,16 +402,19 @@ void UIManager::instruments(UiContext& c, float dt) {
     if (show) {
         float cx = m_w - 178 * s, cy = m_h - 176 * s, r = 122 * s, from = radians(-128), to = radians(128);
         m_draw.shadow(cx - 100 * s, cy - 100 * s, 200 * s, 200 * s, Colour{0, 0, 0, 0.42f}, 100 * s, 90 * s);
-        const float most = 7.6f, red = 7.2f;
-        float t = saturate(m_rpm / 1000 / most), a = lerp(from, to, t), ar = lerp(from, to, red / most);
+        const EngineData& motor = p.data().engine;
+        const bool electric = motor.electric;
+        const float red = electric ? 1.0f : motor.limit / 1000, most = electric ? 1.0f : red * 1.055f;
+        const float power = electric ? saturate(p.engine().torque() * p.engine().speed / motor.power) : m_rpm / 1000;
+        float t = saturate(power / most), a = lerp(from, to, t), ar = lerp(from, to, red / most);
         m_draw.ring(cx, cy, r, 13 * s, from, to, Colour{1, 1, 1, 0.15f});
         m_draw.ring(cx, cy, r, 13 * s, ar, to, kRed.fade(0.55f));
-        Colour hot = m_rpm > 6700 ? kRed : (m_rpm > 5900 ? kAmber : kWhite);
+        Colour hot = electric ? kGreen : (m_rpm > motor.limit * 0.93f ? kRed : (m_rpm > motor.limit * 0.82f ? kAmber : kWhite));
         m_draw.ring(cx, cy, r, 13 * s, from, a, hot);
-        for (int i = 0; i <= 7; i++) {
-            float q = lerp(from, to, float(i) / most), sx = std::sin(q), sy = -std::cos(q);
+        for (int i = 0; i <= (electric ? 4 : int(red + 0.05f)); i++) {
+            float q = lerp(from, to, float(i) * (electric ? 0.25f : 1.0f) / most), sx = std::sin(q), sy = -std::cos(q);
             m_draw.line(cx + sx * (r - 14 * s), cy + sy * (r - 14 * s), cx + sx * (r - 8 * s), cy + sy * (r - 8 * s), 2 * s, kSoft);
-            m_draw.text(Font::Head, 18 * s, cx + sx * (r - 27 * s), cy + sy * (r - 27 * s) - 6 * s, std::to_string(i), kSoft, Align::Centre);
+            m_draw.text(Font::Head, 18 * s, cx + sx * (r - 27 * s), cy + sy * (r - 27 * s) - 6 * s, electric ? std::to_string(i * 25) : std::to_string(i), kSoft, Align::Centre);
         }
         m_draw.digits(Font::Head, 92 * s, cx, cy - 24 * s, format("%.0f", double(m_speed)), kWhite, Align::Centre);
         m_draw.text(Font::Strong, 18 * s, cx, cy + 56 * s, v.miles ? "mph" : "km/h", kSoft, Align::Centre);
@@ -454,14 +424,23 @@ void UIManager::instruments(UiContext& c, float dt) {
             case Selector::Park: gear = "P"; break;
             case Selector::Reverse: gear = "R"; break;
             case Selector::Neutral: gear = "N"; break;
-            case Selector::Drive: gear = (c.settings.driving.automatic && !g.manualNow() ? "D" : "M") + std::to_string(std::max(g.gear(), 1)); break;
+            case Selector::Drive: gear = (c.settings.driving.automatic && !g.manualNow() ? "D" : "M") + (electric ? "" : std::to_string(std::max(g.gear(), 1))); break;
         }
-        m_draw.text(Font::Head, 46 * s, cx, cy - 74 * s, gear, m_rpm > 6900 && !c.settings.driving.automatic ? kRed : kAccent, Align::Centre);
-        // Boost
-        float bw = 96 * s, b = saturate(m_boost / 1.7f);
-        m_draw.box(cx - bw / 2, cy + 84 * s, bw, 5 * s, Colour{1, 1, 1, 0.16f}, 2.5f * s);
-        if (b > 0.01f) m_draw.box(cx - bw / 2, cy + 84 * s, std::max(bw * b, 5 * s), 5 * s, kAccent, 2.5f * s);
-        m_draw.text(Font::Text, 15 * s, cx, cy + 97 * s, format("turbo %.1f bar", double(std::max(m_boost, 0.0f))), kSoft, Align::Centre);
+        m_draw.text(Font::Head, 46 * s, cx, cy - 74 * s, gear, m_rpm > motor.limit * 0.96f && !electric && !c.settings.driving.automatic ? kRed : kAccent, Align::Centre);
+        float bw = 96 * s;
+        if (motor.boost > 0.1f && !electric) { // boost
+            float b = saturate(m_boost / motor.boost);
+            m_draw.box(cx - bw / 2, cy + 84 * s, bw, 5 * s, Colour{1, 1, 1, 0.16f}, 2.5f * s);
+            if (b > 0.01f) m_draw.box(cx - bw / 2, cy + 84 * s, std::max(bw * b, 5 * s), 5 * s, kAccent, 2.5f * s);
+            m_draw.text(Font::Text, 15 * s, cx, cy + 97 * s, format("turbo %.1f bar", double(std::max(m_boost, 0.0f))), kSoft, Align::Centre);
+        }
+        { // fuel
+            float fw = 150 * s, fy = cy + 124 * s;
+            Colour low = c.car.fuel < 0.12f ? kRed : kSoft;
+            m_draw.box(cx - fw / 2, fy, fw, 5 * s, Colour{1, 1, 1, 0.16f}, 2.5f * s);
+            m_draw.box(cx - fw / 2, fy, std::max(fw * c.car.fuel, 5 * s), 5 * s, low, 2.5f * s);
+            m_draw.text(Font::Text, 15 * s, cx, fy + 13 * s, format("%.0f ", double(c.car.fuel * c.car.tank())) + (electric ? "kWh" : tr("λίτρα", "l")), low, Align::Centre);
+        }
         // Lamps on the left of the dial
         float x = cx - 176 * s, y = cy + 92 * s;
         auto lamp = [&](const std::string& name, Colour colour, bool lit) {
@@ -490,10 +469,14 @@ void UIManager::instruments(UiContext& c, float dt) {
             float mw = 330 * s, mh = 214 * s, mx = 40 * s, my = m_h - mh - 44 * s;
             Vec3 f = rotate(c.car.pose().rotation, {0, 0, -1});
             m_draw.shadow(mx, my, mw, mh, Colour{0, 0, 0, 0.45f}, 12 * s, 22 * s);
+            c.map.route = c.navigation.route();
+            c.map.routeAt = c.navigation.driven();
+            c.map.finish = c.missions.phase() == MissionSystem::Phase::Race || c.missions.phase() == MissionSystem::Phase::Countdown;
             c.map.draw(m_draw, mx, my, mw, mh, c.car.pose().position, std::atan2(f.x, -f.z), 330 + std::fabs(p.speed()) * 9, 11 * s);
             m_draw.frame(mx - 2 * s, my - 2 * s, mw + 4 * s, mh + 4 * s, Colour{1, 1, 1, 0.30f}, 4 * s, 2 * s);
         }
     }
+    work(c, dt);
     // Name of the road when it changes
     if (c.map.street != m_street) {
         m_streetWait += dt;
@@ -569,11 +552,12 @@ void UIManager::frame(UiContext& c, float dt) {
         page(c);
         m_menu.end();
         footer(c);
+        balance(c);
         if (m_menu.moved) send(Event::Moved);
         if (m_menu.accepted) send(Event::Accepted);
         if (m_menu.back() && c.input.setup() == InputManager::Setup::Off) { // one page back
             if (m_page == Page::Pause) send(Event::Resume);
-            else if (m_page == Page::Main) to(Page::Quit);
+            else if (m_page == Page::Main || m_page == Page::Mode) to(Page::Quit);
             else m_next = Page::None;
             send(Event::Back);
         }
@@ -589,7 +573,7 @@ void UIManager::frame(UiContext& c, float dt) {
         }
     }
     if (m_messageTime > 0) {
-        float a = saturate(m_messageTime * 3), w = m_draw.width(Font::Strong, 24 * s, m_message) + 56 * s, y = 60 * s;
+        float a = saturate(m_messageTime * 3), w = m_draw.width(Font::Strong, 24 * s, m_message) + 56 * s, y = (m_page == Page::None && c.missions.active() ? 168 : 60) * s;
         m_draw.box(m_w / 2 - w / 2, y, w, 56 * s, kPanel.fade(a), 12 * s);
         m_draw.text(Font::Strong, 24 * s, m_w / 2, y + 20 * s, m_message, kWhite.fade(a), Align::Centre);
     }

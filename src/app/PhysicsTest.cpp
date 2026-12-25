@@ -31,9 +31,9 @@ struct Check {
 
 class Bench {
 public:
-    Bench() {
+    explicit Bench(const std::string& name = "bmw_m4_competition_2022") {
         Ini f;
-        if (!f.load(files::data("cars/bmw_m4_competition_2022/car.ini"))) fatal("car.ini is missing");
+        if (!f.load(files::data("cars/" + name + "/car.ini"))) fatal("car.ini is missing: " + name);
         m_data.read(f);
         car.init(m_data, m_world, ground);
     }
@@ -347,6 +347,86 @@ int testPhysics() {
     json += "\n]\n";
     files::writeSafely(files::saveFolder() + "physics.json", json.data(), json.size());
     log::info("%d checks, %d failed", int(b.checks.size()), failed);
+    return failed;
+}
+
+int testCars() {
+    Ini list;
+    if (!list.load(files::data("cars/cars.ini"))) return log::error("data/cars/cars.ini is missing"), 1;
+    std::vector<std::string> names;
+    std::string all = list.text("cars", "list") + " ", one;
+    for (char ch : all) {
+        if (ch != ' ') one += ch;
+        else if (!one.empty()) names.push_back(one), one.clear();
+    }
+    int failed = 0;
+    std::string json = "[\n";
+    for (const std::string& name : names) {
+        Bench b(name);
+        VehiclePhysics& c = b.car;
+        bool electric = c.data().engine.electric;
+        // Starts by itself from a standing engine
+        b.fresh(0, true);
+        c.engine().reset(false);
+        c.controls.brake = 0.6f;
+        c.engine().start();
+        b.run(3);
+        bool starts = c.engine().running() && (electric || std::fabs(c.engine().rpm() - c.data().engine.idle) < 250);
+        float idle = c.engine().rpm(), still = std::fabs(c.speed());
+        // Full acceleration, then top speed
+        b.fresh();
+        c.controls.throttle = 1;
+        if (c.data().launch) {
+            c.controls.brake = 1;
+            b.run(1.6f);
+            c.controls.brake = 0;
+            b.time = 0;
+        }
+        double t100 = 0;
+        float side = 0, most = 0;
+        int gear = 0;
+        b.run(90, [&] {
+            if (!t100 && b.kmh() >= 100) t100 = b.time;
+            most = std::max(most, b.kmh());
+            gear = std::max(gear, c.gearbox().gear());
+            side = std::max(side, std::fabs(c.sideSpeed()));
+            return true;
+        });
+        // Braking from 100
+        b.fresh(100 / 3.6f);
+        b.run(0.5f);
+        c.controls.brake = 1;
+        DVec3 p = c.position();
+        float v0 = c.speed();
+        b.run(12, [&] { return c.speed() > 0.05f; });
+        double stop = double(length(c.position() - p)) * sqr(100 / 3.6f / v0);
+        // Bend at 70 km/h: grip, and it does not fall over
+        b.fresh(70 / 3.6f);
+        float g = 0, lean = 0;
+        b.run(16, [&] {
+            c.controls.throttle = clamp((70 - b.kmh()) * 0.25f + 0.10f, 0, 1);
+            c.controls.steering = radians(float(b.time) * 14);
+            g = std::max(g, c.acceleration().x / 9.81f);
+            lean = std::max(lean, std::fabs(std::asin(rotate(c.rotation(), {1, 0, 0}).y)));
+            return b.kmh() > 25;
+        });
+        // Backwards
+        b.fresh(0, false);
+        c.gearbox().select(Selector::Reverse, 0);
+        c.controls.throttle = 0.5f;
+        b.run(4);
+        float back = -b.kmh();
+        double want = double(list.number(name, "t100")), top = double(list.number(name, "top"));
+        bool good = starts && still < 0.3f && t100 > want * 0.93 && t100 < want * 1.08 && double(most) > top * 0.975 && double(most) < top * 1.02 && stop > 32 && stop < 56 && g > 0.62f && g < 1.15f && lean < 0.30f && back > 5 && side < 0.5f;
+        failed += !good;
+        log::info("%s %-28s 0-100 %5.2f s (%g)  top %5.1f (%g)  100-0 %4.1f m  bend %.2f g  lean %.1f  back %4.1f  idle %.0f  gears %d  use %.3f", good ? "ok  " : "BAD ", name.c_str(), t100, want, double(most), top, stop, double(g), double(degrees(lean)),
+                  double(back), double(idle), gear, double(c.engine().fuelUsed));
+        json += format("  {\"car\": \"%s\", \"t100\": %.3f, \"top\": %.2f, \"stop\": %.2f, \"g\": %.3f, \"good\": %s},\n", name.c_str(), t100, double(most), stop, double(g), good ? "true" : "false");
+    }
+    json.resize(json.size() - 2);
+    json += "\n]\n";
+    files::writeSafely(files::saveFolder() + "cars.json", json.data(), json.size());
+    log::info("%d cars, %d failed", int(names.size()), failed);
     return failed;
 }
 

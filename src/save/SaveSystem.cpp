@@ -110,6 +110,23 @@ void SaveSystem::loadProgress(Progress& p) {
     p.timeSpeed = clamp(f.number("world", "time_speed", p.timeSpeed), 0, 600);
     p.day = std::clamp(f.integer("world", "day", p.day), 1, 365);
     p.weather = std::clamp(f.integer("world", "weather", p.weather), 0, 7);
+    p.mode = std::clamp(f.integer("game", "mode", 0), 0, 2);
+}
+
+namespace {
+std::string garageFile(bool career) { return files::saveFolder() + (career ? "career.ini" : "free.ini"); }
+} // namespace
+bool SaveSystem::loadGarage(int mode, GarageSystem& g) {
+    Ini f;
+    if (mode < 1 || !f.load(garageFile(mode == 1))) return false;
+    g.load(f);
+    return g.mode() != GarageSystem::Mode::None;
+}
+void SaveSystem::saveGarage(const GarageSystem& g) {
+    if (g.mode() == GarageSystem::Mode::None) return;
+    Ini f;
+    g.save(f);
+    if (!f.save(garageFile(g.career()))) log::error("the garage could not be saved in %s", files::saveFolder().c_str());
 }
 
 void SaveSystem::saveProgress(const Progress& p) {
@@ -127,6 +144,7 @@ void SaveSystem::saveProgress(const Progress& p) {
     f.set("world", "time_speed", p.timeSpeed);
     f.set("world", "day", p.day);
     f.set("world", "weather", p.weather);
+    f.set("game", "mode", p.mode);
     if (!f.save(files::saveFolder() + "player.ini")) log::error("the progress could not be saved in %s", files::saveFolder().c_str());
 }
 

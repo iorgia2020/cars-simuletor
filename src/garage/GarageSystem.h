@@ -1,0 +1,103 @@
+// The player's cars and money: buying, selling, paint, fuel, repairs, the daily challenges
+#pragma once
+#include "core/Ini.h"
+#include "garage/CarCatalogue.h"
+#include <deque>
+
+namespace gcs {
+
+struct OwnedCar {
+    std::string id;
+    int paint = 0, leather = 0;
+    double kilometres = 0, bought = 0; // on the clock; when it was bought
+    float fuel = 1, condition = 1;     // share of the tank; 1 like new .. 0 wreck
+};
+
+struct CarLook { // a car to be seen
+    std::string id;
+    int paint = 0, leather = 0;
+    bool operator==(const CarLook&) const = default;
+};
+
+struct Booking {
+    std::string text;
+    double amount;
+};
+
+enum class Challenge { Drive, Jobs, Clean, Race, Night, Dirt };
+struct DailyChallenge {
+    Challenge kind = Challenge::Drive;
+    float goal = 1, done = 0;
+    int reward = 0;
+    bool paid = false;
+    std::string text() const;
+};
+
+class GarageSystem {
+public:
+    enum class Mode { None, Career, Free }; // None: not chosen yet
+    static constexpr double kStart = 3500;
+
+    void init(const CarCatalogue& cars) { m_cars = &cars; }
+    void begin(Mode mode);
+    Mode mode() const { return m_mode; }
+    bool career() const { return m_mode == Mode::Career; }
+    const CarCatalogue& catalogue() const { return *m_cars; }
+
+    double money() const { return m_money; }
+    bool can(double price) const { return !career() || m_money >= price; }
+    void pay(double price, const std::string& what);  // nothing in the free mode
+    void earn(double amount, const std::string& what);
+    const std::deque<Booking>& bookings() const { return m_bookings; } // the newest first
+    double earned() const { return m_earned; }
+    double spent() const { return m_spent; }
+
+    std::vector<OwnedCar>& cars() { return m_owned; }
+    OwnedCar& active() { return m_owned[size_t(m_active)]; }
+    const OwnedCar& active() const { return m_owned[size_t(m_active)]; }
+    int activeIndex() const { return m_active; }
+    void use(int index) { m_active = std::clamp(index, 0, int(m_owned.size()) - 1); }
+    bool owns(const std::string& id) const;
+    bool buy(const std::string& id, int paint); // becomes the active car; false: not enough money
+    double value(const OwnedCar& c) const;      // what the dealer pays
+    bool sell(int index);                       // never the last one
+
+    float worth() const; // better cars are paid better, 0.8 .. 2
+
+    double fuelPrice(const OwnedCar& c) const;                  // of one litre or kWh
+    double fillPrice(const OwnedCar& c, bool delivered) const;  // to a full tank
+    bool fill(bool delivered);                                  // as much as the money is enough for
+    double repairPrice(const OwnedCar& c) const;
+    bool repair();
+    static constexpr double kPaintPrice = 650, kLeatherPrice = 2400, kDelivery = 25;
+    float hit(float speed); // m/s: damages the active car, returns how much
+
+    // Every frame while driving
+    void drive(float metres, bool clean, bool night, bool dirt);
+    void finishedJob(bool race);
+    void newDay(int date);                      // yyyymmdd: new challenges
+    const std::vector<DailyChallenge>& challenges() const { return m_challenges; }
+    float cleanKilometres() const { return m_clean; }
+    std::vector<std::string> news;              // to be shown to the player
+
+    void load(const Ini& f);
+    void save(Ini& f) const;
+
+private:
+    void progress(Challenge kind, float amount);
+
+    void book(const std::string& text, double amount);
+    const CarCatalogue* m_cars = nullptr;
+    Mode m_mode = Mode::None;
+    double m_money = 0, m_earned = 0, m_spent = 0;
+    std::vector<OwnedCar> m_owned;
+    int m_active = 0, m_date = 0;
+    std::deque<Booking> m_bookings;
+    std::vector<DailyChallenge> m_challenges;
+    float m_clean = 0; // km without a hit and not too fast, since the last bonus
+};
+
+std::string euro(double amount); // 12.500 €
+std::string kilometres(double v); // 12.500 km
+
+} // namespace gcs

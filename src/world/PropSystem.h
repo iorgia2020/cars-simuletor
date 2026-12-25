@@ -22,6 +22,8 @@ struct TrafficModel { // one of the real cars on the streets
     Vec3 front, rear;       // centre of the right wheels
     float radius = 0.31f;   // of the wheels
     Vec3 lo, hi;            // bounds
+    Vec3 eye;               // of the driver
+    Vec3 steer, axis;       // steering wheel: middle and direction of its shaft; axis 0: it does not turn
 };
 
 struct MovingCar { // for the picture; made by the traffic
@@ -31,6 +33,8 @@ struct MovingCar { // for the picture; made by the traffic
     Vec3 paint;
     float random = 0, spin = 0, steer = 0;
     float head = 0, tail = 0, brake = 0, left = 0, right = 0; // lamps, 0..1
+    float travel[4] = {};  // of the wheels against the body, up
+    float steering = 0;    // of the steering wheel, radians
 };
 
 class PropSystem {
@@ -47,6 +51,7 @@ public:
     void addSolids(const InstanceGroup& group, std::vector<Vec3>& corners) const;
 
     void setMoving(const std::vector<MovingCar>* cars) { m_moving = cars; }
+    void setPlayer(const MovingCar* car) { m_player = car; } // one more of them, none: the player's car is drawn by CarRenderer
     void drawMoving(Pass pass, const ViewConstants& view, DVec3 origin, GeometryPool& geometry, InstancePool& objects, const OcclusionMap* hidden, WorldStatistics& statistics); // after draw()
     void draw(Pass pass, const ViewConstants& view, const std::vector<SquareInView>& squares, GeometryPool& geometry, InstancePool& objects, const OcclusionMap* hidden, WorldStatistics& statistics);
     void drawGlass(GeometryPool& geometry, InstancePool& objects); // what the last main pass has found, after the lighting
@@ -103,6 +108,7 @@ private:
     SignFont m_font;
     std::vector<Seen> m_seen;
     const std::vector<MovingCar>* m_moving = nullptr;
+    const MovingCar* m_player = nullptr;
     uint32_t m_movingAt = kNone; // their numbers in this frame's lists
     DVec3 m_movingOrigin;
     uint32_t m_table = 0; // place of the materials in this frame's lists
