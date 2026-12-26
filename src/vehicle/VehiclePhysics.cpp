@@ -103,7 +103,7 @@ void VehiclePhysics::init(const CarData& data, PhysicsWorld& world, GroundSurfac
         const CarData::Axle& x = m_d.axle[a];
         float load = m_d.mass * kGravity * (a ? 1 - m_d.frontShare : m_d.frontShare) * 0.5f;
         m_rest[a] = load - x.unsprung * kGravity;
-        m_hub[a] = x.tyre.radius - load / x.tyre.spring;
+        m_hub[a] = x.tyre.radius - load / x.tyre.spring + m_d.lower;
     }
     // Shape for collisions: bumper to bumper, and the cabin above it. Points around the centre of mass.
     float h = m_d.gravityHeight, z = m_d.gravityZ();
@@ -130,7 +130,7 @@ int VehiclePhysics::wheelsOnGround() const {
 
 void VehiclePhysics::place(DVec3 position, Quat rotation, float speed) {
     m_body.rotation = normalize(rotation);
-    m_body.position = position + rotate(m_body.rotation, {0, m_d.gravityHeight, m_d.gravityZ()});
+    m_body.position = position + rotate(m_body.rotation, {0, m_d.gravityHeight - m_d.lower, m_d.gravityZ()});
     m_body.velocity = rotate(m_body.rotation, {0, 0, -speed});
     m_body.spin = {};
     m_world->placeCar(m_body.position, m_body.rotation, m_body.velocity, {});
@@ -141,7 +141,7 @@ void VehiclePhysics::place(DVec3 position, Quat rotation, float speed) {
         m_wheel[i].discHeat = heat;
         m_wheel[i].spin = speed / (a.tyre.radius * 0.985f);
         m_tyre[i].reset();
-        m_lastDepth[i] = a.tyre.radius - m_hub[i / 2];
+        m_lastDepth[i] = a.tyre.radius - (m_hub[i / 2] - m_d.lower);
         m_trim[i] = 0.97f;
         m_brakeLimit[i] = 1e9f;
         m_extraBrake[i] = 0;

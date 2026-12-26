@@ -1,6 +1,7 @@
 // Draws the player's car: body, cabin, glass, wheels, steering wheel, lamps, instruments
 #pragma once
 #include "assets/AssetManager.h"
+#include "garage/CarTuning.h"
 #include "render/GeometryPool.h"
 #include "render/GraphicsPipeline.h"
 #include <string>
@@ -45,6 +46,7 @@ public:
     void upload(); // once, inside a frame
 
     void setPaint(int paint, int leather);
+    void setTuning(const CarTuning& t) { m_tuning = t; }
     void setScreens(uint32_t dial, uint32_t middle) { m_dial = dial, m_middle = middle; } // numbers of their textures
     void update(const CarPose& pose, const CarLamps& lamps, bool cut);
     void drawSurfaces(DVec3 origin);
@@ -61,6 +63,9 @@ private:
     struct Part {
         Kind kind = Kind::Body;
         int wheel = 0;
+        Tune place = Tune::Count; // drawn only with this option of this place
+        int option = 0;
+        std::vector<uint32_t> indices; // empty: all of the source
         const ModelPart* source = nullptr;
         MeshRange mesh;
         Vec3 pivot;
@@ -72,14 +77,17 @@ private:
         uint32_t part[4];
         Vec4 wheel;
         uint32_t textures[16];
+        Vec4 rim, rim2, caliper, tips;
     };
+    bool drawn(const Part& p, bool glass) const { return (p.kind == Kind::Glass) == glass && (p.place == Tune::Count || m_tuning[p.place] == p.option); }
     void bind(const Part& p, DVec3 origin);
     Mat4 local(const Part& p, const CarPose& pose) const;
 
     Device* m_device = nullptr;
     GraphicsPipeline* m_pipelines = nullptr;
     GeometryPool* m_geometry = nullptr;
-    Model m_model;
+    Model m_model, m_extra;
+    CarTuning m_tuning;
     std::vector<Part> m_parts;
     Vec3 m_wheelCentre[4], m_axis{0, 0.38f, 0.92f};
     std::vector<const Texture*> m_textures;

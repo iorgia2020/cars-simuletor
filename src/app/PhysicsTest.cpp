@@ -1,4 +1,5 @@
 #include "app/PhysicsTest.h"
+#include "garage/CarTuning.h"
 #include "core/Files.h"
 #include "core/Log.h"
 #include "vehicle/VehiclePhysics.h"
@@ -31,10 +32,11 @@ struct Check {
 
 class Bench {
 public:
-    explicit Bench(const std::string& name = "bmw_m4_competition_2022") {
+    explicit Bench(const std::string& name = "bmw_m4_competition_2022", const CarTuning& tuning = {}) {
         Ini f;
         if (!f.load(files::data("cars/" + name + "/car.ini"))) fatal("car.ini is missing: " + name);
         m_data.read(f);
+        m_data = tuned(m_data, tuning);
         car.init(m_data, m_world, ground);
     }
     void fresh(float speed = 0, bool drive = true) {
@@ -361,8 +363,14 @@ int testCars() {
     }
     int failed = 0;
     std::string json = "[\n";
-    for (const std::string& name : names) {
-        Bench b(name);
+    double t100Before = 0, stopBefore = 0;
+    for (size_t k = 0; k < names.size() * 2; k++) { // as from the factory, then with the strongest parts
+        const std::string& name = names[k / 2];
+        const bool parts = k & 1;
+        CarTuning tuning;
+        for (Tune t : {Tune::Engine, Tune::Exhaust, Tune::Tyres, Tune::Brakes, Tune::Height, Tune::Splitter, Tune::Spoiler, Tune::Diffuser, Tune::Skirts})
+            if (parts && (!tunePlace(t).look || name == "bmw_m4_competition_2022")) tuning[t] = int(tunePlace(t).options.size()) - 1;
+        Bench b(name, tuning);
         VehiclePhysics& c = b.car;
         bool electric = c.data().engine.electric;
         // Starts by itself from a standing engine
@@ -418,15 +426,17 @@ int testCars() {
         float back = -b.kmh();
         double want = double(list.number(name, "t100")), top = double(list.number(name, "top"));
         bool good = starts && still < 0.3f && t100 > want * 0.93 && t100 < want * 1.08 && double(most) > top * 0.975 && double(most) < top * 1.02 && stop > 32 && stop < 56 && g > 0.62f && g < 1.15f && lean < 0.30f && back > 5 && side < 0.5f;
+        if (parts) good = starts && still < 0.3f && t100 < t100Before * 0.99 && double(most) >= top * 0.975 && stop < stopBefore && g > 0.75f && g < 1.40f && lean < 0.30f && back > 5 && side < 0.8f;
+        t100Before = t100, stopBefore = stop;
         failed += !good;
-        log::info("%s %-28s 0-100 %5.2f s (%g)  top %5.1f (%g)  100-0 %4.1f m  bend %.2f g  lean %.1f  back %4.1f  idle %.0f  gears %d  use %.3f", good ? "ok  " : "BAD ", name.c_str(), t100, want, double(most), top, stop, double(g), double(degrees(lean)),
+        log::info("%s %-28s 0-100 %5.2f s (%g)  top %5.1f (%g)  100-0 %4.1f m  bend %.2f g  lean %.1f  back %4.1f  idle %.0f  gears %d  use %.3f", good ? "ok  " : "BAD ", (parts ? "  with all parts" : name.c_str()), t100, want, double(most), top, stop, double(g), double(degrees(lean)),
                   double(back), double(idle), gear, double(c.engine().fuelUsed));
-        json += format("  {\"car\": \"%s\", \"t100\": %.3f, \"top\": %.2f, \"stop\": %.2f, \"g\": %.3f, \"good\": %s},\n", name.c_str(), t100, double(most), stop, double(g), good ? "true" : "false");
+        json += format("  {\"car\": \"%s\", \"parts\": %d, \"t100\": %.3f, \"top\": %.2f, \"stop\": %.2f, \"g\": %.3f, \"good\": %s},\n", name.c_str(), int(parts), t100, double(most), stop, double(g), good ? "true" : "false");
     }
     json.resize(json.size() - 2);
     json += "\n]\n";
     files::writeSafely(files::saveFolder() + "cars.json", json.data(), json.size());
-    log::info("%d cars, %d failed", int(names.size()), failed);
+    log::info("%d cars, each with and without parts, %d failed", int(names.size()), failed);
     return failed;
 }
 

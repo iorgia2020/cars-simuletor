@@ -118,7 +118,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                 if (chosen) to(Page::Buy);
             }
             const CarOffer& o = list[size_t(m_offer)];
-            look = {o.id, m_paint, 0};
+            look = {o.id, m_paint, 0, {}};
             carPanel(o, &g.catalogue().get(g.active().id));
             break;
         }
@@ -126,7 +126,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             const CarOffer& o = list[size_t(std::clamp(m_offer, 0, int(list.size()) - 1))];
             title(o.title);
             m_menu.area(x, y, w, bottom);
-            look = {o.id, m_paint, 0};
+            look = {o.id, m_paint, 0, {}};
             paintRow(o.id, m_paint);
             look.paint = m_paint;
             bool enough = g.can(o.price);
@@ -160,7 +160,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                 }
             }
             const OwnedCar& q = cars[size_t(focus)];
-            look = {q.id, q.paint, q.leather};
+            look = {q.id, q.paint, q.leather, q.tuning};
             carPanel(g.catalogue().get(q.id), nullptr);
             break;
         }
@@ -169,7 +169,6 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             OwnedCar& q = g.cars()[size_t(m_own)];
             const CarOffer& o = g.catalogue().get(q.id);
             const bool m4 = q.id == CarCatalogue::kM4, active = m_own == g.activeIndex();
-            if (m_tryCar != m_own) m_tryCar = m_own, m_tryPaint = q.paint, m_tryLeather = q.leather;
             title(o.title);
             m_menu.area(x, y, w, bottom);
             if (active) m_menu.note(tr("Αυτό οδηγείς τώρα.", "You are driving this one now."));
@@ -178,27 +177,11 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                 send(Event::Traded);
                 message(o.title, 2);
             }
-            paintRow(q.id, m_tryPaint);
-            if (m4) {
-                std::vector<Colour> colours;
-                std::vector<std::string> names;
-                for (const CarLeather& p : carLeathers()) colours.push_back(Colour::linear(p.colour)), names.push_back(p.name);
-                m_menu.colours(tr("Δέρμα Merino", "Merino leather"), m_tryLeather, colours, names);
-                m_leather = m_menu.focus() == (active ? 1 : 2);
-            }
+            if (m_menu.button(tr("Μετατροπή και βάψιμο", "Customise and paint"), m4 ? tr("εμφάνιση, επιδόσεις, καμπίνα", "looks, performance, cabin") : tr("χρώμα και επιδόσεις", "paint and performance"))) m_tryCar = -1, to(Page::Tune);
             if (!g.career()) {
-                if (q.paint != m_tryPaint || q.leather != m_tryLeather) q.paint = m_tryPaint, q.leather = m_tryLeather;
                 if (active && m_menu.button(o.electric ? tr("Φόρτιση", "Charge") : tr("Γέμισμα βενζίνης", "Fill the tank"), conditionText(q.fuel))) q.fuel = 1, send(Event::Traded);
                 if (active && q.condition < 0.995f && m_menu.button(tr("Επισκευή", "Repair"), conditionText(q.condition))) q.condition = 1, send(Event::Traded);
             } else {
-                double paint = (q.paint != m_tryPaint ? GarageSystem::kPaintPrice : 0) + (q.leather != m_tryLeather ? GarageSystem::kLeatherPrice : 0);
-                if (paint > 0) {
-                    if (m_menu.button(tr("Κάνε αυτή την αλλαγή", "Make this change"), g.can(paint) ? euro(paint) : tr("Δεν φτάνουν: ", "Not enough: ") + euro(paint)) && g.can(paint)) {
-                        g.pay(paint, tr("Βάψιμο και ταπετσαρία", "Paint and upholstery"));
-                        q.paint = m_tryPaint, q.leather = m_tryLeather;
-                        send(Event::Traded);
-                    }
-                }
                 if (active) {
                     double fill = g.fillPrice(q, true), repair = g.repairPrice(q);
                     if (fill > 0) {
@@ -216,17 +199,18 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                 if (g.cars().size() > 1 && m_menu.button(tr("Πώληση", "Sell"), euro(g.value(q)))) to(Page::Sell);
                 m_menu.note(tr("Κατάσταση ", "Condition ") + conditionText(q.condition) + "   ·   " + kilometres(q.kilometres) + "   ·   " + tr("αξία ", "worth ") + euro(g.value(q)));
             }
-            look = {q.id, m_tryPaint, m_tryLeather};
-            if (!m_leather) carPanel(o, nullptr);
+            look = {q.id, q.paint, q.leather, q.tuning};
+            carPanel(o, nullptr);
             break;
         }
+        case Page::Tune: tunePage(c, x, y, w, bottom); break;
         case Page::Sell: {
             m_own = std::clamp(m_own, 0, int(g.cars().size()) - 1);
             const OwnedCar q = g.cars()[size_t(m_own)];
             const CarOffer& o = g.catalogue().get(q.id);
             title(tr("Πώληση;", "Sell it?"));
             m_menu.area(x, y, w, bottom);
-            look = {q.id, q.paint, q.leather};
+            look = {q.id, q.paint, q.leather, q.tuning};
             m_menu.note(o.title + "   ·   " + kilometres(q.kilometres) + "   ·   " + tr("κατάσταση ", "condition ") + conditionText(q.condition));
             if (m_menu.button(tr("Όχι, το κρατάω", "No, I keep it"), " ")) m_next = Page::None;
             if (m_menu.button(tr("Ναι, πούλησέ το", "Yes, sell it"), euro(g.value(q)))) {
@@ -418,6 +402,130 @@ void UIManager::work(UiContext& c, float dt) {
         m_draw.text(Font::Head, 54 * s, m_w / 2, top + 32 * s, m_result.title, medals[m_result.medal].fade(a), Align::Centre);
         m_draw.text(Font::Text, 24 * s, m_w / 2, top + 92 * s, m_result.text, kSoft.fade(a), Align::Centre);
         if (c.garage.career() && m_result.money > 0) m_draw.text(Font::Head, 44 * s, m_w / 2, top + 130 * s, "+" + euro(m_result.money), kGreen.fade(a), Align::Centre);
+    }
+}
+
+void UIManager::tunePage(UiContext& c, float x, float y, float w, float bottom) {
+    GarageSystem& g = c.garage;
+    m_own = std::clamp(m_own, 0, int(g.cars().size()) - 1);
+    OwnedCar& q = g.cars()[size_t(m_own)];
+    const CarOffer& o = g.catalogue().get(q.id);
+    const bool m4 = q.id == CarCatalogue::kM4;
+    if (m_tryCar != m_own) m_tryCar = m_own, m_tryPaint = q.paint, m_tryLeather = q.leather, m_try = q.tuning;
+    title(tr("Μετατροπή", "Customise"));
+    m_menu.area(x, y, w, bottom);
+
+    auto cost = [&] {
+        double v = tunePrice(q.tuning, m_try, o.data);
+        return v + (q.paint != m_tryPaint ? GarageSystem::kPaintPrice : 0) + (q.leather != m_tryLeather ? GarageSystem::kLeatherPrice : 0);
+    };
+    auto same = [&] { return q.paint == m_tryPaint && q.leather == m_tryLeather && q.tuning == m_try; };
+    auto apply = [&] { q.paint = m_tryPaint, q.leather = m_tryLeather, q.tuning = m_try; };
+    int rows = 0;
+    m_side = Side::Free;
+    if (g.career()) {
+        double v = cost();
+        if (m_menu.button(same() ? tr("Διάλεξε τι θα αλλάξεις", "Choose what to change") : tr("Κάνε τις αλλαγές", "Make the changes"), same() ? " " : (g.can(v) ? euro(v) : tr("Δεν φτάνουν: ", "Not enough: ") + euro(v))) && !same()) {
+            if (g.can(v)) {
+                if (v > 0) g.pay(v, tr("Μετατροπή: ", "Customising: ") + o.title);
+                apply();
+                send(Event::Traded);
+                message(tr("Έτοιμο! ", "Done! ") + o.title, 3);
+            } else {
+                message(tr("Δεν φτάνουν τα χρήματα", "Not enough money"));
+            }
+        }
+        rows++;
+    }
+    auto seen = [&](Side side) { // called after every row
+        if (m_menu.focus() == rows++) m_side = side;
+    };
+    auto place = [&](Tune t, Side side) {
+        if (!tuneFits(t, o.data, m4)) return;
+        const TunePlace& p = tunePlace(t);
+        std::vector<std::string> options;
+        for (const TuneOption& n : p.options) options.push_back(tr(n.greek, n.english));
+        int v = m_try[t];
+        if (m_menu.choice(tr(p.greek, p.english), v, options)) m_try[t] = v;
+        seen(side);
+    };
+    m_menu.heading(tr("ΕΜΦΑΝΙΣΗ", "LOOKS"));
+    paintRow(q.id, m_tryPaint);
+    seen(Side::Free);
+    place(Tune::Finish, Side::Free);
+    place(Tune::Wheels, Side::Wheel);
+    place(Tune::RimColour, Side::Wheel);
+    place(Tune::Calipers, Side::Wheel);
+    place(Tune::Tint, Side::Flank);
+    place(Tune::Splitter, Side::Front);
+    place(Tune::Skirts, Side::Flank);
+    place(Tune::Spoiler, Side::Rear);
+    place(Tune::Diffuser, Side::Rear);
+    place(Tune::Tips, Side::Rear);
+    m_menu.heading(tr("ΕΠΙΔΟΣΕΙΣ", "PERFORMANCE"));
+    place(Tune::Engine, Side::Free);
+    place(Tune::Exhaust, Side::Rear);
+    place(Tune::Tyres, Side::Wheel);
+    place(Tune::Brakes, Side::Wheel);
+    place(Tune::Height, Side::Flank);
+    if (m4) {
+        m_menu.heading(tr("ΚΑΜΠΙΝΑ", "CABIN"));
+        std::vector<Colour> colours;
+        std::vector<std::string> names;
+        for (const CarLeather& p : carLeathers()) colours.push_back(Colour::linear(p.colour)), names.push_back(p.name);
+        m_menu.colours(tr("Δέρμα Merino", "Merino leather"), m_tryLeather, colours, names);
+        seen(Side::Cabin);
+        place(Tune::Ambient, Side::Cabin);
+    }
+    if (!g.career() && !same()) apply();
+    m_leather = m_side == Side::Cabin;
+    look = {q.id, m_tryPaint, m_tryLeather, m_try};
+    if (!m_leather) tunePanel(o, q.tuning, g.career() && !same() ? cost() : -1);
+}
+
+void UIManager::tunePanel(const CarOffer& o, const CarTuning& now, double cost) { // what the parts change
+    float s = m_s, w = 560 * s, x = m_w - w - 90 * s, h = (cost >= 0 ? 400 : 340) * s, y = m_h - h - 100 * s;
+    if (m_w < 1500 * s) return;
+    const CarData a = tuned(o.data, now), b = tuned(o.data, m_try);
+    auto force = [](const CarData& d) { // kg that the air presses the car down at 200 km/h
+        return -(d.axle[0].lift + d.axle[1].lift) * 0.5f * 1.2f * sqr(200 / 3.6f) / 9.81f;
+    };
+    auto grip = [](const CarData& d) { return (d.axle[0].tyre.gripY + d.axle[1].tyre.gripY) * 0.5f; };
+    auto brake = [](const CarData& d) { return d.axle[0].brake + d.axle[1].brake; };
+    struct Row {
+        std::string name;
+        float now, then;
+        int digits;
+        const char* unit;
+        int better;
+    };
+    const float ps = 1 / 735.5f;
+    const Row rows[] = {
+        {tr("Ισχύς", "Power"), a.engine.power * ps, b.engine.power * ps, 0, " PS", 1},
+        {tr("Ροπή", "Torque"), a.engine.torque, b.engine.torque, 0, " Nm", 1},
+        {tr("Πρόσφυση ελαστικών", "Grip of the tyres"), 100 * grip(a) / grip(o.data), 100 * grip(b) / grip(o.data), 0, " %", 1},
+        {tr("Δύναμη φρένων", "Brake force"), 100 * brake(a) / brake(o.data), 100 * brake(b) / brake(o.data), 0, " %", 1},
+        {tr("Πίεση αέρα στα 200 km/h", "Downforce at 200 km/h"), force(a), force(b), 0, " kg", 1},
+        {tr("Ύψος αμαξώματος", "Ride height"), -tunedLower(now) * 1000, -tunedLower(m_try) * 1000, 0, " mm", 0},
+    };
+    m_draw.noClip();
+    m_draw.box(x, y, w, h, kPanel, 14 * s);
+    m_draw.text(Font::Head, 34 * s, x + 30 * s, y + 28 * s, o.title, kWhite);
+    float line = y + 86 * s;
+    for (const Row& r : rows) {
+        m_draw.box(x + 30 * s, line - 7 * s, w - 60 * s, 1 * s, Colour{1, 1, 1, 0.10f});
+        m_draw.text(Font::Text, 19 * s, x + 30 * s, line + 6 * s, r.name, kSoft);
+        float d = r.then - r.now;
+        bool changed = std::fabs(d) > 0.5f;
+        Colour k = !changed || !r.better ? kWhite : (d * float(r.better) > 0 ? kGreen : kAmber);
+        std::string text = number(r.then == 0 ? 0 : r.then, r.digits) + r.unit;
+        if (changed) text = number(r.now, r.digits) + "  →  " + text;
+        m_draw.text(Font::Strong, 19 * s, x + w - 30 * s, line + 6 * s, text, k, Align::Right);
+        line += 37 * s;
+    }
+    if (cost >= 0) {
+        m_draw.text(Font::Strong, 24 * s, x + 30 * s, line + 14 * s, tr("Κόστος", "Cost"), kWhite);
+        m_draw.text(Font::Strong, 24 * s, x + w - 30 * s, line + 14 * s, euro(cost), kAccent, Align::Right);
     }
 }
 

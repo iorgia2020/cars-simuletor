@@ -51,6 +51,35 @@ int testEconomy() {
     check("repair", g.repair() && g.active().condition == 1 && std::fabs(before - g.money() - price) < 0.01 && g.repairPrice(g.active()) == 0);
     for (int i = 0; i < 40; i++) g.hit(25);
     check("condition stays between 0 and 1, the car is worth something", g.active().condition >= 0 && g.value(g.active()) >= 150);
+    // Parts
+    {
+        const CarData& m4 = cars.get(CarCatalogue::kM4).data;
+        CarTuning a, all;
+        check("no parts cost nothing", tunePrice(a, a, m4) == 0);
+        for (int k = 0; k < kTunes; k++) all[Tune(k)] = int(tunePlace(Tune(k)).options.size()) - 1;
+        double sum = tunePrice(a, all, m4);
+        check("all parts have a price, taking them off is free", sum > 30000 && sum < 60000 && tunePrice(all, a, m4) == 0);
+        check("parts are never worth more than they cost", tuneWorth(all, m4) < sum * 0.5);
+        const CarData fast = tuned(m4, all);
+        check("a stronger engine, better tyres, lower, pressed down by the air", fast.engine.power > m4.engine.power * 1.4f && fast.axle[0].tyre.gripY > m4.axle[0].tyre.gripY * 1.1f && fast.lower > 0.03f && fast.axle[1].lift < -0.2f);
+        const CarData as = tuned(m4, a);
+        check("without parts the car stays as it is", as.engine.power == m4.engine.power && as.mass == m4.mass && as.lower == 0 && as.axle[0].spring == m4.axle[0].spring);
+        for (const CarOffer& o : cars.all()) {
+            CarTuning t;
+            for (int k = 0; k < kTunes; k++)
+                if (tuneFits(Tune(k), o.data, o.id == CarCatalogue::kM4)) t[Tune(k)] = 1;
+            check(("parts for " + o.id).c_str(), tunePrice(CarTuning(), t, o.data) > 0 && t[Tune::Wheels] == (o.id == CarCatalogue::kM4 ? 1 : 0) && (t[Tune::Exhaust] == 0) == o.electric);
+        }
+        g.active().tuning[Tune::Engine] = 2;
+        g.active().tuning[Tune::Height] = 3;
+        Ini file;
+        g.save(file);
+        GarageSystem other;
+        other.init(cars);
+        other.load(file);
+        check("parts are saved with the car", other.active().tuning == g.active().tuning);
+        g.active().tuning = CarTuning();
+    }
     // Challenges
     g.newDay(20261225);
     check("three different challenges", g.challenges().size() == 3 && g.challenges()[0].kind != g.challenges()[1].kind && g.challenges()[1].kind != g.challenges()[2].kind && g.challenges()[0].kind != g.challenges()[2].kind);

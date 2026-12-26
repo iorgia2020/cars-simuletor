@@ -20,6 +20,7 @@ public:
     void reset();
     // Adds n samples (up to 64) between two moments: exhaust at the back of the car, bay: engine compartment
     void render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n);
+    int system = 0;          // the exhaust: 0 as from the factory, 1 sports, 2 titanium: louder, brighter, crackles more
     void blowOff(float bar); // boost pressure that is let off
     void shift(float load, float rpm, int programme); // gear change under load
     float speedOfCycle() const { return m_shownRpm; } // tests: recorded engine speed that is heard now

@@ -136,7 +136,7 @@ void EngineSound::blowOff(float bar) {
 }
 
 void EngineSound::shift(float load, float rpm, int programme) {
-    if (load > 0.55f && rpm > 3500 && programme > 0) pop(fromDb(programme == 2 ? -9.0f : -15.0f) * load, m_random.range(0.55f, 0.75f), 2600);
+    if (load > 0.55f && rpm > 3500 && programme > 0) pop(fromDb((programme == 2 ? -9.0f : -15.0f) + 1.5f * float(system)) * load, m_random.range(0.55f, 0.75f), 2600);
 }
 
 void EngineSound::render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n) {
@@ -163,14 +163,14 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     float full = lerp(loud[k], loud[k + 1], saturate((rpm - speeds[k]) / (speeds[k + 1] - speeds[k])));
     float pulling = full - 7.5f * std::pow(1 - saturate(load), 1.4f), coasting = full - 10.5f, idling = -19.5f;
     static const float flap[3] = {-3.5f, 0, 1.5f}; // the exhaust flaps open in the sport programmes
-    float db = lerp(lerp(coasting, pulling, m_pull) + flap[std::clamp(programme, 0, 2)] * (1 - saturate(load) * 0.6f), idling, idle);
+    float db = lerp(lerp(coasting, pulling, m_pull) + (flap[std::clamp(programme, 0, 2)] + 1.8f * float(system)) * (1 - saturate(load) * 0.6f), idling, idle);
     float level = b.running ? fromDb(db) : fromDb(-30) * smoothstep(90, 400, rpm);
     float follow = std::min(seconds / (level > m_loud ? 0.006f : 0.010f), 1.0f);
     m_loud += (level - m_loud) * follow;
     for (int i = 0; i < Kinds; i++) m_gain[i].to(turning && sum > 1e-4f ? wanted[i] / sum * m_loud : 0, n);
 
     // ---- colour: a closed throttle and the comfort programme sound darker
-    float open = saturate(m_pull * (0.35f + 0.65f * load) + (programme == 2 ? 0.25f : (programme == 1 ? 0.12f : 0.0f)));
+    float open = saturate(m_pull * (0.35f + 0.65f * load) + (programme == 2 ? 0.25f : (programme == 1 ? 0.12f : 0.0f)) + 0.09f * float(system));
     m_bright += (open - m_bright) * std::min(seconds / 0.015f, 1.0f);
     m_tone.set(lerp(1500, 9500, m_bright * m_bright) + rpm * 0.12f, 0.6f);
     m_bayHigh.set(210);
@@ -280,7 +280,7 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     m_lastLoad = std::max(b.load, m_lastLoad - seconds * 4);
     if (b.load > 0.2f) m_heat = 0;
     if (programme > 0 && m_heat > 0.02f && b.running) {
-        float often = (programme == 2 ? 15.0f : 6.0f) * m_heat;
+        float often = (programme == 2 ? 15.0f : 6.0f) * (1 + 0.5f * float(system)) * m_heat;
         if (m_random.unit() < often * seconds) pop(fromDb(m_random.range(-27, programme == 2 ? -12.0f : -18.0f)), m_random.range(0.7f, 1.35f), m_random.range(1800, 5200));
     }
     for (Voice& v : m_pops) v.add(exhaust, n);

@@ -118,7 +118,7 @@ private:
     float m_yaw = 0, m_pitch = 0;
     std::string m_shotRequest;
     State m_state = State::Test;
-    float m_menuAngle = 0.55f, m_menuSide = 0.75f, m_menuLook = 0, m_menuInside = 0, m_menuLift = 0, m_saveTime = 0, m_pictures = 60, m_mouseTime = 0;
+    float m_menuAngle = 0.55f, m_menuSide = 0.75f, m_menuLook = 0, m_menuInside = 0, m_menuLift = 0, m_menuPart = 0, m_menuTurn = 0.6f, m_menuDistance = 7.4f, m_menuEye = 1.05f, m_menuTarget = 0.62f, m_menuWidth = -1.75f, m_saveTime = 0, m_pictures = 60, m_mouseTime = 0;
     bool m_firstDrive = true, m_photo = false, m_cursor = true;
     uint64_t m_nextFrame = 0; // for the limit of pictures per second
     bool m_auto = false;        // tests: the test driver follows the navigation

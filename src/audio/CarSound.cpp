@@ -109,6 +109,7 @@ void CarSound::render(SoundBuses& out, int n, const AudioScene& s, bool film) {
             c.running = true, c.cranking = false;
             c.rpm = 700, c.load = 0.07f, c.pedal = 0;
         }
+        m_engine.system = s.exhaust;
         m_engine.render(engineOf(m_last), engineOf(c), s.programme, exhaust + k, bay + k, m);
         // Springs and body: the changes of the wheel loads themselves, up to 120 Hz
         for (int w = 0; w < 4; w++) {

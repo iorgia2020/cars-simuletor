@@ -21,6 +21,10 @@ cbuffer Car : register(b3) {
     uint4 cPart;     // 0 body, 1 wheel, 2 steering wheel; 1: camera in the cabin
     float4 cWheel;   // blur by fast turning, glow of the hot disc
     uint4 cTex[4];
+    float4 cRim;     // colour, metal
+    float4 cRim2;    // rim: roughness, of its clear coat; roughness of the clear coat of the paint; light through the side windows
+    float4 cCaliper;
+    float4 cTips;    // exhaust: colour, roughness; below 0: burnt titanium
 };
 uint carTexture(int k) { return cTex[k >> 2][k & 3]; }
 
@@ -208,6 +212,21 @@ Finish finishOf(CarPixel i, float3 n, float viewDistance) {
         f.albedo = cPaint.rgb;
         f.flakes = cPaint.w;
         f.roughness = cFlop.w;
+        f.coatRoughness = cRim2.z;
+    } else if (m == M_RIM) {
+        f.albedo = cRim.rgb;
+        f.metal = cRim.w;
+        f.roughness = cRim2.x;
+        f.coatRoughness = cRim2.y;
+    } else if (m == M_CALIPER) {
+        f.albedo = cCaliper.rgb;
+    } else if (m == M_EXHAUST) {
+        f.albedo = cTips.rgb;
+        f.roughness = abs(cTips.w);
+        if (cTips.w < 0) { // the heat has coloured it: straw, violet, blue towards the end
+            float t = saturate((p.z - 2.30) / 0.14);
+            f.albedo = lerp(lerp(float3(0.42, 0.33, 0.22), float3(0.28, 0.13, 0.30), smoothstep(0.15, 0.55, t)), float3(0.10, 0.17, 0.33), smoothstep(0.50, 0.95, t));
+        }
     } else if (m == M_CARBON) { // twill, 2 mm wide bundles under clear coat
         float3 c = boxSample(C_CARBON, box, 28).rgb;
         f.normal = boxNormal(C_CARBON_N, box, n, 28, 0.55);
@@ -391,6 +410,7 @@ GlassOutput psGlass(CarPixel i) {
     uint m = i.material;
     float single = 0.04 + 0.96 * pow5(1 - gv), mirrored = 2 * single / (1 + single); // both faces of the sheet
     float3 tint = m == M_WINDSCREEN ? float3(0.80, 0.87, 0.82) : (m == M_WINDOW ? float3(0.68, 0.75, 0.70) : (m == M_HEADGLASS ? 0.94 : float3(0.30, 0.07, 0.07)));
+    if (m == M_WINDOW) tint *= cRim2.w;
     float inside = sqrt(1 - sq(1 - gv * gv > 0 ? sqrt(1 - gv * gv) / 1.52 : 0)); // cosine in the glass
     float3 through = pow(tint, 1 / max(inside, 0.3) * 0.8) * (1 - mirrored);
     float3 r = reflect(-v, g), light;

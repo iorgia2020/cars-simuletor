@@ -372,7 +372,7 @@ void Game::menuCamera(float dt) { // slowly around the car; into the car while t
         return;
     }
     m_menuAngle += dt * 0.055f;
-    if (m_menuLook -= dt; m_cut || m_menuLook <= 0) { // a free view of the car: trees, posts and parked cars may stand around it
+    if (m_menuLook -= dt; m_ui.side() == UIManager::Side::Free && (m_cut || m_menuLook <= 0)) { // a free view of the car: trees, posts and parked cars may stand around it
         m_menuLook = 1.5f;
         if (int now = hidden(m_menuSide); now > 0) {
             float best = m_menuSide;
@@ -382,12 +382,24 @@ void Game::menuCamera(float dt) { // slowly around the car; into the car while t
             if (least * 3 < now * 2) m_menuSide = best, m_cut = true;
         }
     }
-    float swing = m_menuSide + 0.3f * std::sin(m_menuAngle), distance = 7.4f + seat().longer * 1.2f;
+    // The part that is being chosen comes in front of the camera
+    struct View {
+        float angle, distance, eye, target, width;
+    };
+    static const View views[] = {{0, 7.4f, 1.05f, 0.62f, -1.75f}, {0.42f, 6.0f, 0.75f, 0.45f, -1.35f}, {1.45f, 6.6f, 0.95f, 0.58f, -1.45f}, {0.95f, 4.4f, 0.62f, 0.42f, -0.95f}, {2.62f, 6.2f, 1.35f, 0.72f, -1.40f}, {0, 7.4f, 1.05f, 0.62f, -1.75f}};
+    const View& view = views[int(m_ui.side())];
+    const bool part = view.angle > 0;
+    m_menuPart = damp(m_menuPart, part ? 1.0f : 0.0f, m_cut ? 0.001f : 0.18f, dt);
+    if (part || m_cut) m_menuTurn = m_cut || m_menuPart < 0.05f ? (part ? view.angle : std::fabs(m_menuSide)) : damp(m_menuTurn, view.angle, 0.22f, dt);
+    auto smooth = [&](float& v, float to) { v = damp(v, to, m_cut ? 0.001f : 0.20f, dt); };
+    smooth(m_menuDistance, view.distance), smooth(m_menuEye, view.eye), smooth(m_menuTarget, view.target), smooth(m_menuWidth, view.width);
+    const float free = m_menuSide + 0.3f * std::sin(m_menuAngle), sign = m_menuSide < 0 ? -1.0f : 1.0f;
+    float swing = lerp(free, sign * m_menuTurn + 0.08f * std::sin(m_menuAngle), m_menuPart), distance = m_menuDistance + seat().longer * 1.2f;
     Vec3 f = rotate(p.rotation, {0, 0, -1}), flat = normalize(Vec3{f.x, 0, f.z}), right{-flat.z, 0, flat.x};
-    DVec3 eye = p.position + (flat * std::cos(swing) + right * std::sin(swing)) * distance + Vec3{0, 1.05f, 0};
+    DVec3 eye = p.position + (flat * std::cos(swing) + right * std::sin(swing)) * distance + Vec3{0, m_menuEye, 0};
     eye.y = std::max(eye.y, m_world.surface(eye.x, eye.z).height + 0.55);
-    Vec3 d = (p.position + Vec3{0, 0.62f + seat().higher * 0.5f, 0}) - eye, side = normalize(cross(d, Vec3{0, 1, 0}));
-    d += side * -1.75f; // the car stands to the right of the menu
+    Vec3 d = (p.position + Vec3{0, m_menuTarget + seat().higher * 0.5f, 0}) - eye, side = normalize(cross(d, Vec3{0, 1, 0}));
+    d += side * m_menuWidth; // the car stands to the right of the menu
     c.position = eye;
     c.forward = normalize(d);
     m_menuLift = damp(m_menuLift, m_ui.look.id.empty() ? 0.0f : 1.0f, m_cut ? 0.001f : 0.12f, dt); // with a table below the car
@@ -476,6 +488,7 @@ void Game::sound(float dt) {
     s.rear = place({0, 0.35f, 2.35f});
     for (int i = 0; i < 4; i++) s.wheel[i] = place(p.wheel[i].centre);
     s.programme = m_settings.driving.programme;
+    s.exhaust = m_shown.tuning[Tune::Exhaust];
     s.horn = m_running && m_controls.held(Action::Horn);
     s.indicator = m_vehicle.indicatorSide() != 0;
     s.indicatorLit = m_vehicle.indicatorLit();
@@ -978,7 +991,14 @@ void Game::registerCommands() {
     });
     m_script.add("vehicle", [this](const Script::Arguments& a) { // id of a car [paint] [leather]
         if (a.empty() || !m_catalogue.has(a[0])) return log::warn("no such car");
-        showCar({a[0], int(Script::number(a, 1)), int(Script::number(a, 2))});
+        showCar({a[0], int(Script::number(a, 1)), int(Script::number(a, 2)), {}});
+    });
+    m_script.add("tune", [this](const Script::Arguments& a) { // name of a place, number of the option, ...
+        CarLook look = m_shown;
+        for (size_t i = 0; i + 1 < a.size(); i += 2)
+            for (int k = 0; k < kTunes; k++)
+                if (a[i] == tunePlace(Tune(k)).id) look.tuning[Tune(k)] = std::clamp(int(Script::number(a, i + 1)), 0, int(tunePlace(Tune(k)).options.size()) - 1);
+        showCar(look);
     });
     m_script.add("mode", [this](const Script::Arguments& a) { beginMode(int(Script::number(a, 0, 1)), true); });
     m_script.add("money", [this](const Script::Arguments& a) { m_garage.earn(Script::real(a, 0), "test"); });

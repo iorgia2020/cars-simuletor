@@ -18,6 +18,7 @@ struct AudioScene {
     Vec3 front, rear, wheel[4];
     // Car
     int programme = 1;
+    int exhaust = 0; // 0 as from the factory, 1 sports, 2 titanium
     bool horn = false, indicator = false, indicatorLit = false;
     // Surroundings
     float rain = 0, wetness = 0, wind = 2, gust = 0.5f;

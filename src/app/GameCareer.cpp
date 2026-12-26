@@ -8,7 +8,7 @@ namespace gcs {
 
 CarLook Game::activeLook() const {
     const OwnedCar& c = m_garage.active();
-    return {c.id, c.paint, c.leather};
+    return {c.id, c.paint, c.leather, c.tuning};
 }
 
 CarSeat Game::seat() const {
@@ -34,16 +34,20 @@ void Game::showCar(const CarLook& look) {
             if (list[i].name == o.model) model = int(i);
         if (!o.model.empty() && model < 0) fatal("The model \"" + o.model + "\" is missing in data/props/traffic.bin. Unpack the whole folder of the game again.");
         m_model = model;
-        m_vehicle.setCar(o.data, o.cylinders);
+        m_vehicle.setCar(tuned(o.data, look.tuning), o.cylinders);
         m_audio.moved();
         m_effects.reset();
         m_otherCar = MovingCar();
         m_view.cut();
         m_cut = true;
         log::info("car: %s", o.title.c_str());
+    } else {
+        bool parts = false; // that change the driving
+        for (Tune t : {Tune::Engine, Tune::Exhaust, Tune::Tyres, Tune::Brakes, Tune::Height, Tune::Wheels, Tune::Splitter, Tune::Skirts, Tune::Spoiler, Tune::Diffuser}) parts |= look.tuning[t] != m_shown.tuning[t];
+        if (parts) m_vehicle.setCar(tuned(o.data, look.tuning), o.cylinders);
     }
-    m_shown = {o.id, look.paint, look.leather};
-    if (!other()) m_car.setPaint(look.paint, look.leather);
+    m_shown = {o.id, look.paint, look.leather, look.tuning};
+    if (!other()) m_car.setPaint(look.paint, look.leather), m_car.setTuning(look.tuning);
 }
 
 void Game::beginMode(int mode, bool again) {

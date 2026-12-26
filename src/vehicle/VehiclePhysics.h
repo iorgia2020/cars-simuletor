@@ -22,6 +22,7 @@ struct CarData {
     float mass = 1800, frontShare = 0.5f, gravityHeight = 0.5f, wheelbase = 2.8f;
     Vec3 inertia;
     float dragArea = 0.75f, topSpeed = 70;
+    float lower = 0;           // m, the body hangs lower than from the factory
     float knee = 0.13f, open = 0.4f, bumpStop = 0.04f, antiDive = 0, antiLift = 0, antiSquat = 0;
     float steeringRatio = 14.6f, steeringLock = 8.2f, ackermann = 0.5f, steeringTrail = 0.028f;
     float drive[2] = {0, 1};   // share of the engine for the front and the rear axle

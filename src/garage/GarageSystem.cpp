@@ -87,7 +87,7 @@ bool GarageSystem::buy(const std::string& id, int paint) {
 double GarageSystem::value(const OwnedCar& c) const {
     const CarOffer& o = m_cars->get(c.id);
     double driven = std::max(c.kilometres - c.bought, 0.0);
-    double v = o.price * 0.85 * std::max(1 - driven / 60000, 0.35) - repairPrice(c) * 1.1;
+    double v = o.price * 0.85 * std::max(1 - driven / 60000, 0.35) + tuneWorth(c.tuning, o.data) - repairPrice(c) * 1.1;
     return std::max(std::floor(v / 10) * 10, 150.0);
 }
 bool GarageSystem::sell(int index) {
@@ -225,6 +225,11 @@ void GarageSystem::load(const Ini& f) {
             c.bought = real(s, "bought", c.kilometres);
             c.fuel = clamp(f.number(s, "fuel", 1), 0, 1);
             c.condition = clamp(f.number(s, "condition", 1), 0, 1);
+            const CarData& data = m_cars->get(c.id).data;
+            for (int k = 0; k < kTunes; k++) {
+                const TunePlace& place = tunePlace(Tune(k));
+                if (tuneFits(Tune(k), data, c.id == CarCatalogue::kM4)) c.tuning[Tune(k)] = std::clamp(f.integer(s, place.id, 0), 0, int(place.options.size()) - 1);
+            }
             m_owned.push_back(c);
         }
         m_active = std::clamp(f.integer("garage", "active", 0), 0, std::max(int(m_owned.size()) - 1, 0));
@@ -271,6 +276,8 @@ void GarageSystem::save(Ini& f) const {
         f.set(s, "bought", format("%.3f", c.bought));
         f.set(s, "fuel", c.fuel);
         f.set(s, "condition", c.condition);
+        for (int k = 0; k < kTunes; k++)
+            if (c.tuning[Tune(k)]) f.set(s, tunePlace(Tune(k)).id, c.tuning[Tune(k)]);
     }
     for (size_t i = 0; i < m_bookings.size(); i++) {
         f.set("bookings", "text" + std::to_string(i), m_bookings[i].text);

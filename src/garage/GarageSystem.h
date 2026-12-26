@@ -2,6 +2,7 @@
 #pragma once
 #include "core/Ini.h"
 #include "garage/CarCatalogue.h"
+#include "garage/CarTuning.h"
 #include <deque>
 
 namespace gcs {
@@ -11,11 +12,13 @@ struct OwnedCar {
     int paint = 0, leather = 0;
     double kilometres = 0, bought = 0; // on the clock; when it was bought
     float fuel = 1, condition = 1;     // share of the tank; 1 like new .. 0 wreck
+    CarTuning tuning;
 };
 
 struct CarLook { // a car to be seen
     std::string id;
     int paint = 0, leather = 0;
+    CarTuning tuning;
     bool operator==(const CarLook&) const = default;
 };
 

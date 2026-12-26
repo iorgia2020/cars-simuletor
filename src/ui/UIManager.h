@@ -44,7 +44,8 @@ struct UiContext { // what the pages show and change
 class UIManager {
 public:
     enum class Page { None, Main, Pause, Places, Car, World, Settings, Graphics, View, Sound, Driving, Controls, Keys, Wheel, Credits, Quit,
-                      Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer };
+                      Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer, Tune };
+    enum class Side { Free, Front, Flank, Wheel, Rear, Cabin }; // from where the car is seen while its parts are chosen
     enum class Event { Drive, Resume, Place, MainMenu, Reset, Quit, Screen, Graphics, Weather, Moved, Accepted, Back,
                        Career, Free, NewCareer, Traded, Look, Job, CancelJob, Navigate, StopNavigation };
 
@@ -56,7 +57,8 @@ public:
     void close() { m_page = Page::None, m_path.clear(); }
     Page page() const { return m_page; }
     bool isOpen() const { return m_page != Page::None; }
-    bool lookInside() const { return m_page == Page::OwnCar && m_leather; } // the leather is being chosen
+    bool lookInside() const { return side() == Side::Cabin; }
+    Side side() const { return m_page == Page::Tune ? m_side : Side::Free; }
     void frame(UiContext& c, float dt); // reads the input, changes the settings, prepares the picture
     void finish(Texture& target) { m_draw.end(target); }
     std::vector<Event> events;          // of this frame
@@ -81,8 +83,12 @@ private:
     void balance(UiContext& c);
     void carPanel(const CarOffer& o, const CarOffer* other);
     void work(UiContext& c, float dt); // over the driving picture: task, next turn, end of the way
+    void tunePage(UiContext& c, float x, float y, float w, float bottom);
+    void tunePanel(const CarOffer& o, const CarTuning& now, double cost);
     void paintRow(const std::string& id, int& paint);
     int m_offer = 0, m_paint = 0, m_own = 0, m_tryPaint = 0, m_tryLeather = 0, m_tryCar = -1;
+    CarTuning m_try;
+    Side m_side = Side::Free;
     MissionSystem::Result m_result;
     float m_resultTime = 0;
     void title(const std::string& text);
