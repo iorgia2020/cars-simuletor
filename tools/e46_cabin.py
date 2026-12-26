@@ -346,13 +346,12 @@ DIALS = {'needle_speed': (430, 250, 198, 135, 30, 2), 'needle_rpm': (850, 250, 1
 PIVOTS = {n: np.array([(d[0] - 640) * PIXEL, (268 - d[1]) * PIXEL, 0]) @ FACE[0] + FACE[1] for n, d in DIALS.items()}
 
 
-def instruments(B, box):
-    """Deep dials with raised marks, metal rings, pointers that turn, a pane in front. The print on them comes from the picture."""
-    f = FACE
-
+def dial_set(make, f, pixel, dials, plate, depth=1.0, ring_mat='ALU', bezel=1.0):
+    """Deep dials with raised marks, metal rings and pointers that turn. The print on them comes from the picture the game draws (1280 x 536).
+    dials: name of the pointer -> x, y, radius, half of the angle of the scale, marks, every which is large, on the floor of another dial"""
     def on(t):  # pixels and metres of depth -> car, with the place in the picture
         t = np.asarray(t, float)
-        p = np.stack([(t[..., 0] - 640) * PIXEL, (268 - t[..., 1]) * PIXEL, t[..., 2]], -1)
+        p = np.stack([(t[..., 0] - 640) * pixel, (268 - t[..., 1]) * pixel, t[..., 2]], -1)
         uv = t[..., :2] / [1280, 536]
         g = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
         keep = np.linalg.norm(g, axis=1) > 1e-12
@@ -364,39 +363,43 @@ def instruments(B, box):
         g = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
         turn = (g * outward(p.mean(1))).sum(1) < 0
         p[turn], q[turn] = p[turn][:, ::-1], q[turn][:, ::-1]
-        B.make(put(p, f), 'SCREEN_DIAL', part, uv=q, angle=angle)
+        make(put(p, f), 'SCREEN_DIAL', part, q, angle)
 
     def strip(rows):  # rows of points, closed around
         g = np.asarray(rows, float)
         a, b, c, d = g[:-1], g[1:], np.roll(g, -1, 1)[1:], np.roll(g, -1, 1)[:-1]
         return np.concatenate([np.stack([a, b, c], 2).reshape(-1, 3, 3), np.stack([a, c, d], 2).reshape(-1, 3, 3)])
 
-    # plate with four holes
+    # plate with a hole for every dial
     import shapely
     e = np.linspace(0, 2 * np.pi, 128, endpoint=False)
-    plate = shapely.box(60, 60, 1220, 476).buffer(60, 12)
-    for x, y, r, *_ in DIALS.values():
+    for x, y, r, *_ in [d for d in dials.values() if len(d) < 7 or not d[6]]:
         plate = plate.difference(shapely.Polygon(np.stack([x + (r + 7) * np.cos(e), y + (r + 7) * np.sin(e)], 1)))
     t = np.array([np.array(g.exterior.coords)[:3] for g in shapely.constrained_delaunay_triangles(plate).geoms])
     show(np.concatenate([t, np.zeros((*t.shape[:2], 1))], 2), lambda m: np.array([0, 0, 1.0]))
-    for name, (x, y, r, most, marks, small) in DIALS.items():
+    for name, (x, y, r, most, marks, small, *more) in dials.items():
+        inner_dial = bool(more and more[0])  # a small one on the floor of a large one
         R, big = r + 7, r > 100
-        deep = 1.0 if big else 0.75
-        ring = lambda q, z: np.stack([x + q * np.cos(e), y + q * np.sin(e), np.full(128, z * deep)], 1)
-        mid = np.array([(x - 640) * PIXEL, (268 - y) * PIXEL, 0.05])
+        deep = (1.0 if big else 0.75) * depth
+        base = 0.0
+        if inner_dial:
+            deep, base = 0.22, -0.0086 * depth
+        ring = lambda q, z: np.stack([x + q * np.cos(e), y + q * np.sin(e), np.full(128, base + z * deep)], 1)
+        mid = np.array([(x - 640) * pixel, (268 - y) * pixel, 0.05])
         rows = [ring(R, 0.0004), ring(R, -0.0050), ring(R * 0.83, -0.0062), ring(R * 0.805, -0.0108), ring(R * 0.45, -0.0110), ring(0.5, -0.0110)]
-        show(strip(rows), lambda m: mid - m)
+        if not inner_dial:
+            show(strip(rows), lambda m: mid - m)
         # ring of metal around it
-        rows = [np.stack([mid[0] + (R + a) * PIXEL * np.cos(e), mid[1] + (R + a) * PIXEL * np.sin(e), np.full(128, z)], 1) for a, z in ((-2.5, -0.0030), (-2.5, 0.0010), (-1.2, 0.0020), (1.5, 0.0024), (4.0, 0.0018), (5.0, 0.0002), (5.0, -0.0010))]
+        rows = [np.stack([mid[0] + (R + a) * pixel * np.cos(e), mid[1] + (R + a) * pixel * np.sin(e), np.full(128, base + z * (0.5 if inner_dial else 1) - (0.0014 if inner_dial else 0))], 1) for a, z in ((-2.5, -0.0030), (-2.5, 0.0010), (-1.2, 0.0020), (1.5 * bezel, 0.0024), (4.0 * bezel, 0.0018), (5.0 * bezel, 0.0002), (5.0 * bezel, -0.0010))]
         t = strip(rows)
         g = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         middle = (t.mean(1) - mid) * [1, 1, 0]
-        middle *= (R * PIXEL / np.linalg.norm(middle, axis=1))[:, None]
+        middle *= (R * pixel / np.linalg.norm(middle, axis=1))[:, None]
         turn = (g * (t.mean(1) - mid * [1, 1, 0] - middle)).sum(1) < 0
         t[turn] = t[turn][:, ::-1]
-        B.make(put(t, f), 'ALU', angle=25)
+        make(put(t, f), ring_mat, 'body', None, 25)
         # raised marks
-        for k in range(marks + 1):
+        for k in range(0 if inner_dial else marks + 1):
             a = np.radians(-most + 2 * most * k / marks)
             w, inner = (r * 0.0125, r * 0.87) if k % small == 0 else (r * 0.0065, r * 0.93)
             way, side = np.array([np.sin(a), -np.cos(a)]), np.array([np.cos(a), np.sin(a)])
@@ -408,18 +411,25 @@ def instruments(B, box):
             for i in range(4):
                 n = (i + 1) % 4
                 t += [(low[i], low[n], top[n]), (low[i], top[n], top[i])]
-            m0 = np.array([*((np.array([x, y]) + way * (r + inner) / 2 - [640, 268]) * [PIXEL, -PIXEL]), z(r, -0.002)])
+            m0 = np.array([*((np.array([x, y]) + way * (r + inner) / 2 - [640, 268]) * [pixel, -pixel]), z(r, -0.002)])
             show(t, lambda m: m - m0, angle=20)
         # pointer: a blade with a ridge, longer than the middle, and its cap
-        h = lambda q, s_, z_: (x + s_, y - q, z_ * deep)
+        h = lambda q, s_, z_: (x + s_, y - q, base + z_ * deep)
         rows = []
         for q, w in ((-0.17 * r, 0.026 * r), (-0.15 * r, 0.030 * r), (0.10 * r, 0.026 * r), (0.60 * r, 0.017 * r), (0.90 * r, 0.0075 * r), (0.925 * r, 0.002 * r)):
             rows.append([h(q, -w, -0.0030), h(q, -w, -0.0024), h(q, 0, -0.0012), h(q, w, -0.0024), h(q, w, -0.0030)])
         t = strip(rows)
-        line = lambda m: m - np.stack([np.full(len(m), mid[0]), m[:, 1], np.full(len(m), -0.0024 * deep)], 1)
+        line = lambda m: m - np.stack([np.full(len(m), mid[0]), m[:, 1], np.full(len(m), base - 0.0024 * deep)], 1)
         show(t, line, name, 20, (6, 6))
         cap = [ring(q * r, z_) for q, z_ in ((0.120, -0.0100), (0.130, -0.0040), (0.130, 0.0002), (0.122, 0.0011), (0.100, 0.0016), (0.060, 0.0014), (0.002, 0.0013))]
-        show(strip(cap), lambda m: m - np.array([mid[0], mid[1], -0.004]), name, 40, (1274, 6))
+        show(strip(cap), lambda m: m - np.array([mid[0], mid[1], base - 0.004 * deep]), name, 40, (1274, 6))
+
+
+def instruments(B, box):
+    """The instruments of the M3, a pane in front of them."""
+    import shapely
+    f = FACE
+    dial_set(lambda t, mat, part, uv, angle: B.make(t, mat, part, uv=uv, angle=angle), f, PIXEL, DIALS, shapely.box(60, 60, 1220, 476).buffer(60, 12))
     # the pane in front, bowed a little; foot of the hood
     B.make(put(sheet([[(x, y, 0.0085 + 0.0050 * (1 - (x / 0.17) ** 2) - 0.010 * (y / 0.07)) for x in np.linspace(-0.170, 0.170, 25)] for y in np.linspace(-0.0725, 0.0705, 8)], (0, 0, 1)), f), 'HEADGLASS', angle=60)
     B.make(put(box((-0.169, -0.085, -0.030), (0.169, 0.066, -0.022)), f), 'PLASTIC')

@@ -59,6 +59,7 @@ void Game::start() {
     }
     m_detailed[0].init(m_device, m_pipelines, m_assets, m_world.geometry(), CarCatalogue::kM4);
     m_detailed[1].init(m_device, m_pipelines, m_assets, m_world.geometry(), CarCatalogue::kM3);
+    m_dials.initDials(m_device, m_pipelines, m_assets, m_world.geometry());
     for (CarRenderer& c : m_detailed) c.reduce();
     m_particles.init(m_device, m_pipelines);
     m_people.load();
@@ -127,6 +128,7 @@ void Game::stop() {
     m_worldMap.destroy();
     m_ui.destroy();
     for (CarRenderer& c : m_detailed) c.destroy();
+    m_dials.destroy();
     m_particles.destroy();
     m_world.destroy();
     m_renderer.destroy();
@@ -814,10 +816,10 @@ void Game::frame() {
         info.programme = m_settings.driving.programme;
         info.automatic = m_settings.driving.automatic;
         info.stability = m_settings.driving.stability;
-        info.classic = m_shown.id == CarCatalogue::kM3;
+        info.car = m_shown.id;
         m_screens.setQuality(m_device.height());
         carNow().setScreens(m_screens.dial(), m_screens.middle());
-        if (!other()) m_screens.draw(m_ui.draw(), m_vehicle, m_mapView, info, m_state == State::Paused ? 0.0001f : dt);
+        m_screens.draw(m_ui.draw(), m_vehicle, m_mapView, info, m_state == State::Paused ? 0.0001f : dt);
         carNow().setNeedles(m_screens.needles());
     }
     bool ui = m_showUi || m_state != State::Test;
@@ -894,10 +896,18 @@ void Game::frame() {
         carNow().setDistance(float(length(m_vehicle.pose().position - m_input.camera.position)));
         carNow().update(m_vehicle.pose(), m_haveTestLamps ? m_testLamps : m_vehicle.lamps(), m_cut);
     }
+    m_dialsShown = m_input.car.present && other() && length(m_vehicle.pose().position - m_input.camera.position) < 12 && m_dials.showDials(m_shown.id);
+    if (m_dialsShown) {
+        m_dials.setScreens(m_screens.dial(), m_screens.middle());
+        m_dials.setNeedles(m_screens.needles());
+        m_dials.upload();
+        m_dials.update(m_vehicle.pose(), m_haveTestLamps ? m_testLamps : m_vehicle.lamps(), m_cut);
+    }
     SceneCallbacks scene;
     scene.surfaces = [&](const ViewConstants& v, DVec3 origin, const OcclusionMap& hidden) {
         m_world.draw(Pass::Main, v, origin, &hidden);
         if (car) carNow().drawSurfaces(origin);
+        if (m_dialsShown) m_dials.drawSurfaces(origin);
         if (stand) stand->drawSurfaces(origin);
         drawRemotes(0, origin);
         m_peoplePicture.draw(origin);
@@ -917,6 +927,7 @@ void Game::frame() {
     scene.forward = [&](const ViewConstants& v, DVec3 origin) {
         m_particles.drawTraces(origin);
         if (car) carNow().drawLit(origin);
+        if (m_dialsShown) m_dials.drawLit(origin);
         if (stand) stand->drawLit(origin);
         drawRemotes(2, origin);
         m_world.drawGlass(origin);
@@ -928,6 +939,7 @@ void Game::frame() {
         Vec3 motion = m_cut || dt <= 0 ? Vec3{} : (m_input.camera.position - m_lastCamera) * (1 / dt);
         m_particles.draw(origin, m_input.camera.position, motion, m_input.weather, m_around.tunnel, inside);
         if (car && inside) carNow().drawGlass(origin);
+        if (m_dialsShown && inside) m_dials.drawGlass(origin);
     };
     if (ui) scene.overlay = [&](Texture& target) { m_ui.finish(target); };
     if (!m_blind) {
@@ -1096,6 +1108,7 @@ void Game::registerCommands() {
         m_input.camera.fovY = radians(Script::number(a, 6, 60));
         m_cut = true;
     });
+    m_script.add("engine", [this](const Script::Arguments&) { m_vehicle.startEngine(); });
     m_script.add("run", [this](const Script::Arguments& a) { m_running = Script::number(a, 0, 1) > 0; }); // the car moves by itself or by the keys
     m_script.add("view", [this](const Script::Arguments& a) { // near far inside bonnet: the views of the game
         static const char* const names[] = {"near", "far", "inside", "bonnet"};

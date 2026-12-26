@@ -47,6 +47,8 @@ struct CarPose { // written by the physics, read by the drawing
 class CarRenderer {
 public:
     void init(Device& device, GraphicsPipeline& pipelines, AssetManager& assets, GeometryPool& geometry, const std::string& car);
+    void initDials(Device& device, GraphicsPipeline& pipelines, AssetManager& assets, GeometryPool& geometry); // instead of init(): the instruments of all cars that have no detailed model
+    bool showDials(const std::string& car); // of which car; false: it has none
     const std::string& car() const { return m_car; }
     bool canOpen(CarPiece piece) const { return m_hinge[int(piece)].there; }
     void setOpen(const CarOpen& o) { m_open = o; }
@@ -60,7 +62,7 @@ public:
     void setLoose(const std::vector<LoosePart>& parts) { m_loose = &parts; } // stays valid
     void size(CarPiece piece, Vec3& middle, Vec3& half) const { middle = m_middleOf[int(piece)], half = m_halfOf[int(piece)]; }
     void setScreens(uint32_t dial, uint32_t middle) { m_dial = dial, m_middle = middle; } // numbers of their textures
-    void setNeedles(const float (&angles)[4]) { std::copy(angles, angles + 4, m_needle); } // speed, engine, fuel, oil: radians from the top, clockwise
+    void setNeedles(const float (&angles)[8]) { std::copy(angles, angles + 8, m_needle); } // in the order of data/cars/dials.ini: radians from the top, clockwise
     void setDistance(float metres) { m_level = metres < 10 ? 0 : (metres < 30 ? 1 : 2); } // from the camera: how fine it is drawn
     size_t triangles(int level) const; // of the whole car
     void update(const CarPose& pose, const CarLamps& lamps, bool cut);
@@ -94,6 +96,7 @@ private:
         Tune place = Tune::Count; // drawn only with this option of this place
         int option = 0;
         CarPiece piece = CarPiece::Body;
+        int set = -1; // belongs to the instruments of this car
         bool inner = false;            // the back of the metal, only seen when something is broken
         std::vector<uint32_t> indices; // empty: all of the source
         std::vector<Vertex> vertices;  // empty: those of the source
@@ -113,7 +116,7 @@ private:
         Vec4 rim, rim2, caliper, tips, kit, kit2;
         Vec4 mirror[3]; // middle of the glass on the left, inside, on the right; in the car
     };
-    bool drawn(const Part& p, bool glass) const { return (p.kind == Kind::Glass) == glass && (p.place == Tune::Count || m_tuning[p.place] == p.option) && (!p.inner || m_broken); }
+    bool drawn(const Part& p, bool glass) const { return (p.kind == Kind::Glass) == glass && (p.place == Tune::Count || m_tuning[p.place] == p.option) && (!p.inner || m_broken) && p.set == m_set; }
     void drawAll(int pipe, bool glass, DVec3 origin, int level);
     int m_level = 0;
     Vec4 m_mirror[3];
@@ -149,7 +152,10 @@ private:
     CarLamps m_lamps;
     int m_paint = 0, m_leather = 0;
     uint32_t m_dial = 0, m_middle = 0;
-    float m_needle[4] = {}, m_needleBefore[4] = {};
+    float m_needle[8] = {}, m_needleBefore[8] = {};
+    int m_set = -1; // of the instruments
+    std::vector<std::string> m_sets;
+    std::vector<Vec3> m_setAxis;
     Vec3 m_dialAxis{0, 0, 1};
     bool m_first = true, m_uploaded = false, m_stranger = false;
     int m_surfacePipe = 0, m_shadowPipe = 0, m_litPipe = 0, m_glassPipe = 0;

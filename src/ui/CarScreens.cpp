@@ -1,5 +1,8 @@
 #include "ui/CarScreens.h"
+#include "core/Files.h"
+#include "core/Ini.h"
 #include "core/Log.h"
+#include <sstream>
 #include "ui/Language.h"
 #include "ui/Menu.h"
 
@@ -63,20 +66,30 @@ void CarScreens::draw(UiDraw& d, const VehicleSystem& car, MapView& map, const S
     m_way = m_way * std::exp2(-dt / 90) + std::fabs(p.speed()) * dt; // metres
     m_consumption = m_way > 40 ? std::min(m_used / m_way * 100000, 99.0f) : 0;
 
-    // Pointers of the M3. They swing once when the ignition is switched on
-    const float sweep = m_start > 0 && m_start < 1 ? smoothstep(0, 0.45f, m_start) * (1 - smoothstep(0.5f, 0.95f, m_start)) : 0, wide = radians(135), narrow = radians(60);
-    auto at = [](float share, float half) { return lerp(-half, half, clamp(share, 0, 1.02f)); };
-    m_needle[0] = at(std::max(m_speed / (info.miles ? 180.0f : 300.0f), sweep), wide), m_needle[1] = at(std::max(m_rpm / 9000, sweep), wide);
-    m_needle[2] = damp(m_needle[2], at(on ? info.fuel : 0, narrow), 0.25f, dt), m_needle[3] = damp(m_needle[3], at(on ? lerp(30, 95, m_warm) / 150 : 0, narrow), 0.25f, dt);
+    const DialDesign* g = design(info.car);
+    if (g) { // the pointers swing once when the ignition is switched on
+        const float sweep = m_start > 0 && m_start < 1 ? smoothstep(0, 0.45f, m_start) * (1 - smoothstep(0.5f, 0.95f, m_start)) : 0;
+        const bool fresh = m_needlesOf != info.car;
+        m_needlesOf = info.car;
+        for (size_t i = 0; i < g->dials.size() && i < 8; i++) {
+            const DialDesign::Dial& q = g->dials[i];
+            float most = 1;
+            float share = reading(q, car, info, most) / most;
+            const bool quick = q.kind == DialDesign::Speed || q.kind == DialDesign::Rpm || q.kind == DialDesign::Power;
+            if (quick) share = std::max(share, sweep);
+            const float a = lerp(-q.half, q.half, clamp(share, 0, 1.02f));
+            m_needle[i] = fresh || q.kind == DialDesign::Speed || q.kind == DialDesign::Rpm ? a : damp(m_needle[i], a, quick ? 0.10f : 0.25f, dt);
+        }
+    }
 
     m_wait -= dt;
     if (m_wait > 0) return; // thirty pictures per second are enough
     m_wait = std::max(m_wait + 1.0f / 30, 0.0f);
     d.begin(kDialW, kDialH, m_zoom);
-    info.classic ? dials(d, car, info) : instruments(d, car, map, info);
+    g ? dials(d, car, map, info, *g) : instruments(d, car, map, info);
     d.end(m_dial);
     d.begin(kMidW, kMidH, m_zoom);
-    info.classic ? radio(d, car, map, info) : centre(d, car, map, info);
+    g ? radio(d, car, map, info) : centre(d, car, map, info);
     d.end(m_middle);
     for (Texture* t : {&m_dial, &m_middle}) m_device->transition(*t, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     m_device->flushBarriers();
@@ -200,90 +213,188 @@ void CarScreens::instruments(UiDraw& d, const VehicleSystem& car, MapView& map, 
     if (m_start < 0.45f) d.box(0, 0, w, h, kNight.fade(1 - m_start / 0.45f));
 }
 
-// ------------------------------------------------------------ BMW M3 (E46)
-void CarScreens::dials(UiDraw& d, const VehicleSystem& car, const ScreenInfo& info) {
-    const float w = kDialW, h = kDialH;
-    const Colour face = Colour::hex(0x151517), white = Colour::hex(0xF1EFE9), orange = Colour::hex(0xFF5A12), needle = Colour::hex(0xFF2B12);
+// ------------------------------------------------------------ dials with pointers
+const DialDesign* CarScreens::design(const std::string& car) {
+    if (m_designs.empty()) {
+        Ini ini;
+        if (!ini.load(files::data("cars/dials.ini"))) fatal("data/cars/dials.ini is missing. Unpack the whole folder of the game again.");
+        std::istringstream list(ini.text("cars", "list"));
+        for (std::string id; list >> id;) {
+            DialDesign g;
+            for (int i = 0; i < ini.integer(id, "dials"); i++) {
+                std::vector<float> v = ini.numbers(id, "dial" + std::to_string(i));
+                v.resize(11);
+                g.dials.push_back({DialDesign::Kind(int(v[0])), v[1], v[2], v[3], radians(v[4]), v[5], v[6], v[7], v[8], v[9], v[10] > 0});
+            }
+            auto colour = [&](const char* name, const char* otherwise) { return Colour::hex(uint32_t(std::strtoul(ini.text(id, name, otherwise).c_str(), nullptr, 16))); };
+            g.text = colour("text", "F1EFE9"), g.red = colour("red", "FF5A12"), g.needle = colour("needle", "FF2B12"), g.lcd = colour("lcd", "FF5A12"), g.slope = colour("slope", "1C1C1F"), g.floor = colour("floor", "0D0D0F");
+            g.odo = ini.numbers(id, "odo"), g.trip = ini.numbers(id, "trip"), g.gear = ini.numbers(id, "gear"), g.fuelBar = ini.numbers(id, "fuel_bar"), g.speedText = ini.numbers(id, "speed_text");
+            g.arrows = ini.numbers(id, "arrows"), g.lamps = ini.numbers(id, "lamps"), g.logoAt = ini.numbers(id, "logo_at");
+            g.logo = ini.text(id, "logo");
+            g.flat = ini.integer(id, "flat") != 0, g.warm = ini.integer(id, "warm") != 0;
+            m_designs[id] = g;
+        }
+        m_designs[""]; // looked at
+    }
+    const auto it = m_designs.find(car);
+    return car.empty() || it == m_designs.end() ? nullptr : &it->second;
+}
+
+float CarScreens::reading(const DialDesign::Dial& q, const VehicleSystem& car, const ScreenInfo& info, float& most) const {
     const VehiclePhysics& p = car.physics();
     const bool on = p.engine().running() || p.engine().cranking();
-    const float light = car.lowBeam() ? 1.0f : 0.80f; // the scales are lit from behind with the lamps
-    // The dials are deep in the model (tools/e46_cabin.py, instruments); this is what is printed on them
-    d.box(0, 0, w, h, face);
-    d.box(0, 0, 14, 14, needle), d.box(w - 14, 0, 14, 14, Colour::hex(0x2A2A2E)); // colours of the pointers and their caps: these corners are never seen
+    most = q.most;
+    switch (q.kind) {
+        case DialDesign::Speed:
+            if (info.miles) most = std::ceil(q.most * 0.6214f / 20) * 20;
+            return m_speed;
+        case DialDesign::Rpm: return m_rpm / 1000;
+        case DialDesign::Fuel: return on ? info.fuel : 0;
+        case DialDesign::Temperature: return on ? lerp(20, 90, saturate(m_warm * 2.2f)) + 45 * car.heat : 0;
+        case DialDesign::Oil: return on ? lerp(30, 95, m_warm) : 0;
+        case DialDesign::Volt: return p.engine().running() ? 14.1f : (on ? 10.5f : 0);
+        case DialDesign::Power: return on ? 100 * saturate(m_power / std::max(p.data().engine.power / 735.5f, 1.0f)) : 0;
+    }
+    return 0;
+}
+
+void CarScreens::dials(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info, const DialDesign& g) {
+    const float w = kDialW, h = kDialH;
+    const Colour white = g.text;
+    const VehiclePhysics& p = car.physics();
+    const bool on = p.engine().running() || p.engine().cranking();
+    const float light = car.lowBeam() || g.flat ? 1.0f : 0.80f; // the scales are lit from behind with the lamps
+    // The dials are deep in the model (tools/e46_cabin.py, dial_set); this is what is printed on them
+    d.box(0, 0, w, h, g.flat ? g.floor : Colour::hex(0x151517));
+    if (g.flat && !on) return;
+    if (g.flat) { // displays: the map stands beside the numbers
+        const Vec3 f = rotate(car.pose().rotation, {0, 0, -1});
+        if (g.dials.empty()) map.draw(d, 330, 0, 510, h, car.pose().position, std::atan2(f.x, -f.z), 420, 16);
+    }
+    d.box(0, 0, 14, 14, g.needle), d.box(w - 14, 0, 14, 14, Colour::hex(0x2A2A2E)); // colours of the pointers and their caps: these corners are never seen
     auto at = [](float cx, float cy, float a, float r) { return Vec2{cx + std::sin(a) * r, cy - std::cos(a) * r}; };
-    auto dial = [&](float cx, float cy, float r, float half, float most, float number, int small, float red, float size, float shown, auto&& label) {
-        d.disc(cx, cy, r + 9, Colour::hex(0x1C1C1F));   // slope that carries the marks
-        d.disc(cx, cy, r * 0.84f, Colour::hex(0x0D0D0F)); // the bottom
-        for (int k = 0; k < 8; k++) { // the edge above keeps the light away
-            const float reach = 1.9f - 0.16f * float(k), q = float(k) * r * 0.022f;
-            d.ring(cx, cy, r + 9 - q, r * 0.024f, -reach, reach, Colour{0, 0, 0, 0.55f - 0.065f * float(k)});
-            d.ring(cx, cy, r * 0.84f - q, r * 0.024f, -reach, reach, Colour{0, 0, 0, 0.60f - 0.07f * float(k)});
+    for (size_t i = 0; i < g.dials.size(); i++) {
+        const DialDesign::Dial& q = g.dials[i];
+        const float cx = q.x, cy = q.y, r = q.r, half = q.half, shown = i < 8 ? m_needle[i] : 0;
+        float most = 1;
+        const float now = reading(q, car, info, most);
+        (void)now;
+        float red = 1e9f;
+        if (q.kind == DialDesign::Rpm) {
+            red = std::floor(p.data().engine.limit / 1000 * 2 + 0.2f) / 2 - 0.5f;
+            if (g.warm) red = lerp(5.5f, 8.0f, smoothstep(0, 1, m_warm * 1.6f)); // moves with the temperature of the engine, as in the real one
         }
+        if (q.kind == DialDesign::Oil) red = 130;
+        if (q.kind == DialDesign::Temperature) red = 110;
+        if (q.kind == DialDesign::Power) red = 80; // the last fifth
+        d.disc(cx, cy, r + 9, g.slope);     // slope that carries the marks
+        d.disc(cx, cy, r * 0.84f, g.floor); // the bottom
+        if (!g.flat)
+            for (int k = 0; k < 8; k++) { // the edge above keeps the light away
+                const float reach = 1.9f - 0.16f * float(k), v = float(k) * r * 0.022f;
+                d.ring(cx, cy, r + 9 - v, r * 0.024f, -reach, reach, Colour{0, 0, 0, 0.55f - 0.065f * float(k)});
+                d.ring(cx, cy, r * 0.84f - v, r * 0.024f, -reach, reach, Colour{0, 0, 0, 0.60f - 0.07f * float(k)});
+            }
         d.ring(cx, cy, r * 0.44f, 1.5f, -kPi, kPi, Colour{1, 1, 1, 0.05f});
-        const int marks = int(most / number + 0.5f) * small;
-        if (red < most) d.ring(cx, cy, r + 3, r * 0.035f, lerp(-half, half, red / most), half, orange.fade(0.9f));
-        for (int i = 0; i <= marks; i++) {
-            const float v = most * float(i) / float(marks), a = lerp(-half, half, v / most);
-            const bool big = i % small == 0;
-            const Vec2 o = at(cx, cy, a, r - 2), q = at(cx, cy, a, r * (big ? 0.87f : 0.93f));
-            d.line(o.x, o.y, q.x, q.y, big ? r * 0.028f : r * 0.016f, (v >= red ? orange : white).fade(light));
-            if (big)
-                if (std::string t = label(v); !t.empty()) {
-                    const Vec2 n = at(cx, cy, a, r * 0.68f);
-                    d.text(Font::Strong, size, n.x, n.y - size * 0.40f, t, (v >= red ? orange : white).fade(light), Align::Centre);
-                }
+        const int small = int(q.small), marks = int(most / q.step + 0.5f) * small;
+        if (red < most) d.ring(cx, cy, r + 3, r * 0.035f, lerp(-half, half, red / most), half, g.red.fade(0.9f));
+        for (int k = 0; k <= marks; k++) {
+            const float v = most * float(k) / float(marks), a = lerp(-half, half, v / most);
+            const bool big = k % small == 0;
+            const Vec2 o = at(cx, cy, a, r - 2), e = at(cx, cy, a, r * (big ? 0.87f : 0.93f));
+            const Colour c = (v >= red - 0.001f ? g.red : white).fade(light);
+            d.line(o.x, o.y, e.x, e.y, big ? r * 0.028f : r * 0.016f, c);
+            const float every = info.miles && q.kind == DialDesign::Speed ? 20 : q.every;
+            if (!big || std::fabs(v / every - std::round(v / every)) > 0.01f) continue;
+            std::string t = std::to_string(int(v + 0.5f));
+            if (q.kind == DialDesign::Fuel) t = v < 0.1f ? "0" : (v > 0.9f ? "1/1" : "1/2");
+            const Vec2 n = at(cx, cy, a, r * 0.68f);
+            d.text(Font::Strong, q.size, n.x, n.y - q.size * 0.40f, t, c, Align::Centre);
         }
-        const Vec2 tip = at(cx, cy, shown, r * 0.82f), tail = at(cx, cy, shown + kPi, r * 0.14f); // the soft shadow of the pointer
-        for (float k : {0.13f, 0.09f, 0.05f}) d.line(tail.x + r * 0.02f, tail.y + r * 0.05f, tip.x + r * 0.02f, tip.y + r * 0.05f, r * k, Colour{0, 0, 0, 0.30f});
+        std::string name;
+        switch (q.kind) {
+            case DialDesign::Speed: name = info.miles ? "mph" : "km/h"; break;
+            case DialDesign::Rpm: name = r > 100 ? "1/min x 1000" : "x1000"; break;
+            case DialDesign::Fuel: name = p.data().engine.electric ? tr("μπαταρία", "battery") : tr("βενζίνη", "fuel"); break;
+            case DialDesign::Temperature: name = tr("νερό °C", "water °C"); break;
+            case DialDesign::Oil: name = tr("λάδι °C", "oil °C"); break;
+            case DialDesign::Volt: name = "VOLT"; break;
+            case DialDesign::Power: name = tr("ισχύς %", "power %"); break;
+        }
+        if (r > 140) d.text(Font::Text, 20, cx, cy - r * 0.32f, name, white.fade(0.8f * light), Align::Centre);
+        else d.text(Font::Text, std::max(r * 0.19f, 12.0f), cx, cy + r * 0.42f, name, white.fade(0.7f), Align::Centre);
+        if (q.kind == DialDesign::Fuel && info.fuel < 0.12f && on) d.disc(cx, cy + r * 0.74f, std::max(r * 0.07f, 5.0f), kAmber);
+        const Vec2 tip = at(cx, cy, shown, r * (g.flat ? 0.88f : 0.82f)), tail = at(cx, cy, shown + kPi, r * 0.14f);
+        if (g.flat) { // drawn: this car has a display
+            d.line(tail.x, tail.y, tip.x, tip.y, r * 0.030f, g.needle);
+            d.disc(cx, cy, r * 0.11f, Colour::hex(0x2A2A2E));
+            continue;
+        }
+        for (float k : {0.13f, 0.09f, 0.05f}) d.line(tail.x + r * 0.02f, tail.y + r * 0.05f, tip.x + r * 0.02f, tip.y + r * 0.05f, r * k, Colour{0, 0, 0, 0.30f}); // the soft shadow of the pointer
         d.shadow(cx - r * 0.13f, cy - r * 0.08f, r * 0.26f, r * 0.26f, Colour{0, 0, 0, 0.6f}, r * 0.13f, r * 0.08f);
-    };
-    const float wide = radians(135), narrow = radians(60);
-    dial(430, 250, 198, wide, info.miles ? 180.0f : 300.0f, 20, 2, 1e9f, 26, m_needle[0], [&](float v) { return int(v + 0.5f) % 40 == 20 && !info.miles ? std::string() : std::to_string(int(v + 0.5f)); });
-    d.text(Font::Text, 21, 430, 188, info.miles ? "mph" : "km/h", white.fade(0.8f * light), Align::Centre);
-    // The red zone moves with the temperature of the engine, as in the real one
-    const float red = lerp(5.5f, 8.0f, smoothstep(0, 1, m_warm * 1.6f));
-    dial(850, 250, 198, wide, 9, 1, 5, red, 38, m_needle[1], [](float v) { return std::to_string(int(v + 0.5f)); });
-    d.text(Font::Text, 19, 850, 188, "1/min x 1000", white.fade(0.8f * light), Align::Centre);
-    d.text(Font::Head, 32, 866, 298, "M", white.fade(light), Align::Centre);
-    for (int i = 0; i < 3; i++) d.box(822 + float(i) * 9, 303, 7, 21, i == 0 ? Colour::hex(0x3AA0E8) : (i == 1 ? Colour::hex(0x1C2F7C) : Colour::hex(0xD8202E)));
-    dial(118, 285, 84, narrow, 1, 0.5f, 2, 1e9f, 19, m_needle[2], [](float v) { return std::string(v < 0.1f ? "0" : (v > 0.9f ? "1/1" : "1/2")); });
-    dial(w - 118, 285, 84, narrow, 150, 50, 2, 130, 19, m_needle[3], [](float v) { return std::to_string(int(v + 0.5f)); });
-    d.text(Font::Text, 16, 118, 322, tr("βενζίνη", "fuel"), white.fade(0.7f), Align::Centre);
-    d.text(Font::Text, 16, w - 118, 322, tr("λάδι °C", "oil °C"), white.fade(0.7f), Align::Centre);
-    if (info.fuel < 0.12f && on) d.disc(118, 346, 6, orange);
-    // Displays in the lower part of the dials: orange on black
-    if (on) {
-        auto lcd = [&](float cx, float y, float lw, const std::string& s) {
-            d.box(cx - lw / 2, y, lw, 30, Colour::hex(0x190900), 4);
-            d.text(Font::Strong, 22, cx, y + 5, s, orange, Align::Centre);
+    }
+    if (g.logoAt.size() == 2) {
+        const float x = g.logoAt[0], y = g.logoAt[1];
+        if (g.logo == "M") {
+            d.text(Font::Head, 32, x + 16, y - 15, "M", white.fade(light), Align::Centre);
+            for (int i = 0; i < 3; i++) d.box(x - 28 + float(i) * 9, y - 10, 7, 21, i == 0 ? Colour::hex(0x3AA0E8) : (i == 1 ? Colour::hex(0x1C2F7C) : Colour::hex(0xD8202E)));
+        } else d.text(Font::Head, 30, x, y - 14, g.logo, g.red, Align::Centre);
+    }
+    if (on) { // displays: numbers in the colour of the car
+        auto lcd = [&](const std::vector<float>& a, const std::string& s) {
+            if (a.size() < 3) return;
+            if (!g.flat) d.box(a[0] - a[2] / 2, a[1], a[2], 30, mix(Colour::hex(0x000000), g.lcd, 0.08f), 4);
+            d.text(Font::Strong, 22, a[0], a[1] + 5, s, g.lcd, Align::Centre);
         };
         const float unit = info.miles ? 0.621371f : 1;
-        lcd(430, 370, 130, format("%06.0f", car.odometer * double(unit)));
-        lcd(430, 405, 92, format("%.1f", double(car.trip * unit)));
-        const Gearbox& g = p.gearbox();
-        lcd(850, 388, 62, g.selector() == Selector::Drive ? std::to_string(std::max(g.gear(), 1)) : (g.selector() == Selector::Reverse ? "R" : "N"));
+        lcd(g.odo, format(g.flat ? "%.0f %s" : "%06.0f", car.odometer * double(unit), info.miles ? "mi" : "km"));
+        lcd(g.trip, format(g.flat ? "TRIP %.1f" : "%.1f", double(car.trip * unit)));
+        const Gearbox& b = p.gearbox();
+        std::string gear = "P";
+        if (b.selector() == Selector::Reverse) gear = "R";
+        if (b.selector() == Selector::Neutral) gear = "N";
+        if (b.selector() == Selector::Drive) gear = p.data().engine.electric ? "D" : std::to_string(std::max(b.gear(), 1));
+        if (g.gear.size() == 3 && g.gear[2] > 65) d.text(Font::Head, 54, g.gear[0], g.gear[1] - 12, gear, g.lcd, Align::Centre);
+        else lcd(g.gear, gear);
+        if (g.speedText.size() == 3) {
+            const float size = g.speedText[2] * 0.62f;
+            d.digits(Font::Head, size, g.speedText[0], g.speedText[1] - size * 0.45f, format("%.0f", double(m_speed)), white, Align::Centre);
+            d.text(Font::Text, 24, g.speedText[0], g.speedText[1] + size * 0.48f, info.miles ? "mph" : "km/h", white.fade(0.6f), Align::Centre);
+        }
+        if (g.fuelBar.size() == 3) {
+            const float x = g.fuelBar[0] - g.fuelBar[2] / 2, y = g.fuelBar[1], lw = g.fuelBar[2];
+            const bool low = info.fuel < 0.12f;
+            d.frame(x, y, lw, 16, g.lcd.fade(0.55f), 4, 2);
+            d.box(x + 4, y + 4, (lw - 8) * saturate(info.fuel), 8, low ? kAmber : (p.data().engine.electric ? kGreen : g.lcd), 2);
+            d.text(Font::Strong, 15, x + lw / 2, y - 18, p.data().engine.electric ? format("%.0f %%", double(info.fuel * 100)) : tr("ΒΕΝΖΙΝΗ", "FUEL"), g.lcd.fade(0.8f), Align::Centre);
+        }
     }
-    // Lamps in the middle
+    // Lamps
     const bool lit = car.indicatorLit();
-    auto arrow = [&](float x, float dir, bool shines) {
+    auto arrow = [&](float x, float y, float dir, bool shines) {
         const Colour c = shines ? kGreen : Colour{1, 1, 1, 0.05f};
-        d.triangle({x + dir * 24, 44}, {x, 26}, {x, 62}, c);
-        d.box(dir > 0 ? x - 16 : x, 36, 16, 16, c);
+        d.triangle({x + dir * 24, y}, {x, y - 18}, {x, y + 18}, c);
+        d.box(dir > 0 ? x - 16 : x, y - 8, 16, 16, c);
     };
-    arrow(612, -1, lit && car.indicatorSide() != 1);
-    arrow(668, 1, lit && car.indicatorSide() != -1);
-    float y = 372;
+    if (g.arrows.size() >= 3) {
+        arrow(g.arrows[0], g.arrows[2], -1, lit && car.indicatorSide() != 1);
+        arrow(g.arrows[1], g.arrows[2], 1, lit && car.indicatorSide() != -1);
+        const bool own = g.arrows.size() == 5;
+        const float x = own ? g.arrows[3] : (g.arrows[0] + g.arrows[1]) / 2, by = own ? g.arrows[4] : g.arrows[2] + 34;
+        if (car.highBeam()) d.disc(x - 11, by, 7, Colour::hex(0x2E7BFF));
+        if (car.lowBeam()) d.disc(x + 11, by, 6, kGreen);
+    }
+    if (g.lamps.size() != 2) return;
+    float y = g.lamps[1];
     auto lamp = [&](const std::string& s, Colour c, bool shines) {
         if (!shines || !on) return;
-        d.frame(640 - 42, y, 84, 28, c, 6, 2);
-        d.text(Font::Strong, 18, 640, y + 7, s, c, Align::Centre);
-        y += 34;
+        d.frame(g.lamps[0] - 38, y, 76, 26, c, 6, 2);
+        d.text(Font::Strong, 17, g.lamps[0], y + 6, s, c, Align::Centre);
+        y += 31;
     };
     lamp("(P)", kRed, p.gearbox().selector() == Selector::Park || p.controls.handBrake > 0.2f);
-    lamp("DSC", kAmber, info.stability != Stability::Full || p.stabilityWorks());
+    lamp(info.car.starts_with("bmw") || info.car.starts_with("mini") ? "DSC" : "ESP", kAmber, info.stability != Stability::Full || p.stabilityWorks());
     lamp("ABS", kAmber, p.absWorks() || !p.controls.abs);
-    if (car.highBeam()) d.disc(640, 90, 9, Colour::hex(0x2E7BFF));
-    if (car.lowBeam()) d.disc(640, 116, 6, kGreen);
 }
 
 void CarScreens::radio(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info) {

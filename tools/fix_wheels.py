@@ -1,5 +1,5 @@
 """Five small cars came with a steering wheel of 22 cm that hung far in front of the driver and did not turn. This gives it its real size, brings it to
-the driver, lets its column reach the dashboard and marks it as the part that turns. Works on data/props/traffic.gcm and .bin; a second run changes nothing"""
+the driver, lets its column reach the dashboard below the instruments and marks it as the part that turns. Works on data/props/traffic.gcm and .bin; a second run changes nothing"""
 import os
 import struct
 
@@ -68,7 +68,8 @@ def main():
             d = q - mid
             h = d @ axis
             s = np.clip((h - 0.45 * deep) / (0.55 * deep), 0, 1)[:, None]  # 1 at the end of the column, which stays in the dashboard
-            part['p'][own] = ((to + d * grow) * (1 - s) + q * s).astype(np.float32)
+            end = to + axis * ((mid - to) @ axis - 0.02) + [0, -0.045, 0] + (d - np.outer(d @ axis, axis))  # straight behind the hub into the dashboard, below the instruments
+            part['p'][own] = ((to + d * grow) * (1 - s) + end * s).astype(np.float32)
             part['c'][own, 3] = np.where(s[:, 0] > 0.5, 0, 5)
             lo, hi = part['p'].min(0), part['p'].max(0)
             g[r + 112:r + 136] = struct.pack('<6f', *lo, *hi)

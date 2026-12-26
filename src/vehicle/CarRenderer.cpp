@@ -152,6 +152,38 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
     extras(folder);
 }
 
+void CarRenderer::initDials(Device& device, GraphicsPipeline& pipelines, AssetManager& assets, GeometryPool& geometry) {
+    m_device = &device, m_pipelines = &pipelines, m_geometry = &geometry;
+    m_pieces = true; // the print is lit like that of the M3
+    m_model = AssetManager::model("cars/dials"); // made by tools/build_dials.py; names: car/part
+    for (const char* t : kTextures) m_textures.push_back(assets.texture(t));
+    for (const ModelPart& s : m_model.parts) {
+        const size_t cut = s.name.find('/');
+        const std::string car = s.name.substr(0, cut), name = s.name.substr(cut + 1);
+        size_t set = size_t(std::find(m_sets.begin(), m_sets.end(), car) - m_sets.begin());
+        if (set == m_sets.size()) m_sets.push_back(car), m_setAxis.push_back({0, 0, 1});
+        if (name == "@") m_setAxis[set] = {s.extra[0], s.extra[1], s.extra[2]};
+        if (!s.indexCount) continue;
+        Part p;
+        p.source = &s;
+        p.set = int(set);
+        p.pivot = {s.extra[0], s.extra[1], s.extra[2]};
+        if (name.ends_with("_glass")) p.kind = Kind::Glass;
+        if (name.starts_with("needle")) p.kind = Kind::Needle, p.wheel = name[6] - '0';
+        m_parts.push_back(p);
+    }
+    pipes(pipelines);
+}
+
+bool CarRenderer::showDials(const std::string& car) {
+    const auto it = std::find(m_sets.begin(), m_sets.end(), car);
+    if (it == m_sets.end()) return false;
+    if (m_set != int(it - m_sets.begin())) m_first = true;
+    m_set = int(it - m_sets.begin());
+    m_dialAxis = m_setAxis[size_t(m_set)];
+    return true;
+}
+
 void CarRenderer::extras(const std::string& folder) { // parts that can be mounted
     static const char* const wheels[4] = {"wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"};
     m_extra = AssetManager::model(folder + "tuning"); // made by tools/build_tuning.py
@@ -524,7 +556,7 @@ void CarRenderer::update(const CarPose& pose, const CarLamps& lamps, bool cut) {
         p.now = local(p, m_pose, m_open);
         p.before = local(p, m_before, cut ? m_open : m_openBefore, !cut);
     }
-    std::copy(m_needle, m_needle + 4, m_needleBefore);
+    std::copy(m_needle, m_needle + 8, m_needleBefore);
     m_openBefore = m_open;
 }
 

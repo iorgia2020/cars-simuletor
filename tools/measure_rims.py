@@ -11,6 +11,26 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 VERTEX = np.dtype([('p', '<f4', 3), ('n', '<i2', 2), ('c', 'u1', 4), ('a', '<f4', 2), ('b', '<f4', 2)])
 
 
+def outline(w):
+    """Middle, axis, radius and half thickness from the outer edge of a wheel."""
+    m, a = (w.min(0) + w.max(0)) / 2, np.array([0, 0.2, 0.98])
+    for _ in range(40):
+        d = w - m
+        f = d - (d @ a)[:, None] * a
+        far = np.linalg.norm(f, axis=1)
+        q = w[far > 0.80 * far.max()]
+        s = np.linalg.lstsq(np.c_[q[:, :2] - m[:2], np.ones(len(q))], q[:, 2] - m[2], rcond=None)[0]
+        a = a + np.array([0, -s[1], 1]) / np.hypot(s[1], 1)
+        a /= np.linalg.norm(a)
+        u = np.cross(a, [1, 0, 0])
+        x, y = (q - m)[:, 0], (q - m) @ u
+        m = m + np.array([1.0, 0, 0]) * (x.min() + x.max()) / 2 + u * (y.min() + y.max()) / 2 + a * np.median((q - m) @ a) * 0.5
+    h = (w - m) @ a
+    far = np.linalg.norm(w - m - h[:, None] * a, axis=1)
+    tube = min(np.ptp(h[far > 0.9 * far.max()]) / 2, 0.0215)
+    return m, a, far.max() - tube, tube
+
+
 def main():
     b = open(os.path.join(ROOT, 'game/data/props/traffic.bin'), 'rb').read()
     g = open(os.path.join(ROOT, 'game/data/props/traffic.gcm'), 'rb').read()
@@ -69,6 +89,8 @@ def main():
         a = np.array([z[4], np.sin(z[3]), np.cos(z[3])])
         a /= np.linalg.norm(a)
         print('%-28s from the noted middle %s  axis %s  radius %.3f  tube %.4f  score %.0f of 2160' % (name + ('' if turns else ' (fixed)'), (z[:3] - c).round(3), a.round(3), z[5], z[6], -best.fun), flush=True)
+        if -best.fun < 1000 and turns:  # an unusual section: the outline of the wheel tells it better
+            z[:3], a, z[5], z[6] = outline(t.reshape(-1, 3))
         lines.append('{{%.4ff, %.4ff, %.4ff}, {%.4ff, %.4ff, %.4ff}, %.4ff, %.4ff}, // %s\n' % (*z[:3], *a, z[5], z[6], name))
     if len(sys.argv) > 1:
         return print(''.join(lines))

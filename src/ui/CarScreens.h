@@ -3,6 +3,9 @@
 #include "ui/MapView.h"
 #include "ui/UiDraw.h"
 #include "vehicle/VehicleSystem.h"
+#include <map>
+#include <string>
+#include <vector>
 
 namespace gcs {
 
@@ -12,7 +15,21 @@ struct ScreenInfo {
     int programme = 1;
     bool automatic = true;
     Stability stability = Stability::Full;
-    bool classic = false; // the BMW M3 (E46): pointers in front of printed scales, a radio with an orange display
+    std::string car;      // its instruments are in data/cars/dials.ini; the M4 has displays
+};
+
+struct DialDesign { // what is printed on the instruments of one car; tools/dial_table.py
+    enum Kind { Speed, Rpm, Fuel, Temperature, Oil, Volt, Power };
+    struct Dial {
+        Kind kind = Speed;
+        float x = 0, y = 0, r = 0, half = 0, most = 1, step = 1, small = 1, every = 1, size = 20;
+        bool inner = false;
+    };
+    std::vector<Dial> dials;
+    Colour text, red, needle, lcd, slope, floor;
+    std::vector<float> odo, trip, gear, fuelBar, speedText, arrows, lamps, logoAt; // empty: not there
+    std::string logo;
+    bool flat = false, warm = false; // a display instead of dials; the red zone moves with the temperature
 };
 
 class CarScreens {
@@ -23,13 +40,16 @@ public:
     void draw(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info, float dt); // inside a frame, before the scene
     uint32_t dial() const { return m_dial.srv; }
     uint32_t middle() const { return m_middle.srv; }
-    const float (&needles() const)[4] { return m_needle; } // of the M3: speed, engine, fuel, oil; radians from the top
+    const float (&needles() const)[8] { return m_needle; } // radians from the top
     void next() { m_view = (m_view + 1) % 2; }
 
 private:
     void instruments(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info);
     void centre(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info);
-    void dials(UiDraw& d, const VehicleSystem& car, const ScreenInfo& info);
+    void dials(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info, const DialDesign& g);
+    float reading(const DialDesign::Dial& q, const VehicleSystem& car, const ScreenInfo& info, float& most) const; // of one dial, and the end of its scale
+    const DialDesign* design(const std::string& car);
+    std::map<std::string, DialDesign> m_designs;
     void radio(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info);
     Device* m_device = nullptr;
     float m_warm = 0; // of the cooling water, 0 cold .. 1
@@ -42,7 +62,8 @@ private:
     Vec2 m_force, m_most;   // g, now and the largest lately
     float m_power = 0, m_torque = 0, m_boost = 0;
     float m_wait = 0;
-    float m_needle[4] = {-2.356f, -2.356f, -1.047f, -1.047f};
+    float m_needle[8] = {-2, -2, -1, -1, -1, -1, -1, -1};
+    std::string m_needlesOf;
 };
 
 } // namespace gcs

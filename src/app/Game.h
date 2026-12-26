@@ -165,6 +165,8 @@ private:
     WorldManager m_world;
     Renderer m_renderer;
     CarRenderer m_detailed[2]; // BMW M4 and BMW M3 (E46)
+    CarRenderer m_dials;         // instruments of the cars that have no detailed model
+    bool m_dialsShown = false;
     CarRenderer& carNow() { return m_detailed[m_shown.id == CarCatalogue::kM3 ? 1 : 0]; }
     const CarRenderer& carNow() const { return m_detailed[m_shown.id == CarCatalogue::kM3 ? 1 : 0]; }
     CarCatalogue m_catalogue;
