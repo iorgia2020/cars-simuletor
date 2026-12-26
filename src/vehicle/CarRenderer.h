@@ -91,11 +91,12 @@ private:
         uint32_t part[4];
         Vec4 wheel;
         uint32_t textures[16];
-        Vec4 rim, rim2, caliper, tips;
+        Vec4 rim, rim2, caliper, tips, kit, kit2;
     };
     bool drawn(const Part& p, bool glass) const { return (p.kind == Kind::Glass) == glass && (p.place == Tune::Count || m_tuning[p.place] == p.option) && (!p.inner || m_broken); }
     void drawAll(int pipe, bool glass, DVec3 origin);
     void bind(const Part& p, const Mat4& world, const Mat4& previous);
+    void extras(const std::string& folder);
     void named(const ModelPart& s); // a model that already comes in pieces
     void pipes(GraphicsPipeline& pipelines);
     void cut(const Part& whole); // the body: into its pieces

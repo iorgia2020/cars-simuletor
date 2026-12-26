@@ -155,11 +155,6 @@ void VehiclePhysics::place(DVec3 position, Quat rotation, float speed) {
     m_acceleration = {};
     if (speed > 3) {
         m_gearbox.select(Selector::Drive, 0);
-        for (int g = m_gearbox.gears(); g > 1; g--)
-            if (speed / m_d.axle[1].tyre.radius * std::fabs(m_gearbox.ratio(g)) * 30 / kPi > std::max(m_d.engine.idle * 2.4f, 1700.0f)) {
-                m_gearbox.engage(g);
-                break;
-            }
         m_engine.speed = clamp(m_wheel[2].spin * m_gearbox.ratio(), 80, m_d.engine.limit * kPi / 30);
     }
 }

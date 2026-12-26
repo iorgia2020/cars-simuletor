@@ -27,12 +27,15 @@ const TunePlace& tunePlace(Tune t) {
         {"cooler", "Intercooler", "Intercooler", false, {{"εργοστασίου", "factory", 0}, {"μεγάλο, μπροστά", "large, at the front", 1350}, {"αγωνιστικό με νερό", "racing, water cooled", 2900}}},
         {"ecu", "Εγκέφαλος (ECU)", "Control unit (ECU)", false, {{"εργοστασίου", "factory", 0}, {"δικό σου πρόγραμμα", "your own programme", 900}}},
         {"gearbox", "Κιβώτιο", "Gearbox", false, {{"εργοστασίου", "factory", 0}, {"κοντές σχέσεις", "short gears", 2100}, {"γρήγορες αλλαγές", "fast changes", 3200}, {"αγωνιστικό σειριακό", "racing, sequential", 12500}}},
+        {"bumper", "Εμπρός προφυλακτήρας", "Front bumper", true, {{"εργοστασίου", "factory", 0}, {"με πτερύγια, ανθρακόνημα", "with wings, carbon fibre", 980}}},
+        {"hood", "Καπό", "Hood", true, {{"εργοστασίου", "factory", 0}, {"ανθρακόνημα", "carbon fibre", 2400}, {"ανθρακόνημα με εξαγωγές αέρα", "carbon fibre with vents", 3300}, {"στο χρώμα, με εξαγωγές αέρα", "painted, with vents", 1700}}},
+        {"fenders", "Φτερά", "Fenders", true, {{"εργοστασίου", "factory", 0}, {"φαρδιά  +25 mm", "wide  +25 mm", 3200}, {"πολύ φαρδιά  +50 mm", "very wide  +50 mm", 6400}}},
     };
     return list[size_t(t)];
 }
 
 bool tuneFits(Tune t, const CarData& data, const std::string& car) {
-    if (tunePlace(t).look) return car == "bmw_m4_competition_2022" || (car == "bmw_m3_e46_2003" && (t == Tune::RimColour || t == Tune::Calipers || t == Tune::Finish || t == Tune::Tint || t == Tune::Tips || t == Tune::Ambient));
+    if (tunePlace(t).look) return car == "bmw_m4_competition_2022" || car == "bmw_m3_e46_2003";
     return !data.engine.electric || (t != Tune::Exhaust && t != Tune::Swap && t != Tune::Charger && t != Tune::Cooler && t != Tune::Ecu && t != Tune::Gearbox);
 }
 
@@ -54,6 +57,11 @@ double tunePrice(const CarTuning& from, const CarTuning& to, const CarData& data
 
 double tuneWorth(const CarTuning& t, const CarData& data) { // the dealer pays little for it
     return tunePrice(CarTuning(), t, data) * 0.35;
+}
+
+Vec2 tunedWider(const CarTuning& t) {
+    static const Vec2 wide[] = {{0, 0}, {0.022f, 0.028f}, {0.042f, 0.056f}};
+    return wide[t[Tune::Fenders]];
 }
 
 float tunedLower(const CarTuning& t) {
@@ -238,6 +246,16 @@ CarData tuned(CarData d, const CarTuning& t) {
         a.camber -= radians(18.0f * lower);
     }
     d.lower += lower;
+    if (t[Tune::Fenders]) { // wheels further out: more grip in bends, more air to push away
+        const Vec2 wide = tunedWider(t);
+        d.axle[0].track += wide.x * 2, d.axle[1].track += wide.y * 2;
+        for (CarData::Axle& a : d.axle) a.tyre.gripY *= 1 + 0.018f * float(t[Tune::Fenders]), a.tyre.gripX *= 1 + 0.008f * float(t[Tune::Fenders]);
+        d.dragArea += 0.012f * float(t[Tune::Fenders]);
+        d.half.x += wide.y;
+    }
+    if (t[Tune::Hood] == 1 || t[Tune::Hood] == 2) d.mass -= 9;
+    if (t[Tune::Hood] >= 2) d.axle[0].lift -= 0.012f; // hot air leaves above instead of below
+    if (t[Tune::Bumper]) d.axle[0].lift -= 0.022f, d.dragArea += 0.006f;
     // Air: pressed down instead of lifted
     if (t[Tune::Splitter]) d.axle[0].lift -= 0.055f, d.dragArea += 0.010f;
     if (t[Tune::Spoiler] == 1) d.axle[1].lift -= 0.050f, d.dragArea += 0.008f;

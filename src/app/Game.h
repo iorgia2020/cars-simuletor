@@ -60,6 +60,7 @@ private:
     // GameFoot.cpp: the player as a person
     CarPlaces carPlaces() const;
     void leaveCar(int side);
+    void enterCar();
     void footChoices();
     void onFoot(float dt);
     bool repairSpot(DVec3& at, float& heading) const;

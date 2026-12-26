@@ -64,7 +64,7 @@ void Game::showCar(const CarLook& look) {
         log::info("car: %s", o.title.c_str());
     } else {
         bool parts = false; // that change the driving
-        for (Tune t : {Tune::Engine, Tune::Exhaust, Tune::Tyres, Tune::Brakes, Tune::Height, Tune::Wheels, Tune::Splitter, Tune::Skirts, Tune::Spoiler, Tune::Diffuser, Tune::Swap, Tune::Charger, Tune::Cooler, Tune::Ecu, Tune::Gearbox}) parts |= look.tuning[t] != m_shown.tuning[t];
+        for (Tune t : {Tune::Engine, Tune::Exhaust, Tune::Tyres, Tune::Brakes, Tune::Height, Tune::Wheels, Tune::Splitter, Tune::Skirts, Tune::Spoiler, Tune::Diffuser, Tune::Swap, Tune::Charger, Tune::Cooler, Tune::Ecu, Tune::Gearbox, Tune::Bumper, Tune::Hood, Tune::Fenders}) parts |= look.tuning[t] != m_shown.tuning[t];
         parts |= look.tuning[Tune::Ecu] && !(look.tuning.ecu == m_shown.tuning.ecu);
         if (parts) mount(o, look.tuning);
     }

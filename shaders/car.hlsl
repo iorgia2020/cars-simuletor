@@ -26,6 +26,8 @@ cbuffer Car : register(b3) {
     float4 cRim2;    // rim: roughness, of its clear coat; roughness of the clear coat of the paint; light through the side windows
     float4 cCaliper;
     float4 cTips;    // exhaust: colour, roughness; below 0: burnt titanium
+    float4 cKit;     // wider wings: front, rear, m; hood: 0 factory, 1 carbon fibre, 2 with vents, 3 painted with vents; 1: this is the hood
+    float4 cKit2;    // wheels: z front, z rear, height
 };
 uint carTexture(int k) { return cTex[k >> 2][k & 3]; }
 
@@ -50,7 +52,20 @@ struct CarPixel {
 };
 
 // Dents: the cabin is stiff and gives way much less than the metal around it
+// Wider wings: the metal around the wheels stands out in a soft bow
+float flare(float3 p) {
+    float3 q = p - float3(0, cKit2.z + 0.05, p.z < 0 ? cKit2.x : cKit2.y);
+    float d = length(q.yz * float2(1, 0.92)), side = smoothstep(0.60, 0.80, abs(p.x)) * smoothstep(0.95, 0.72, p.y);
+    return (p.z < 0 ? cKit.x : cKit.y) * side * smoothstep(0.66, 0.38, d) * (p.x < 0 ? -1 : 1);
+}
+bool flares(CarVertex v) { return cPart.x == 0 && cKit.x > 0 && v.colour.b <= 0.5 && abs(v.position.x) > 0.6; }
+float3 flared(float3 p, float3 n) { // direction of the changed surface
+    float e = 0.02, h = flare(p);
+    float2 slope = float2(flare(p + float3(0, e, 0)) - h, flare(p + float3(0, 0, e)) - h) / e;
+    return normalize(float3(n.x, n.y - n.x * slope.x, n.z - n.x * slope.y));
+}
 float3 dented(CarVertex v) {
+    if (flares(v)) v.position.x += flare(v.position);
     if (cPart.x != 0 || fDamage.x < 0.5) return v.position;
     return v.position + dentPush(v.position) * (v.colour.b > 0.5 ? 0.12 : 1);
 }
@@ -61,6 +76,7 @@ CarPixel vs(CarVertex v) {
     float3 place = dented(v);
     o.world = mul(cWorld, float4(place, 1)).xyz;
     o.shape = octDecode(v.normal);
+    if (flares(v)) o.shape = flared(v.position, o.shape);
     o.normal = mul((float3x3)cWorld, o.shape);
     o.bent = mul((float3x3)cWorld, octDecode(v.bent));
     float open = sq(v.colour.r);
@@ -225,7 +241,26 @@ Finish finishOf(CarPixel i, float3 n, float viewDistance) {
     float2 uv = i.data.zw;
     Box box = boxOf(p, n);
     float close = 1 - smoothstep(3.0, 9.0, viewDistance);
-    if (m == M_PAINT) {
+    float vent = 0;
+    if (cKit.w > 0.5 && cKit.z > 0.5 && m == M_PAINT && n.y > 0.35) { // another hood
+        if (cKit.z < 2.5) m = M_CARBON, f.coat = 1, f.coatRoughness = cRim2.z, f.metal = 0, f.roughness = 0.42, f.specular = 0.5;
+        if (cKit.z > 1.5) { // two fields of slots that lead the hot air away
+            float2 q = float2(abs(p.x) - 0.33, p.z + 1.36);
+            q.x += q.y * 0.18;
+            float field = smoothstep(0.004, 0.0, abs(q.x) - 0.105 + max(abs(q.y) - 0.10, 0) * 0.4) * smoothstep(0.004, 0.0, abs(q.y) - 0.135);
+            float t = frac((q.y + 0.135) / 0.054);
+            vent = field * smoothstep(0.30, 0.36, t) * smoothstep(0.98, 0.92, t);
+            float lip = field * smoothstep(0.0, 0.06, t) * smoothstep(0.34, 0.28, t);
+            f.normal = normalize(n + lip * float3(0, 0, (t - 0.17) * 2.6));
+        }
+    }
+    if (vent > 0.5) {
+        f.albedo = 0.004;
+        f.coat = 0;
+        f.metal = 0;
+        f.specular = 0.1;
+        f.roughness = 0.9;
+    } else if (m == M_PAINT) {
         f.albedo = cPaint.rgb;
         f.flakes = cPaint.w;
         f.roughness = cFlop.w;

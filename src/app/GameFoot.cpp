@@ -31,8 +31,14 @@ void Game::leaveCar(int side) {
     if (m_missions.closedRoad()) return m_ui.message(tr("Στον αγώνα μένεις στο αυτοκίνητο", "Stay in the car during the race"), 2);
     if (!m_foot.leave(m_vehicle, carPlaces(), side)) return m_ui.message(tr("Δεν υπάρχει χώρος να ανοίξει η πόρτα", "There is no room to open the door"), 3);
     m_vehicle.select(Selector::Park);
+    if (other()) m_foot.hurry(), m_ui.black(1);
     if (m_fuel.who) endFuel();
     m_cut = true;
+}
+
+void Game::enterCar() {
+    m_foot.enter(m_vehicle, carPlaces());
+    if (other() && m_foot.stage() == OnFoot::Stage::Entering) m_foot.hurry(), m_ui.black(1);
 }
 
 bool Game::inCabin() const { return m_cameraOnCar && m_view.inside() && !m_foot.outside(); }
@@ -110,7 +116,7 @@ void Game::footChoices() {
         if (m_vehicle.fuel < 0.25f && m_vehicle.cylinders() > 0) repair(RoadsideRepair::Kind::Fuel, 0, tr("Βάλε 5 λίτρα από το μπιτόνι", "Pour in 5 litres from the can"));
     } else {
         m_footTitle = side && p.x < 0 ? tr("Αριστερά", "The left side") : tr("Δεξιά", "The right side");
-        add(tr("Μπες στο αυτοκίνητο", "Get in"), "", [this] { m_foot.enter(m_vehicle, carPlaces()); });
+        add(tr("Μπες στο αυτοκίνητο", "Get in"), "", [this] { enterCar(); });
         door(p.x > 0);
     }
     if (wheel >= 0) {
@@ -217,7 +223,7 @@ void Game::onFoot(float dt) {
             const bool beside = std::fabs(p.x) > c.half - 0.2f && std::fabs(p.x) < c.half + 1.5f && p.z > c.eye.z - 1.3f && p.z < c.eye.z + 1.2f;
             if (beside && !m_footMenu && m_vehicle.hoist <= 0) {
                 m_footPrompt = tr("Μπες στο αυτοκίνητο", "Get in");
-                if (pressed(Action::Use)) m_foot.enter(m_vehicle, c);
+                if (pressed(Action::Use)) enterCar();
             }
         }
     }

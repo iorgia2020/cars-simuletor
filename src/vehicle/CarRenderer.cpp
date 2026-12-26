@@ -113,6 +113,13 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
                 p.wheel = w;
                 m_wheelCentre[w] = p.pivot;
             }
+        if (s.name.starts_with("left_door") || s.name.starts_with("right_door")) { // tools/cut_doors.py
+            p.piece = s.name[0] == 'l' ? CarPiece::DoorLeft : CarPiece::DoorRight;
+            if (s.name.ends_with("_glass")) p.kind = Kind::Glass;
+            m_hinge[int(p.piece)] = {true, {p.piece == CarPiece::DoorLeft ? -0.845f : 0.845f, 0.55f, -0.715f}, {p.piece == CarPiece::DoorLeft ? 0.03f : -0.03f, 1, 0}, p.piece == CarPiece::DoorLeft ? -1.10f : 1.10f};
+            m_parts.push_back(p);
+            continue;
+        }
         if (s.name == "body" || p.kind == Kind::Glass) {
             cut(p);
             continue;
@@ -134,12 +141,19 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
     }
     m_axis = markerDirection("steering_axis");
     pipes(pipelines);
-    if (m_pieces) return;
+    if (m_pieces) return extras(folder);
     m_hinge[int(CarPiece::Hood)] = {true, {0, 0.95f, -0.80f}, {1, 0, 0}, 0.90f};
     m_hinge[int(CarPiece::Trunk)] = {true, {0, 1.02f, 1.74f}, {1, 0, 0}, -1.05f};
+    extras(folder);
+}
+
+void CarRenderer::extras(const std::string& folder) { // parts that can be mounted
+    static const char* const wheels[4] = {"wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"};
     m_extra = AssetManager::model(folder + "tuning"); // made by tools/build_tuning.py
     static const struct { const char* name; Tune place; int option; CarPiece piece; } extras[] = {
-        {"splitter", Tune::Splitter, 1, CarPiece::FrontBumper}, {"skirts", Tune::Skirts, 1, CarPiece::Body}, {"lip", Tune::Spoiler, 1, CarPiece::Trunk}, {"wing", Tune::Spoiler, 2, CarPiece::Trunk}, {"diffuser", Tune::Diffuser, 1, CarPiece::RearBumper}};
+        {"splitter", Tune::Splitter, 1, CarPiece::FrontBumper}, {"skirts", Tune::Skirts, 1, CarPiece::Body}, {"lip", Tune::Spoiler, 1, CarPiece::Trunk}, {"wing", Tune::Spoiler, 2, CarPiece::Trunk}, {"diffuser", Tune::Diffuser, 1, CarPiece::RearBumper},
+        {"canards", Tune::Bumper, 1, CarPiece::FrontBumper}, {"cooler1", Tune::Cooler, 1, CarPiece::Body}, {"cooler2", Tune::Cooler, 2, CarPiece::Body}, {"super", Tune::Charger, 1, CarPiece::Body}, {"turbo", Tune::Charger, 2, CarPiece::Body}, {"turbos", Tune::Charger, 3, CarPiece::Body},
+        {"swap1", Tune::Swap, 1, CarPiece::Body}, {"swap2", Tune::Swap, 2, CarPiece::Body}, {"swap3", Tune::Swap, 3, CarPiece::Body}, {"swap4", Tune::Swap, 4, CarPiece::Body}, {"swap5", Tune::Swap, 5, CarPiece::Body}};
     for (const ModelPart& s : m_extra.parts) {
         Part p;
         p.source = &s;
@@ -167,6 +181,16 @@ void CarRenderer::named(const ModelPart& s) {
         if (name == q.name) p.piece = q.piece;
     for (int w = 0; w < 4; w++)
         if (name == wheels[w]) p.kind = Kind::Wheel, p.wheel = w, m_wheelCentre[w] = p.pivot;
+    if (p.kind == Kind::Wheel) { // the rim is a part of its own
+        Part rim = p;
+        rim.place = Tune::Wheels;
+        for (uint32_t i = 0; i + 2 < s.indexCount; i += 3) {
+            const uint32_t* t = &m_model.indices[s.firstIndex + i];
+            auto& to = materialOf(m_model.vertices[s.firstVertex + t[0]]) == kRim ? rim.indices : p.indices;
+            to.insert(to.end(), t, t + 3);
+        }
+        m_parts.push_back(rim);
+    }
     if (p.kind == Kind::Body) {
         Vec3 lo = s.lo, hi = s.hi;
         m_middleOf[int(p.piece)] = (lo + hi) * 0.5f, m_halfOf[int(p.piece)] = (hi - lo) * 0.5f;
@@ -459,6 +483,9 @@ void CarRenderer::bind(const Part& p, const Mat4& world, const Mat4& previous) {
     c.tips = m_tuning[Tune::Tips] == 0 ? Vec4{0.16f, 0.155f, 0.15f, 0.24f} : (m_tuning[Tune::Tips] == 1 ? Vec4{0.018f, 0.018f, 0.019f, 0.16f} : Vec4{0, 0, 0, -0.20f}); // below 0: burnt titanium
     c.part[0] = p.kind == Kind::Wheel ? 1 : (p.kind == Kind::Steering ? 2 : 0);
     c.part[2] = m_pieces ? 1 : 0; // the BMW M3 (E46)
+    const Vec2 wide = tunedWider(m_tuning);
+    c.kit = {wide.x, wide.y, float(m_tuning[Tune::Hood]), p.piece == CarPiece::Hood ? 1.0f : 0.0f};
+    c.kit2 = {m_wheelCentre[0].z, m_wheelCentre[2].z, m_wheelCentre[0].y, 0};
     if (p.kind == Kind::Wheel) {
         const CarPose::Wheel& w = m_pose.wheel[p.wheel];
         c.wheel = {smoothstep(12.0f, 45.0f, std::fabs(w.speed)), w.discHeat * w.discHeat * 6.0f, 0, 0};

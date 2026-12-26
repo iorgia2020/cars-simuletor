@@ -494,7 +494,10 @@ void UIManager::tunePage(UiContext& c, float x, float y, float w, float bottom) 
     place(Tune::RimColour, Side::Wheel);
     place(Tune::Calipers, Side::Wheel);
     place(Tune::Tint, Side::Flank);
+    place(Tune::Hood, Side::Front);
+    place(Tune::Bumper, Side::Front);
     place(Tune::Splitter, Side::Front);
+    place(Tune::Fenders, Side::Flank);
     place(Tune::Skirts, Side::Flank);
     place(Tune::Spoiler, Side::Rear);
     place(Tune::Diffuser, Side::Rear);

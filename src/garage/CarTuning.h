@@ -7,7 +7,7 @@
 
 namespace gcs {
 
-enum class Tune { Engine, Exhaust, Tyres, Brakes, Height, Wheels, RimColour, Calipers, Finish, Tint, Splitter, Skirts, Spoiler, Diffuser, Tips, Ambient, Swap, Charger, Cooler, Ecu, Gearbox, Count };
+enum class Tune { Engine, Exhaust, Tyres, Brakes, Height, Wheels, RimColour, Calipers, Finish, Tint, Splitter, Skirts, Spoiler, Diffuser, Tips, Ambient, Swap, Charger, Cooler, Ecu, Gearbox, Bumper, Hood, Fenders, Count };
 constexpr int kTunes = int(Tune::Count);
 
 struct EcuMap { // programme of the engine's control unit that the player has written
@@ -52,6 +52,7 @@ double tunePrice(const CarTuning& from, const CarTuning& to, const CarData& data
 double tuneWorth(const CarTuning& t, const CarData& data);
 CarData tuned(CarData data, const CarTuning& t);
 float steadyTorque(const EngineData& e, float rpm); // Nm at full throttle when the boost is there
+Vec2 tunedWider(const CarTuning& t); // m, how much the wings stand out: front, rear
 float tunedLower(const CarTuning& t); // m, how much the body is lower
 
 } // namespace gcs

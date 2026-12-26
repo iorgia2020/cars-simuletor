@@ -33,6 +33,7 @@ public:
     bool leave(VehicleSystem& car, const CarPlaces& places, int side = 0);
     void enter(VehicleSystem& car, const CarPlaces& places);
     void reset(VehicleSystem& car); // back in the seat at once
+    void hurry() { m_t = m_stage == Stage::Leaving ? 1.0f : 0.0f, m_open.door[m_side > 0] = 1; } // leaving and entering while the picture is dark: this car's doors do not open
     void put(VehicleSystem& car, DVec3 feet, float heading); // on foot at this place at once
     // Works at a place until rest() is called. how: "crouch", "bend", "stand", "table"
     void work(const std::string& how, DVec3 feet, float heading);

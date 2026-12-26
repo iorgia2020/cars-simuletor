@@ -433,7 +433,7 @@ def engine(B, box, turned):
             a = k * 2.094 + 0.5
             make(out(tube([c + [0.062 * np.cos(a), 0.010, 0.062 * np.sin(a)], c + [0.062 * np.cos(a), 0.034, 0.062 * np.sin(a)]], 0.0085, 6)), 'CHROME')
         rows = []
-        for z in np.linspace(-1.98, -0.80, 40):
+        for z in np.linspace(-1.70, -0.80, 32):  # further ahead are the headlamps
             bump = 0.14 * np.exp(-((z + 1.3655) / 0.24) ** 4)
             rows.append([(s * (0.70 - 0.0), 0.72, z), (s * (0.665 - bump * 0.4), 0.70, z), (s * (0.600 - bump), 0.60, z), (s * (0.560 - bump), 0.36, z), (s * 0.44, 0.20, z)])
         make(sheet(rows, (0, 0.9, -1.4)), 'PAINT')

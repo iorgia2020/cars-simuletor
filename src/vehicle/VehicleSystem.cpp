@@ -69,6 +69,15 @@ void VehicleSystem::roll(float speed) {
     if (!m_ready || speed < 3) return;
     m_physics.engine().reset(true);
     m_physics.place(m_new.position, m_new.rotation, speed);
+    const CarData& d = m_physics.data();
+    Gearbox& box = m_physics.gearbox();
+    const float wheel = speed / d.axle[1].tyre.radius;
+    for (int g = box.gears(); g > 1; g--) // the gear in which it would drive now
+        if (const float turns = wheel * std::fabs(box.ratio(g)); turns * 30 / kPi > std::max(d.engine.idle * 2.4f, 1700.0f)) {
+            box.engage(g);
+            m_physics.engine().speed = turns;
+            break;
+        }
     m_hold = false;
     m_old = m_new = m_pose = capture();
 }

@@ -1,6 +1,7 @@
-"""Makes the parts that can be mounted on the BMW M4: front splitter, side skirts, two spoilers, rear diffuser and three rims.
-They follow the measured body of car.gcm, so they lie on it without gaps. Writes game/data/cars/bmw_m4_competition_2022/tuning.gcm.
-usage: build_tuning.py [rays per point]"""
+"""Makes the parts that can be mounted on the BMW M4 and the BMW M3 (E46): front splitter and wings on the bumper, side skirts, two spoilers,
+rear diffuser, three rims, intercoolers, for the M3 also superchargers, turbochargers and other engines under the hood.
+They follow the measured body of car.gcm, so they lie on it without gaps. Writes game/data/cars/<car>/tuning.gcm.
+usage: build_tuning.py [rays per point] [m3|m4]"""
 import os
 import re
 import struct
@@ -12,7 +13,9 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import raytrace  # noqa: E402
 
-CAR = os.path.join(ROOT, 'game', 'data', 'cars', 'bmw_m4_competition_2022')
+CARS = os.path.join(ROOT, 'game', 'data', 'cars')
+CAR = ''  # chosen in main()
+E46 = False
 MAT = {m: i for i, m in enumerate(re.findall(r'^CAR_MATERIAL\((\w+)\)', open(os.path.join(ROOT, 'shaders', 'carmaterials.inc')).read(), re.M))}
 VERTEX = np.dtype([('p', '<f4', 3), ('n', '<i2', 2), ('c', 'u1', 4), ('a', '<f4', 2), ('b', '<f4', 2)])
 
@@ -115,8 +118,14 @@ def bezier(points, n):
 
 class Body:
     def __init__(self, parts):
-        v, i, _ = parts['body']
-        self.p, self.t, self.m = v['p'].astype(float), i, v['c'][:, 1]
+        p, t, m, n = [], [], [], 0  # the body with everything that is closed on it
+        for name in ('body', 'hood', 'trunk', 'bumper_f', 'bumper_r', 'door_l', 'door_r'):
+            if name in parts:
+                v, i, _ = parts[name]
+                p.append(v['p'].astype(float)), t.append(i + n), m.append(v['c'][:, 1])
+                n += len(v)
+        self.p, self.t, self.m = np.concatenate(p), np.concatenate(t), np.concatenate(m)
+        i = self.t
         self.box, self.link, order = raytrace.build_bvh(self.p[i].astype(np.float32))
         self.tri = self.p[i][order].astype(np.float32)
 
@@ -130,7 +139,7 @@ class Body:
 
     def trunk_edge(self, x):
         """z of the edge where the boot lid falls down to the lamps"""
-        z = np.arange(2.02, 2.50, 0.004)
+        z = np.arange(2.02, 2.34 if E46 else 2.50, 0.004)
         h = np.array([self.top(x, q) or 0 for q in z])
         fall = np.nonzero((h[:-1] - h[1:] > 0.012) | (h[1:] < 0.93))[0]
         return z[fall[0]] if len(fall) else z[-1]
@@ -149,12 +158,13 @@ def smoothstep(a, b, x):
 
 
 def splitter(body):
-    low = body.p[(body.p[:, 1] < 0.21) & (body.p[:, 2] < -1.5)]
-    xs = np.arange(-0.90, 0.901, 0.03)
+    half, up = (0.795, 0.020) if E46 else (0.905, 0.0)
+    low = body.p[(body.p[:, 1] < (0.235 if E46 else 0.21)) & (body.p[:, 2] < -1.5)]
+    xs = np.arange(-half + 0.005, half - 0.004, 0.03)
     q = [(x, low[np.abs(low[:, 0] - x) < 0.03][:, 2].min()) for x in xs if (np.abs(low[:, 0] - x) < 0.03).any()]
     q = np.array(q)
     line = even_curve(q[:, 0], q[:, 1])
-    x = np.linspace(-0.905, 0.905, 121)
+    x = np.linspace(-half, half, 121)
     path = np.c_[x, line(x)]
     way = np.gradient(path, axis=0)
     way /= np.linalg.norm(way, axis=1, keepdims=True)
@@ -163,19 +173,19 @@ def splitter(body):
     s = Shape()
     rows = []
     for i in range(len(x)):
-        end = smoothstep(0.905, 0.80, abs(x[i]))
-        reach, back, lift = 0.020 + 0.042 * end, 0.16, 0.030 * (1 - smoothstep(0.93, 0.80, abs(x[i])))
+        end = smoothstep(half, half - 0.105, abs(x[i]))
+        reach, back, lift = 0.020 + 0.042 * end, 0.16, 0.030 * (1 - smoothstep(half + 0.025, half - 0.105, abs(x[i])))
         profile = [(-back, 0.1515), (reach - 0.014, 0.1440 + lift), (reach - 0.004, 0.1425 + lift), (reach, 0.1385 + lift), (reach - 0.003, 0.1345 + lift), (reach - 0.012, 0.1325 + lift), (-back, 0.1380)]
-        rows.append([(path[i, 0] + out[i, 0] * a, y, path[i, 1] + out[i, 1] * a) for a, y in profile])
+        rows.append([(path[i, 0] + out[i, 0] * a, y + up, path[i, 1] + out[i, 1] * a) for a, y in profile])
     s.grid(rows, 'CARBON')
     s.outward()
     # small wings at the ends that lead the air around the wheels
     for side in (-1, 1):
-        z = line(0.87)
-        plate(s, [(z - 0.055, 0.150), (z + 0.12, 0.146), (z + 0.125, 0.172), (z + 0.09, 0.212), (z + 0.055, 0.218), (z - 0.03, 0.180)][::side], 0.006, side * 0.918, 'CARBON')
+        z = line(half - 0.035)
+        plate(s, [(a, b + up) for a, b in [(z - 0.055, 0.150), (z + 0.12, 0.146), (z + 0.125, 0.172), (z + 0.09, 0.212), (z + 0.055, 0.218), (z - 0.03, 0.180)][::side]], 0.006, side * (half + 0.013), 'CARBON')
     # two thin steel rods hold it at the bumper
     for side in (-1, 1):
-        a, b = np.array([side * 0.30, 0.143, line(0.30) - 0.030]), np.array([side * 0.30, 0.262, line(0.30) + 0.035])
+        a, b = np.array([side * 0.30, 0.143 + up, line(0.30) - 0.030]), np.array([side * 0.30, 0.262 + up * 1.5, line(0.30) + (0.012 if E46 else 0.035)])
         rod(s, a, b, 0.0032, 'ALU')
     return s
 
@@ -194,15 +204,16 @@ def rod(s, a, b, r, material, n=10):
 
 def skirts(body):
     s = Shape()
-    z = np.linspace(-1.00, 0.99, 90)
+    z0, z1, wide, up = (-0.93, 0.91, 0.795, 0.022) if E46 else (-1.00, 0.99, 0.918, 0.0)
+    z = np.linspace(z0, z1, 90)
     for side in (-1, 1):
         rows = []
         for q in z:
-            y = 0.1545 + (q + 1) * 0.0062
-            ends = smoothstep(-1.0, -0.86, q)
-            fin = 0.062 * smoothstep(0.62, 0.93, q)
-            out = 0.918 + 0.034 * ends
-            profile = [(0.78, y), (out - 0.010, y - 0.001), (out - 0.004, y + 0.004 + fin * 0.8), (out - 0.001, y + 0.010 + fin), (out + 0.003, y + 0.010 + fin), (out + 0.004, y - 0.004), (out - 0.004, y - 0.010), (0.78, y - 0.009)]
+            y = 0.1545 + up + (q + 1) * 0.0062
+            ends = smoothstep(z0, z0 + 0.14, q)
+            fin = 0.062 * smoothstep(z1 - 0.37, z1 - 0.06, q)
+            out = wide + (0.052 if E46 else 0.034) * ends
+            profile = [(wide - 0.138, y), (out - 0.010, y - 0.001), (out - 0.004, y + 0.004 + fin * 0.8), (out - 0.001, y + 0.010 + fin), (out + 0.003, y + 0.010 + fin), (out + 0.004, y - 0.004), (out - 0.004, y - 0.010), (0.78, y - 0.009)]
             rows.append([(side * a, h, q) for a, h in profile])
         at = len(s.p)
         s.grid(rows, 'CARBON')
@@ -211,13 +222,14 @@ def skirts(body):
 
 
 def lip(body):
-    xs = np.linspace(-0.72, 0.72, 97)
-    probe = np.linspace(-0.70, 0.70, 57)
+    w = 0.605 if E46 else 0.725
+    xs = np.linspace(-w + 0.005, w - 0.005, 97)
+    probe = np.linspace(-w + 0.025, w - 0.025, 57)
     edge = even_curve(probe, np.array([body.trunk_edge(q) for q in probe]))
     s, rows = Shape(), []
     for x in xs:
         e = edge(x) - 0.006
-        k = max(1 - (abs(x) / 0.725) ** 7, 0.02)
+        k = max(1 - (abs(x) / w) ** 7, 0.02)
         top = [body.top(x, e + d) for d in (-0.085, -0.055, -0.025, -0.002)]
         top = [q if q is not None else 1.0 for q in top]
         h = 0.034 * k
@@ -231,15 +243,16 @@ def lip(body):
 
 def wing(body):
     s = Shape()
-    chord, middle, height, angle = 0.265, 2.235, 1.268, np.radians(9)
+    chord, middle, height, angle = (0.255, 2.120, 1.235, np.radians(9)) if E46 else (0.265, 2.235, 1.268, np.radians(9))
+    dz, dy, half = middle - 2.235, height - 1.268, 0.70 if E46 else 0.755
     # section of the wing: the flat side is above, the curved side below
     t = (1 - np.cos(np.linspace(0, np.pi, 23))) / 2
     thick = 5 * 0.115 * (0.2969 * np.sqrt(t) - 0.1260 * t - 0.3516 * t ** 2 + 0.2843 * t ** 3 - 0.1036 * t ** 4)
     camber = -0.075 * 4 * t * (1 - t)
     loop = np.r_[np.c_[t, camber + thick], np.c_[t, camber - thick][-2:0:-1]]
     rows = []
-    for x in np.linspace(-0.755, 0.755, 61):
-        c = chord * (1 - 0.10 * (abs(x) / 0.755) ** 3)
+    for x in np.linspace(-half, half, 61):
+        c = chord * (1 - 0.10 * (abs(x) / half) ** 3)
         a = angle + np.radians(4) * smoothstep(0.42, 0.60, abs(x)) * -1
         q = np.c_[(loop[:, 0] - 0.5) * c, loop[:, 1] * c]
         z = q[:, 0] * np.cos(a) - q[:, 1] * np.sin(a) * -1 * 0
@@ -252,17 +265,17 @@ def wing(body):
         r = 0.018
         corner = lambda cz, cy, a: [(cz + r * np.cos(np.radians(a + b)), cy + r * np.sin(np.radians(a + b))) for b in (0, 22.5, 45, 67.5, 90)]
         o = corner(z1 - r, y1 - r, 0) + corner(z0 + 0.05, y1 - r - 0.012, 90) + corner(z0 + r, y0 + 0.045, 180) + corner(z1 - 0.05, y0 + r, 270)
-        plate(s, o, 0.006, side * 0.758, 'CARBON')
+        plate(s, o, 0.006, side * (half + 0.003), 'CARBON')
         x = side * 0.36  # supports: cut from aluminium, they stand on the boot lid
-        foot = [(q, body.top(x, q)) for q in (2.010, 2.055, 2.100, 2.145)]
-        front = bezier([(2.030, foot[0][1] - 0.004), (2.060, 1.14), (2.120, 1.18), (2.165, height - 0.018)], 14)
-        rear = bezier([(2.255, height - 0.012), (2.215, 1.17), (2.165, 1.13), (2.140, foot[3][1] - 0.004)], 14)
+        foot = [(q, body.top(x, q)) for q in (2.010 + dz, 2.055 + dz, 2.100 + dz, 2.145 + dz)]
+        front = bezier([(2.030 + dz, foot[0][1] - 0.004), (2.060 + dz, 1.14 + dy), (2.120 + dz, 1.18 + dy), (2.165 + dz, height - 0.018)], 14)
+        rear = bezier([(2.255 + dz, height - 0.012), (2.215 + dz, 1.17 + dy), (2.165 + dz, 1.13 + dy), (2.140 + dz, foot[3][1] - 0.004)], 14)
         plate(s, np.r_[front, rear], 0.010, x, 'GLOSS', 0.0018)
         base = np.array([(q, y) for q, y in foot])  # plate on the lid
         at = len(s.p)
         s.grid([[(x + d, y + up, q) for q, y in base] + [(x + d, y - 0.003, q) for q, y in base[::-1]] for d, up in ((-0.026, 0.001), (-0.024, 0.004), (0.024, 0.004), (0.026, 0.001))], 'GLOSS')
         s.outward(at)
-        for q in (2.030, 2.125):
+        for q in (2.030 + dz, 2.125 + dz):
             y = np.interp(q, base[:, 0], base[:, 1])
             for d in (-0.017, 0.017):
                 a = np.array([x + d, y + 0.003, q])
@@ -272,6 +285,8 @@ def wing(body):
 
 def diffuser(body):
     """lies below the rising floor behind the axle, between the exhausts"""
+    if E46:
+        return diffuser_e46()
     s = Shape()
     floor = [(2.05, 0.172), (2.12, 0.177), (2.19, 0.191), (2.25, 0.212), (2.31, 0.241), (2.36, 0.262), (2.41, 0.272), (2.440, 0.276)]
     under = lambda z: np.interp(z, [q[0] for q in floor], [q[1] for q in floor])
@@ -289,6 +304,197 @@ def diffuser(body):
         top = np.c_[z - r * (z - 2.05) / 0.39, under(z) + 0.003]
         low = [(2.452 - r, 0.262), (2.456 - r, 0.215), (2.450 - r, 0.178), (2.430 - r, 0.158), (2.36, 0.146), (2.22, 0.150), (2.12, 0.160)]
         plate(s, np.r_[top, low], 0.007, x, 'CARBON')
+    return s
+
+
+def diffuser_e46():
+    """a tray that rises below the bumper, fins between the pairs of exhausts and beside them"""
+    s = Shape()
+    path = [(1.90, 0.196), (2.00, 0.196), (2.08, 0.202), (2.15, 0.214), (2.21, 0.230), (2.255, 0.243), (2.285, 0.250)]
+    rows = []
+    for x in np.linspace(-0.62, 0.62, 61):
+        k = 0.055 * (abs(x) / 0.62) ** 3
+        lift = 0.012 * smoothstep(0.19, 0.24, abs(x)) * smoothstep(0.40, 0.35, abs(x))  # room for the exhausts
+        low = [(z - k * (z - 1.90) / 0.385, y - lift * smoothstep(2.1, 2.25, z)) for z, y in path]
+        rows.append([(x, y, z) for z, y in low + [(low[-1][0] + 0.006, low[-1][1] + 0.004), (low[-1][0] + 0.002, low[-1][1] + 0.010)] + [(z, y + 0.008) for z, y in low[-2::-1]]])
+    s.grid(rows, 'CARBON')
+    s.outward()
+    for x in (-0.55, -0.45, -0.17, -0.085, 0.0, 0.085, 0.17, 0.45, 0.55):
+        k = 0.055 * (abs(x) / 0.62) ** 3
+        zz = np.array([1.93, 2.02, 2.10, 2.16, 2.21, 2.25, 2.280])
+        top = np.c_[zz - k * (zz - 1.90) / 0.385, np.interp(zz, [q[0] for q in path], [q[1] for q in path]) + 0.003]
+        low = [(2.297 - k, 0.238), (2.302 - k, 0.205), (2.292 - k, 0.176), (2.26 - k, 0.164), (2.14, 0.160), (2.00, 0.172)]
+        plate(s, np.r_[top, low], 0.006, x, 'CARBON')
+    return s
+
+
+def canards(body):
+    """two small wings on each side of the front bumper"""
+    s = Shape()
+    a, b = (-1.965, -1.70) if E46 else (-2.12, -1.80)
+    for side in (-1, 1):
+        for n, (y0, rise, reach) in enumerate(((0.285, 0.050, 0.048), (0.395, 0.045, 0.038))):
+            rows = []
+            for t in np.linspace(0, 1, 26):
+                z = a + (b - a) * (t if n == 0 else 0.10 + 0.86 * t)
+                y = y0 + rise * t ** 1.5
+                d = body.hit((side * 1.6, y, z), (-side, 0, 0))
+                x = 1.6 - d if d is not None else 0.0
+                if x < 0.45:
+                    continue
+                w = reach * min(t / 0.45, 1) ** 0.7 + 0.004
+                rows.append([(side * q, y + h, z) for q, h in ((x - 0.012, -0.002), (x + w - 0.002, -0.002), (x + w, 0.0), (x + w, 0.009), (x + w - 0.003, 0.009), (x + w - 0.004, 0.003), (x - 0.012, 0.0025))])
+            if len(rows) > 3:
+                at = len(s.p)
+                s.grid(rows, 'CARBON')
+                s.outward(at)
+    return s
+
+
+def block(s, lo, hi, material, bevel=0.004):
+    lo, hi = np.array(lo, float), np.array(hi, float)
+    x0, y0, z0 = lo
+    x1, y1, z1 = hi
+    e = min(bevel, (hi - lo).min() * 0.4)
+    ring = lambda z, i: [(x0 + i, y0 + i + e, z), (x0 + i + e, y0 + i, z), (x1 - i - e, y0 + i, z), (x1 - i, y0 + i + e, z), (x1 - i, y1 - i - e, z), (x1 - i - e, y1 - i, z), (x0 + i + e, y1 - i, z), (x0 + i, y1 - i - e, z)]
+    at = len(s.p)
+    s.grid([ring(z0, e), ring(z0 + e, 0), ring(z1 - e, 0), ring(z1, e)], material, smooth=0.8)
+    s.outward(at)
+
+
+def pipe(s, points, r, material, n=60, sides=20):
+    """a bent pipe through the points"""
+    p = np.asarray(points, float)
+    t = np.linspace(0, len(p) - 1, n)
+    q = []
+    for u in t:  # Catmull-Rom
+        i = min(int(u), len(p) - 2)
+        f = u - i
+        a, b, c, d = p[max(i - 1, 0)], p[i], p[i + 1], p[min(i + 2, len(p) - 1)]
+        q.append(0.5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f * f + (3 * b - a - 3 * c + d) * f ** 3))
+    q = np.array(q)
+    way = np.gradient(q, axis=0)
+    way /= np.linalg.norm(way, axis=1, keepdims=True)
+    u = np.cross(way[0], [0, 1, 0.1])
+    rows = []
+    ang = np.arange(sides) * 2 * np.pi / sides
+    for i in range(n):
+        u = u - way[i] * (u @ way[i])
+        u /= np.linalg.norm(u)
+        v = np.cross(way[i], u)
+        rows.append(q[i] + r * (np.cos(ang)[:, None] * u + np.sin(ang)[:, None] * v))
+    at = len(s.p)
+    s.grid(rows, material)
+    s.outward(at)
+
+
+def turnedz(s, profile, at, material, sides=36):
+    """turned around an axis along z: (radius, z) from front to back"""
+    a = np.arange(sides) * 2 * np.pi / sides
+    k = len(s.p)
+    s.grid([np.c_[at[0] + r * np.cos(a), at[1] + r * np.sin(a), np.full(sides, at[2] + z)] for r, z in profile], material)
+    s.outward(k)
+
+
+def intercooler(size):
+    """core with fins behind the opening of the bumper, tanks at its ends"""
+    s = Shape()
+    z = -1.925 if E46 else -2.045
+    w, y0, y1 = (0.34, 0.222, 0.415) if E46 else (0.40, 0.235, 0.420)
+    if size == 1:
+        y0 += 0.03
+    block(s, (-w, y0, z), (w, y1, z + 0.055), 'PLASTIC', 0.002)
+    rows = int((y1 - y0) / 0.0115)
+    for k in range(rows):  # flat tubes
+        y = y0 + 0.006 + k * (y1 - y0 - 0.012) / (rows - 1)
+        block(s, (-w, y - 0.0022, z - 0.006), (w, y + 0.0022, z + 0.002), 'ALU', 0.0008)
+    fins = np.arange(-w + 0.004, w - 0.003, 0.008)
+    tri = []
+    for x in fins:
+        tri += [[(x, y0, z - 0.002), (x + 0.0035, y0, z - 0.002), (x + 0.0035, y1, z - 0.002)], [(x, y0, z - 0.002), (x + 0.0035, y1, z - 0.002), (x, y1, z - 0.002)]]
+    tri = np.array(tri)
+    s.add(tri[:, ::-1], 'ALU')
+    for side in (-1, 1):
+        block(s, (side * w, y0 - 0.006, z - 0.010), (side * (w + 0.075), y1 + 0.006, z + 0.060), 'ALU', 0.016)
+        pipe(s, [(side * (w + 0.05), y1 - 0.05, z + 0.04), (side * (w + 0.09), y1 + 0.02, z + 0.12), (side * (w + 0.06), y1 + 0.12, z + 0.22)], 0.030, 'RUBBER' if size == 1 else 'ALU', 30)
+    if size == 2:  # water lines
+        for y in (y0 + 0.03, y1 - 0.03):
+            pipe(s, [(-w - 0.07, y, z), (-w - 0.11, y + 0.01, z + 0.05), (-w - 0.10, y + 0.05, z + 0.16)], 0.010, 'CALIPER', 24, 12)
+    return s
+
+
+def scroll(s, at, size, material='ALU'):
+    """housing of a turbine or a compressor: a spiral around z, its inlet to the front"""
+    c = np.array(at, float)
+    rows = []
+    for t in np.linspace(0, 1, 60):
+        a = t * 2 * np.pi * 0.97
+        r = size * (0.62 + 0.10 * t)
+        tube_ = size * (0.16 + 0.24 * t)
+        m = c + [np.cos(a) * r, np.sin(a) * r, 0]
+        b = np.arange(16) * 2 * np.pi / 16
+        rows.append([m + np.array([np.cos(a) * np.cos(q) * tube_, np.sin(a) * np.cos(q) * tube_, np.sin(q) * tube_]) for q in b])
+    k = len(s.p)
+    s.grid(rows, material)
+    s.outward(k)
+    turnedz(s, [(size * 0.70, 0.02), (size * 0.72, -0.01), (size * 0.52, -size * 0.45), (size * 0.50, -size * 0.80), (size * 0.44, -size * 0.80), (size * 0.40, -size * 0.30), (size * 0.10, -size * 0.25)], c, material)
+    for q in range(8):  # blades of the wheel
+        a = q * np.pi / 4
+        rod(s, c + [np.cos(a) * size * 0.08, np.sin(a) * size * 0.08, -size * 0.34], c + [np.cos(a + 0.6) * size * 0.39, np.sin(a + 0.6) * size * 0.39, -size * 0.42], size * 0.028, 'CHROME', 6)
+    return c + [size * 0.72, 0, 0]
+
+
+def supercharger():
+    s = Shape()
+    block(s, (-0.205, 0.660, -1.55), (-0.060, 0.775, -1.02), 'ALU', 0.022)  # beside the valve cover
+    for k in range(9):  # ribs
+        z = -1.51 + k * 0.055
+        block(s, (-0.200, 0.770, z), (-0.065, 0.786, z + 0.012), 'ALU', 0.004)
+    turnedz(s, [(0.004, -0.030), (0.052, -0.030), (0.048, -0.024), (0.052, -0.018), (0.048, -0.012), (0.052, -0.006), (0.020, 0.0), (0.020, 0.06)], (-0.132, 0.715, -1.60), 'CHROME')
+    pipe(s, [(-0.13, 0.74, -1.02), (-0.15, 0.775, -0.96), (-0.27, 0.775, -0.98), (-0.33, 0.70, -1.10)], 0.036, 'RUBBER', 40)
+    pipe(s, [(-0.20, 0.72, -1.48), (-0.31, 0.745, -1.56), (-0.40, 0.72, -1.66), (-0.46, 0.68, -1.72)], 0.040, 'ALU', 40)
+    return s
+
+
+def turbos(two):
+    s = Shape()
+    spots = [((0.345, 0.625, -1.50), 0.066), ((0.345, 0.625, -1.17), 0.066)] if two else [((0.330, 0.630, -1.40), 0.105)]
+    for (at, size) in spots:
+        scroll(s, at, size)
+        hot = np.array(at) + [0, 0, 0.12 + size]
+        scroll(s, hot, size * 0.92, 'EXHAUST')
+        turnedz(s, [(size * 0.35, 0.0), (size * 0.38, 0.03), (size * 0.38, 0.09), (size * 0.35, 0.12)], at, 'ALU')
+        pipe(s, [np.array(at) + [0, 0, -size * 0.8], np.array(at) + [0.02, 0.02, -size * 1.5], (0.42, 0.64, at[2] - 0.22), (0.45, 0.60, -1.78)], size * 0.48, 'ALU', 40)
+    cross = [(0.33, 0.715, spots[0][0][2] + 0.02), (0.22, 0.785, -1.56), (0.0, 0.800, -1.60), (-0.20, 0.770, -1.60), (-0.30, 0.715, -1.62)]
+    pipe(s, cross, 0.032, 'ALU', 60)
+    for x in (0.17, -0.15):  # hoses with clamps join the pipe
+        turned_at = [(0.17, 0.794, -1.572), (-0.15, 0.784, -1.603)][x < 0]
+        pipe(s, [(turned_at[0] + 0.035, turned_at[1] - 0.004, turned_at[2] + 0.004), (turned_at[0] - 0.035, turned_at[1] + 0.002, turned_at[2] - 0.004)], 0.0355, 'CALIPER', 12)
+    turnedz(s, [(0.004, -0.03), (0.026, -0.03), (0.028, 0.0), (0.026, 0.03), (0.004, 0.03)], (-0.02, 0.835, -1.60), 'CHROME', 24)  # blow-off valve
+    return s
+
+
+def covers(kind):
+    """the look of another engine: its cover above the valves"""
+    s = Shape()
+    if kind == 1:  # four cylinders: short and low
+        block(s, (-0.10, 0.712, -1.56), (0.17, 0.752, -1.12), 'PLASTIC', 0.014)
+        block(s, (-0.045, 0.750, -1.50), (0.115, 0.757, -1.18), 'GLOSS', 0.003)
+    elif kind == 2:
+        block(s, (-0.065, 0.714, -1.60), (0.150, 0.742, -0.87), 'GLOSS', 0.010)
+    elif kind == 3:  # carbon with two ribs
+        block(s, (-0.13, 0.712, -1.61), (0.20, 0.758, -0.88), 'CARBON', 0.016)
+        for x in (-0.05, 0.10):
+            block(s, (x, 0.756, -1.56), (x + 0.022, 0.766, -0.93), 'ALU', 0.004)
+    else:  # V8: two rows of valves and an intake between them
+        for side in (-1, 1):
+            block(s, (0.03 + side * 0.17 - 0.085, 0.690, -1.60), (0.03 + side * 0.17 + 0.085, 0.752, -0.96), 'CARBON' if kind == 5 else 'CALIPER', 0.016)
+            for k in range(4):
+                z = -1.52 + k * 0.155
+                turnedz(s, [(0.004, -0.02), (0.020, -0.02), (0.022, 0.0), (0.020, 0.02), (0.004, 0.02)], (0.03 + side * 0.17, 0.760, z), 'ALU', 20)
+        block(s, (-0.035, 0.720, -1.58), (0.095, 0.790, -0.98), 'ALU', 0.018)
+        for k in range(8):
+            block(s, (-0.028, 0.788, -1.545 + k * 0.068), (0.088, 0.797, -1.520 + k * 0.068), 'ALU', 0.003)
     return s
 
 
@@ -320,7 +526,7 @@ def rim(style, r_out, wide, side):
             for i in range(at, len(s.p)):
                 s.p[i], s.uv[i] = s.p[i][:, ::-1], s.uv[i][:, ::-1]
 
-    hub = {'ten': 0.058, 'mesh': 0.050, 'five': 0.066}[style] * w
+    hub = {'ten': 0.058, 'mesh': 0.050, 'five': 0.066}[style] * w + (0.030 if E46 else 0)  # in front of the brake
     turned([(hub - 0.050, 0.0755), (hub - 0.010, 0.0750), (hub - 0.003, 0.0725), (hub, 0.0680), (hub, 0.0400), (hub - 0.002, 0.0362), (hub - 0.008, 0.0345), (hub - 0.008, 0.0)], 'RIM')
     # cap with the emblem
     turned([(hub - 0.008, 0.0325), (hub - 0.003, 0.0322), (hub - 0.0015, 0.0305), (hub - 0.0015, 0.0)], 'GLOSS', 48)
@@ -394,18 +600,31 @@ def rim(style, r_out, wide, side):
 
 
 def main():
+    global CAR, E46
     rays = int(sys.argv[1]) if len(sys.argv) > 1 else 128
+    E46 = 'm3' in sys.argv[2:]
+    CAR = os.path.join(CARS, 'bmw_m3_e46_2003' if E46 else 'bmw_m4_competition_2022')
     parts = read_car()
     body = Body(parts)
-    glass_v, glass_i, _ = parts['body_glass']
     dirs, few = raytrace.cosine_directions(rays), raytrace.cosine_directions(max(32, rays // 3))
     rect = np.array([-0.90, 0.90, -2.25, 2.45], np.float32)
     world = [body.p[body.t]] + [parts[w][0]['p'][parts[w][1]] + parts[w][2] for w in ('wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr')]
     around = np.concatenate(world).astype(np.float32)
+    low_hood = lambda t: (np.abs(t[:, :, 0]) < 0.76).all(1) & (t[:, :, 1] > 0.80).all(1) & (t[:, :, 2] < -0.75).all(1)
+    bay = around[~low_hood(around)]  # as it is seen: with the hood open
+    if 'hood' in parts:
+        v, i, _ = parts['hood']
+        n = len(parts['body'][1])
+        keep = np.ones(len(around), bool)
+        keep[n:n + len(i)] = False
+        bay = around[keep]
     records, vb, ib, nv, ni = [], [], [], 0, 0
-    todo = [('splitter', splitter(body), None), ('skirts', skirts(body), None), ('lip', lip(body), None), ('wing', wing(body), None), ('diffuser', diffuser(body), None)]
+    todo = [('splitter', splitter(body), None), ('skirts', skirts(body), None), ('lip', lip(body), None), ('wing', wing(body), None), ('diffuser', diffuser(body), None), ('canards', canards(body), None), ('cooler1', intercooler(1), None), ('cooler2', intercooler(2), None)]
+    if E46:
+        todo += [('super', supercharger(), None), ('turbo', turbos(False), None), ('turbos', turbos(True), None)] + [('swap%d' % k, covers(k), None) for k in range(1, 6)]
+    sizes = (('wheel_fl', 0.2715, 0.232, -1), ('wheel_fr', 0.2715, 0.232, 1), ('wheel_rl', 0.2715, 0.262, -1), ('wheel_rr', 0.2715, 0.262, 1)) if E46 else (('wheel_fl', 0.2625, 0.283, -1), ('wheel_fr', 0.2625, 0.283, 1), ('wheel_rl', 0.2745, 0.293, -1), ('wheel_rr', 0.2745, 0.293, 1))
     for i, style in enumerate(('ten', 'mesh', 'five')):
-        for w, r, wide, side in (('wheel_fl', 0.2625, 0.283, -1), ('wheel_fr', 0.2625, 0.283, 1), ('wheel_rl', 0.2745, 0.293, -1), ('wheel_rr', 0.2745, 0.293, 1)):
+        for w, r, wide, side in sizes:
             todo.append(('rim%d_%s' % (i + 1, w[6:]), rim(style, r, wide, side), w))
     for name, shape, wheel in todo:
         p, n, m, uv = shape.arrays()
@@ -415,7 +634,7 @@ def main():
         vp, vn, vuv, vm = p.reshape(-1, 3)[first], n.reshape(-1, 3)[first], uv.reshape(-1, 2)[first], np.repeat(m, 3)[first]
         zero = np.zeros(3) if wheel is None else parts[wheel][2]
         if wheel is None:
-            P = np.concatenate([around, p.astype(np.float32)])
+            P = np.concatenate([bay if name.startswith(('super', 'turbo', 'swap')) else around, p.astype(np.float32)])
             box, link, order = raytrace.build_bvh(P)
             v = raytrace.sky_visibility(box, link, P[order], np.zeros(len(P), np.float32), vp.astype(np.float32), vn.astype(np.float32), dirs, 0.0, rect)
             low = high = v[:, 0]

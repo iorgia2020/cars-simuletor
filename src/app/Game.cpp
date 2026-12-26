@@ -1077,7 +1077,7 @@ void Game::registerCommands() {
     m_script.add("foot", [this](const Script::Arguments& a) { // leave [side] | enter | walk x y [run] | stop | look yaw pitch zoom | hold 0|1 | menu | choose n | at x z heading | who name
         const std::string what = a.empty() ? "" : a[0];
         if (what == "leave") leaveCar(int(Script::number(a, 1)));
-        if (what == "enter") m_foot.enter(m_vehicle, carPlaces());
+        if (what == "enter") enterCar();
         if (what == "walk" || what == "stop") m_haveWalk = true, m_testWalk = {Script::number(a, 1), Script::number(a, 2)}, m_testRun = Script::number(a, 3) > 0;
         if (what == "look") m_foot.turnCamera(radians(Script::number(a, 1)));
         if (what == "hold") m_testHold = Script::number(a, 1) > 0;
