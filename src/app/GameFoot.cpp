@@ -28,11 +28,35 @@ CarPlaces Game::carPlaces() const {
     return c;
 }
 
+namespace {
+constexpr float kSlow = 25; // m/s: up to here the car stops by itself when the driver wants to get out
+}
+
 void Game::leaveCar(int side) {
     if (m_foot.outside() || !m_vehicle.ready()) return;
-    if (std::fabs(m_vehicle.physics().speed()) > 0.6f) return m_ui.message(tr("Σταμάτα πρώτα το αυτοκίνητο", "Stop the car first"), 2);
     if (m_missions.closedRoad()) return m_ui.message(tr("Στον αγώνα μένεις στο αυτοκίνητο", "Stay in the car during the race"), 2);
-    if (!m_foot.leave(m_vehicle, carPlaces(), side)) return m_ui.message(tr("Δεν υπάρχει χώρος να ανοίξει η πόρτα", "There is no room to open the door"), 3);
+    const float speed = std::fabs(m_vehicle.physics().speed());
+    if (speed > kSlow) return m_ui.message(tr("Κόψε ταχύτητα για να βγεις", "Slow down to get out"), 2);
+    if (speed > 0.6f) { // the car brakes by itself first: drive()
+        if (m_wantOut <= 0) m_wantOut = 12;
+        return;
+    }
+    m_wantOut = 0;
+    if (!m_foot.leave(m_vehicle, carPlaces(), side)) { // walls on both sides: out behind the car or in front of it
+        const CarPlaces c = carPlaces();
+        const CarPose& pose = m_vehicle.pose();
+        for (float z : {c.rear + 0.7f, c.front - 0.7f}) {
+            const GroundHit down = m_vehicle.world().ray(pose.position + rotate(pose.rotation, {0, 1.0f, z}), {0, -2.5f, 0});
+            if (!down.hit) continue;
+            const Vec3 f = rotate(pose.rotation, {0, 0, z > 0 ? 1.0f : -1.0f});
+            m_foot.put(m_vehicle, pose.position + rotate(pose.rotation, {0, 1.0f, z}) + Vec3{0, -down.distance, 0}, std::atan2(f.x, -f.z));
+            m_vehicle.select(Selector::Park);
+            m_ui.black(1);
+            m_cut = true;
+            return;
+        }
+        return m_ui.message(tr("Δεν υπάρχει χώρος να βγεις. Προχώρα λίγο.", "There is no room to get out. Drive on a little."), 3);
+    }
     m_vehicle.select(Selector::Park);
     if (other()) m_foot.hurry(), m_ui.black(1);
     if (m_fuel.who) endFuel();
@@ -158,21 +182,28 @@ void Game::onFoot(float dt) {
     if (!m_vehicle.ready() || m_state == State::Menu || m_state == State::Paused || m_state == State::Shop) return;
     auto pressed = [&](Action a) { return m_controls.pressed(a); };
     const bool out = m_foot.outside(), idle = m_controls.device() != InputDevice::Gamepad;
-    if (pressed(Action::Interact) && (!out || m_foot.walking() || m_foot.stage() == OnFoot::Stage::Working)) {
+    const float speed = std::fabs(m_vehicle.physics().speed());
+    if (m_wantOut > 0) {
+        m_wantOut -= dt;
+        if (out || pressed(Action::Throttle)) m_wantOut = 0; // the driver goes on
+        else if (speed <= 0.6f) leaveCar(0);
+    }
+    if (pressed(Action::Interact) && !out && !m_footMenu && speed > kSlow) m_ui.message(tr("Κόψε ταχύτητα πρώτα", "Slow down first"), 2);
+    else if (pressed(Action::Interact) && (!out || m_foot.walking() || m_foot.stage() == OnFoot::Stage::Working)) {
         m_footMenu = !m_footMenu;
         m_choice = 0;
         if (m_footMenu) m_audio.cue(Cue::Move);
     }
-    if (!out && std::fabs(m_vehicle.physics().speed()) > 2) m_footMenu = false; // the car drives on
     if (m_foot.stage() == OnFoot::Stage::Leaving || m_foot.stage() == OnFoot::Stage::Entering) m_footMenu = false;
     footChoices();
     if (m_footMenu && m_choices.empty()) m_footMenu = false;
     WalkInput in;
+    const bool chose = m_footMenu;
     if (out) {
         in.move = m_controls.walk();
         in.run = m_controls.held(Action::Run);
-        const float speed = m_controls.settings.mouseSpeed;
-        in.look = {m_controls.mouse.dx * 0.0026f * speed + m_controls.look().x * dt * 2.6f, m_controls.mouse.dy * 0.0022f * speed - m_controls.look().y * dt * 1.8f};
+        const float mouse = m_controls.settings.mouseSpeed;
+        in.look = {m_controls.mouse.dx * 0.0026f * mouse + m_controls.look().x * dt * 2.6f, m_controls.mouse.dy * 0.0022f * mouse - m_controls.look().y * dt * 1.8f};
         in.zoom = m_controls.mouse.wheel;
         if (m_haveWalk) in.move = m_testWalk, in.run = m_testRun;
     }
@@ -192,6 +223,11 @@ void Game::onFoot(float dt) {
     }
     m_footPrompt.clear();
     m_footProgress = -1;
+    // In the car one key is enough to get out; beside a pump it calls the man of the station
+    if (!out && !m_footMenu && m_foot.stage() == OnFoot::Stage::Seated && !m_missions.closedRoad() && !(m_station < 9 && m_vehicle.fuel < 0.99f)) {
+        if (speed < 0.6f && m_state == State::Driving) m_footPrompt = tr("Βγες από το αυτοκίνητο", "Get out");
+        if (idle && !chose && pressed(Action::Use)) leaveCar(0);
+    }
     if (m_foot.walking() || m_foot.stage() == OnFoot::Stage::Working) {
         const Vec3 p = m_foot.inCar(m_vehicle);
         const CarPlaces c = carPlaces();
@@ -258,6 +294,7 @@ void Game::seatAgain() { // the car or the player was put to another place
     m_foot.reset(m_vehicle);
     m_repair.cancel();
     m_footMenu = false;
+    m_wantOut = 0;
 }
 
 void Game::fillFoot(FootView& v) const {

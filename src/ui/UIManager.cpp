@@ -528,10 +528,12 @@ void UIManager::instruments(UiContext& c, float dt) {
                     {k(Action::SteerLeft) + " / " + k(Action::SteerRight), tr("Τιμόνι", "Steering")},
                     {k(Action::HandBrake), tr("Χειρόφρενο", "Hand brake")},
                     {k(Action::Camera), tr("Κάμερα", "Camera")},
+                    {k(Action::Use), tr("Βγες / μπες στο αυτοκίνητο", "Get out / in")},
+                    {k(Action::Interact), tr("Πόρτες, καπό, επιλογές", "Doors, hood, options")},
                     {k(Action::Reset), tr("Πίσω στον δρόμο", "Back to the road")},
                     {"Esc", tr("Μενού", "Menu")}};
         }
-        float w = 330 * s, h = (float(rows.size()) * 36 + 24) * s;
+        float w = 400 * s, h = (float(rows.size()) * 36 + 24) * s;
         m_draw.box(x, y, w, h, kPanel.fade(0.8f * a), 12 * s);
         y += 24 * s;
         for (const auto& q : rows) {

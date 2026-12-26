@@ -41,7 +41,7 @@ void UIManager::foot(UiContext& c) {
         m_draw.box(x + 28 * s, y + 72 * s, w - 56 * s, 8 * s, Colour{1, 1, 1, 0.14f}, 4 * s);
         if (v.progress > 0) m_draw.box(x + 28 * s, y + 72 * s, (w - 56 * s) * saturate(v.progress), 8 * s, kGreen, 4 * s);
     }
-    if (v.outside && !v.menu) { // keys that do something here
+    if ((v.outside || !v.prompt.empty()) && !v.menu) { // keys that do something here
         float w = 0;
         const bool say = !v.prompt.empty();
         const std::string rest = tr("Επιλογές", "Options");
@@ -49,7 +49,7 @@ void UIManager::foot(UiContext& c) {
         w = a + b;
         if (w > 0) {
             float x = m_w / 2 - w / 2;
-            const float y = bottom - 50 * s;
+            const float y = bottom - (v.outside ? 50 : 170) * s; // in the car the name of the road stands below
             m_draw.box(x - 16 * s, y - 8 * s, w + 24 * s, 54 * s, kPanel, 12 * s);
             if (say) {
                 x += key(x, y, use) + 12 * s;

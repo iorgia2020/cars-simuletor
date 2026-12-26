@@ -233,6 +233,7 @@ private:
     std::vector<FootChoice> m_choices; // of the small menu
     int m_choice = 0;
     bool m_footMenu = false, m_mouseCaught = false;
+    float m_wantOut = 0; // seconds left to stop the car, then the driver gets out
     std::string m_footTitle, m_footPrompt;
     float m_footProgress = -1;
     DVec3 m_footSpot;

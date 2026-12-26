@@ -494,6 +494,11 @@ void Game::drive(float dt) {
         uint64_t t = SDL_GetTicksNS();
         DriverInput d = m_testDriver.active() ? m_testDriver.drive(m_vehicle, dt) : m_controls.driver();
         if (m_foot.outside() || m_footMenu) d = DriverInput(), d.handBrake = 1; // nobody at the pedals
+        if ((m_wantOut > 0 || (m_footMenu && !m_foot.outside())) && std::fabs(m_vehicle.physics().speed()) > 0.5f) { // stops by itself; at rest the pedal would go to R
+            d = DriverInput();
+            const bool forward = m_vehicle.physics().speed() > 0;
+            d.brake = forward ? 0.75f : 0, d.handBrake = std::fabs(m_vehicle.physics().speed()) < 3 || !forward ? 1.0f : 0.0f;
+        } else if (m_wantOut > 0) d = DriverInput(), d.handBrake = 1;
         if (raceHold()) { // before the start: the hand brake holds, D is in; the pedal would go to R
             d = DriverInput();
             d.handBrake = 1;
