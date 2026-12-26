@@ -29,7 +29,8 @@ public:
     const std::vector<CarOffer>& all() const { return m_all; } // cheap ones first
     const CarOffer& get(const std::string& id) const;          // unknown: the first one
     bool has(const std::string& id) const;
-    static constexpr const char* kM4 = "bmw_m4_competition_2022";
+    static constexpr const char *kM4 = "bmw_m4_competition_2022", *kM3 = "bmw_m3_e46_2003"; // have a detailed model with a cabin that works
+    static bool detailed(const std::string& id) { return id == kM4 || id == kM3; }
 
 private:
     std::vector<CarOffer> m_all;

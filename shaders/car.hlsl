@@ -19,7 +19,7 @@ cbuffer Car : register(b3) {
     float4 cLights;  // day light, low beam, high beam, brake
     float4 cLights2; // rear light, reverse, left indicator, right indicator
     float4 cCabin;   // colour of the light lines, strength of the instrument light
-    uint4 cPart;     // 0 body, 1 wheel, 2 steering wheel; 1: camera in the cabin
+    uint4 cPart;     // x: 0 body, 1 wheel, 2 steering wheel; y: camera in the cabin; z: 0 BMW M4, 1 BMW M3 (E46)
     float4 cWheel;   // blur by fast turning, glow of the hot disc
     uint4 cTex[4];
     float4 cRim;     // colour, metal
@@ -197,7 +197,8 @@ void tyreFinish(inout Finish f, float3 p, float3 n) {
     float2 uv = float2(p.x / 0.27 + 0.5, angle * 16), gx = float2(dx.x / 0.27, ax * 16), gy = float2(dy.x / 0.27, ay * 16);
     float3 a = unpackNormal(gTex[carTexture(C_TYRE_N)].SampleGrad(sWrap, uv, gx, gy));
     float groove = gTex[carTexture(C_TYRE)].SampleGrad(sWrap, uv, gx, gy).r;
-    float2 sv = float2(p.x > 0 ? angle : -angle, saturate((r - 0.2455) / 0.0856)), sx = float2(p.x > 0 ? ax : -ax, dot(dx.yz, p.yz) / r / 0.0856), sy = float2(p.x > 0 ? ay : -ay, dot(dy.yz, p.yz) / r / 0.0856);
+    float rim = cPart.z == 0 ? 0.2455 : 0.2300, wall = cPart.z == 0 ? 0.0856 : 0.0960; // where the side wall begins, its height
+    float2 sv = float2(p.x > 0 ? angle : -angle, saturate((r - rim) / wall)), sx = float2(p.x > 0 ? ax : -ax, dot(dx.yz, p.yz) / r / wall), sy = float2(p.x > 0 ? ay : -ay, dot(dy.yz, p.yz) / r / wall);
     float3 b = unpackNormal(gTex[carTexture(C_TYRE_SIDE_N)].SampleGrad(sWrap, sv, sx, sy));
     float sharp = 1 - cWheel.x;
     float3 bumps = lerp((around * (p.x > 0 ? b.x : -b.x) - out_ * b.y) * 1.0, (float3(1, 0, 0) * a.x - around * a.y) * 1.0, tread) * sharp;
@@ -240,7 +241,7 @@ Finish finishOf(CarPixel i, float3 n, float viewDistance) {
         f.albedo = cTips.rgb;
         f.roughness = abs(cTips.w);
         if (cTips.w < 0) { // the heat has coloured it: straw, violet, blue towards the end
-            float t = saturate((p.z - 2.30) / 0.14);
+            float t = saturate((p.z - (cPart.z == 0 ? 2.30 : 2.17)) / 0.14);
             f.albedo = lerp(lerp(float3(0.42, 0.33, 0.22), float3(0.28, 0.13, 0.30), smoothstep(0.15, 0.55, t)), float3(0.10, 0.17, 0.33), smoothstep(0.50, 0.95, t));
         }
     } else if (m == M_CARBON) { // twill, 2 mm wide bundles under clear coat
@@ -266,7 +267,7 @@ Finish finishOf(CarPixel i, float3 n, float viewDistance) {
         float r = length(p.yz);
         f.normal = normalize(n + float3(0, p.y, p.z) / r * sin(r * 5200) * 0.05 * close);
         float hole = 0;
-        if (r > 0.1236 && r < 0.195 && cWheel.x < 0.5) { // drilled
+        if (cPart.z == 0 && r > 0.1236 && r < 0.195 && cWheel.x < 0.5) { // drilled
             float ring = floor((r - 0.1236) / 0.0119), t = atan2(p.z, p.y) / (2 * PI) * 45 + ring * 0.35;
             float2 q = float2((frac(t) - 0.5) * 2 * PI * r / 45, frac((r - 0.1236) / 0.0119) * 0.0119 - 0.00595);
             hole = smoothstep(0.0040, 0.0030, length(q)) * close;
@@ -293,12 +294,12 @@ Finish finishOf(CarPixel i, float3 n, float viewDistance) {
         f.metal = 1 - rubber;
         f.roughness = lerp(0.36, 0.85, rubber);
     } else if (m == M_LED_DAY) {
-        float turn = p.x < 0 ? cLights2.z : cLights2.w;
+        float turn = cPart.z != 0 ? 0 : p.x < 0 ? cLights2.z : cLights2.w; // the older car has separate indicators
         f.emission = turn > 0 ? float3(1.0, 0.42, 0.03) * 55 * turn : (turn < 0 ? 0 : float3(0.92, 0.96, 1.0) * 60 * cLights.x);
     } else if (m == M_LED_LOW || m == M_LED_HIGH) {
         f.emission = float3(0.92, 0.96, 1.0) * (m == M_LED_LOW ? cLights.y : cLights.z);
     } else if (m == M_LAMP_REAR) {
-        float turn = p.x < 0 ? cLights2.z : cLights2.w, low = smoothstep(0.875, 0.865, p.y) * smoothstep(0.55, 0.60, abs(p.x));
+        float turn = p.x < 0 ? cLights2.z : cLights2.w, low = cPart.z != 0 ? 0 : smoothstep(0.875, 0.865, p.y) * smoothstep(0.55, 0.60, abs(p.x));
         f.emission = float3(1.0, 0.022, 0.012) * (cLights2.x * 1.6 + cLights.w * 14);
         if (turn > 0) f.emission = lerp(f.emission, float3(1.0, 0.36, 0.02) * 22 * turn, low);
     } else if (m == M_LAMP_THIRD) {
@@ -326,7 +327,7 @@ float3 glitter(float3 p, float3 n, float3 v, float3 l, float3 colour, float view
 // Light that has already been thrown around in the cabin: half of it comes from the sunlit ground beside the car
 float3 cabinLight() {
     float3 sky = skyIrradiance(float3(0, 1, 0)), ground = (sky + fSunColour * saturate(fSunDir.y)) * float3(0.25, 0.225, 0.185);
-    return (sky * 0.30 + ground * 0.8) * 0.13;
+    return (sky * 0.30 + ground * 0.8) * 0.20;
 }
 
 struct CarOutput {

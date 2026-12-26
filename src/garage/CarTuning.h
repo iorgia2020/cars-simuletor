@@ -27,7 +27,7 @@ struct TunePlace {
     std::vector<TuneOption> options;
 };
 const TunePlace& tunePlace(Tune t);
-bool tuneFits(Tune t, const CarData& data, bool m4); // can be mounted on this car
+bool tuneFits(Tune t, const CarData& data, const std::string& car); // can be mounted on this car
 double tunePrice(const CarTuning& from, const CarTuning& to, const CarData& data); // of all changes; parts that come off cost nothing
 double tuneWorth(const CarTuning& t, const CarData& data);
 CarData tuned(CarData data, const CarTuning& t);

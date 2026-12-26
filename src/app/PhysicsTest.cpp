@@ -392,7 +392,7 @@ int testCars() {
         const bool parts = k & 1;
         CarTuning tuning;
         for (Tune t : {Tune::Engine, Tune::Exhaust, Tune::Tyres, Tune::Brakes, Tune::Height, Tune::Splitter, Tune::Spoiler, Tune::Diffuser, Tune::Skirts})
-            if (parts && (!tunePlace(t).look || name == "bmw_m4_competition_2022")) tuning[t] = int(tunePlace(t).options.size()) - 1;
+            if (parts && (!tunePlace(t).look || tuneFits(t, CarData(), name))) tuning[t] = int(tunePlace(t).options.size()) - 1;
         Bench b(name, tuning);
         VehiclePhysics& c = b.car;
         bool electric = c.data().engine.electric;

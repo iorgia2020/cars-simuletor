@@ -12,6 +12,7 @@ struct ScreenInfo {
     int programme = 1;
     bool automatic = true;
     Stability stability = Stability::Full;
+    bool classic = false; // the BMW M3 (E46): pointers in front of printed scales, a radio with an orange display
 };
 
 class CarScreens {
@@ -27,7 +28,10 @@ public:
 private:
     void instruments(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info);
     void centre(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info);
+    void dials(UiDraw& d, const VehicleSystem& car, const ScreenInfo& info);
+    void radio(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info);
     Device* m_device = nullptr;
+    float m_warm = 0; // of the cooling water, 0 cold .. 1
     float m_zoom = 0;
     Texture m_dial, m_middle;
     int m_view = 0;

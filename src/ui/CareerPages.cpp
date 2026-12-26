@@ -69,8 +69,8 @@ void UIManager::carPanel(const CarOffer& o, const CarOffer* other) {
 void UIManager::paintRow(const std::string& id, int& paint) {
     std::vector<Colour> colours;
     std::vector<std::string> names;
-    if (id == CarCatalogue::kM4)
-        for (const CarPaint& p : carPaints()) colours.push_back(Colour::linear(p.colour)), names.push_back(p.name);
+    if (CarCatalogue::detailed(id))
+        for (const CarPaint& p : carPaints(id)) colours.push_back(Colour::linear(p.colour)), names.push_back(p.name);
     else
         for (const StreetPaint& p : streetPaints()) colours.push_back(Colour::linear(p.colour)), names.push_back(tr(p.greek, p.english));
     paint = std::clamp(paint, 0, int(colours.size()) - 1);
@@ -113,7 +113,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                 const CarOffer& o = list[i];
                 bool chosen = m_menu.button(o.title + format("  %d", o.year), (g.owns(o.id) ? tr("έχεις ένα  ·  ", "you have one  ·  ") : category(o) + "  ·  ") + euro(o.price));
                 if (chosen || focus == int(i) + 1) {
-                    if (m_offer != int(i)) m_offer = int(i), m_paint = std::clamp(m_paint, 0, list[i].id == CarCatalogue::kM4 ? int(carPaints().size()) - 1 : int(streetPaints().size()) - 1);
+                    if (m_offer != int(i)) m_offer = int(i), m_paint = std::clamp(m_paint, 0, CarCatalogue::detailed(list[i].id) ? int(carPaints(list[i].id).size()) - 1 : int(streetPaints().size()) - 1);
                 }
                 if (chosen) to(Page::Buy);
             }
@@ -168,7 +168,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             m_own = std::clamp(m_own, 0, int(g.cars().size()) - 1);
             OwnedCar& q = g.cars()[size_t(m_own)];
             const CarOffer& o = g.catalogue().get(q.id);
-            const bool m4 = q.id == CarCatalogue::kM4, active = m_own == g.activeIndex();
+            const bool m4 = CarCatalogue::detailed(q.id), active = m_own == g.activeIndex();
             title(o.title);
             m_menu.area(x, y, w, bottom);
             if (active) m_menu.note(tr("Αυτό οδηγείς τώρα.", "You are driving this one now."));
@@ -433,7 +433,7 @@ void UIManager::tunePage(UiContext& c, float x, float y, float w, float bottom) 
     m_own = std::clamp(m_own, 0, int(g.cars().size()) - 1);
     OwnedCar& q = g.cars()[size_t(m_own)];
     const CarOffer& o = g.catalogue().get(q.id);
-    const bool m4 = q.id == CarCatalogue::kM4;
+    const bool m4 = CarCatalogue::detailed(q.id);
     if (m_tryCar != m_own) m_tryCar = m_own, m_tryPaint = q.paint, m_tryLeather = q.leather, m_try = q.tuning;
     title(tr("Μετατροπή", "Customise"));
     m_menu.area(x, y, w, bottom);
@@ -464,7 +464,7 @@ void UIManager::tunePage(UiContext& c, float x, float y, float w, float bottom) 
         if (m_menu.focus() == rows++) m_side = side;
     };
     auto place = [&](Tune t, Side side) {
-        if (!tuneFits(t, o.data, m4)) return;
+        if (!tuneFits(t, o.data, q.id)) return;
         const TunePlace& p = tunePlace(t);
         std::vector<std::string> options;
         for (const TuneOption& n : p.options) options.push_back(tr(n.greek, n.english));
@@ -495,8 +495,8 @@ void UIManager::tunePage(UiContext& c, float x, float y, float w, float bottom) 
         m_menu.heading(tr("ΚΑΜΠΙΝΑ", "CABIN"));
         std::vector<Colour> colours;
         std::vector<std::string> names;
-        for (const CarLeather& p : carLeathers()) colours.push_back(Colour::linear(p.colour)), names.push_back(p.name);
-        m_menu.colours(tr("Δέρμα Merino", "Merino leather"), m_tryLeather, colours, names);
+        for (const CarLeather& p : carLeathers(q.id)) colours.push_back(Colour::linear(p.colour)), names.push_back(p.name);
+        m_menu.colours(tr("Δέρμα", "Leather"), m_tryLeather, colours, names);
         seen(Side::Cabin);
         place(Tune::Ambient, Side::Cabin);
     }

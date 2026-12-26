@@ -94,7 +94,7 @@ int testEconomy() {
         for (const CarOffer& o : cars.all()) {
             CarTuning t;
             for (int k = 0; k < kTunes; k++)
-                if (tuneFits(Tune(k), o.data, o.id == CarCatalogue::kM4)) t[Tune(k)] = 1;
+                if (tuneFits(Tune(k), o.data, o.id)) t[Tune(k)] = 1;
             check(("parts for " + o.id).c_str(), tunePrice(CarTuning(), t, o.data) > 0 && t[Tune::Wheels] == (o.id == CarCatalogue::kM4 ? 1 : 0) && (t[Tune::Exhaust] == 0) == o.electric);
         }
         g.active().tuning[Tune::Engine] = 2;

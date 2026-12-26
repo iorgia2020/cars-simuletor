@@ -14,7 +14,7 @@ CarLook Game::activeLook() const {
 CarSeat Game::seat() const {
     CarSeat s;
     if (!other()) {
-        s.eye = m_car.marker("eye");
+        s.eye = carNow().marker("eye");
         return s;
     }
     const TrafficModel& t = m_world.carModels()[size_t(m_model)];
@@ -48,8 +48,8 @@ void Game::showCar(const CarLook& look) {
     }
     if (o.id != m_shown.id || !(look.damage == m_shown.damage)) m_wreck.clear();
     m_shown = {o.id, look.paint, look.leather, look.tuning, look.damage};
-    if (!other()) m_car.setPaint(look.paint, look.leather), m_car.setTuning(look.tuning);
-    m_car.setDamage(look.damage);
+    if (!other()) carNow().setPaint(look.paint, look.leather), carNow().setTuning(look.tuning);
+    carNow().setDamage(look.damage);
     m_vehicle.setDamage(look.damage);
 }
 
@@ -146,14 +146,14 @@ void Game::crash(Vec3 place, Vec3 across, Vec3 way, float speed) {
         for (int k = 1; k < kPieces; k++) {
             if (now.piece[size_t(k)] < 2 || before.piece[size_t(k)] == 2) continue;
             Vec3 middle, half;
-            m_car.size(CarPiece(k), middle, half);
+            carNow().size(CarPiece(k), middle, half);
             const Vec3 off = rotate(pose.rotation, normalize(Vec3{middle.x * 0.8f, 0.5f, middle.z}));
             m_wreck.add(CarPiece(k), middle, half, pose.position, pose.rotation, v + off * std::min(1.0f + speed * 0.12f, 3.5f), spin + rotate(pose.rotation, {speed * 0.08f, way.x * speed * 0.10f, way.x * 1.5f}));
         }
     if (speed > 3) m_effects.splinters(pose.position + rotate(pose.rotation, place), v, rotate(pose.rotation, way) * -1.0f, glass, std::min(int(speed * 2.5f), 45), m_particles);
     m_shown.damage = damage;
     m_garage.active().damage = damage;
-    m_car.setDamage(damage);
+    carNow().setDamage(damage);
     m_vehicle.setDamage(damage);
 }
 

@@ -24,8 +24,8 @@ const TunePlace& tunePlace(Tune t) {
     return list[size_t(t)];
 }
 
-bool tuneFits(Tune t, const CarData& data, bool m4) {
-    if (tunePlace(t).look) return m4;
+bool tuneFits(Tune t, const CarData& data, const std::string& car) {
+    if (tunePlace(t).look) return car == "bmw_m4_competition_2022" || (car == "bmw_m3_e46_2003" && (t == Tune::RimColour || t == Tune::Calipers || t == Tune::Finish || t == Tune::Tint || t == Tune::Tips || t == Tune::Ambient));
     return t != Tune::Exhaust || !data.engine.electric;
 }
 

@@ -220,7 +220,7 @@ void GarageSystem::load(const Ini& f) {
             c.id = f.text(s, "car");
             if (!m_cars->has(c.id)) continue; // a car that this version does not know
             c.paint = std::clamp(f.integer(s, "paint", 0), 0, 8);
-            if (c.id != CarCatalogue::kM4) c.paint = std::clamp(f.integer(s, "paint", 0), 0, int(streetPaints().size()) - 1);
+            if (!CarCatalogue::detailed(c.id)) c.paint = std::clamp(f.integer(s, "paint", 0), 0, int(streetPaints().size()) - 1);
             c.leather = std::clamp(f.integer(s, "leather", 0), 0, 3);
             c.kilometres = std::max(real(s, "kilometres", 0), 0.0);
             c.bought = real(s, "bought", c.kilometres);
@@ -230,10 +230,13 @@ void GarageSystem::load(const Ini& f) {
             const CarData& data = m_cars->get(c.id).data;
             for (int k = 0; k < kTunes; k++) {
                 const TunePlace& place = tunePlace(Tune(k));
-                if (tuneFits(Tune(k), data, c.id == CarCatalogue::kM4)) c.tuning[Tune(k)] = std::clamp(f.integer(s, place.id, 0), 0, int(place.options.size()) - 1);
+                if (tuneFits(Tune(k), data, c.id)) c.tuning[Tune(k)] = std::clamp(f.integer(s, place.id, 0), 0, int(place.options.size()) - 1);
             }
             m_owned.push_back(c);
         }
+        if (m_mode == Mode::Free) // cars that came with a newer version of the game
+            for (const CarOffer& o : m_cars->all())
+                if (!owns(o.id)) m_owned.push_back({o.id, 0, 0, o.usedKilometres(), o.usedKilometres(), 1, 1});
         m_active = std::clamp(f.integer("garage", "active", 0), 0, std::max(int(m_owned.size()) - 1, 0));
         for (int i = 29; i >= 0; i--) {
             std::string n = std::to_string(i);

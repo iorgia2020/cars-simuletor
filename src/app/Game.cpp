@@ -57,7 +57,8 @@ void Game::start() {
         m_world.setViewDistance(m_settings.graphics.viewDistance);
         m_world.setPlantDetail(m_settings.graphics.vegetation);
     }
-    m_car.init(m_device, m_pipelines, m_assets, m_world.geometry());
+    m_detailed[0].init(m_device, m_pipelines, m_assets, m_world.geometry(), CarCatalogue::kM4);
+    m_detailed[1].init(m_device, m_pipelines, m_assets, m_world.geometry(), CarCatalogue::kM3);
     m_particles.init(m_device, m_pipelines);
     m_vehicle.init(m_world);
     m_traffic.init(m_jobs, m_world);
@@ -69,7 +70,7 @@ void Game::start() {
     m_missions.init(m_jobs, m_map);
     m_screens.init(m_device);
     m_screens.setQuality(m_device.height());
-    m_car.setScreens(m_screens.dial(), m_screens.middle());
+    carNow().setScreens(m_screens.dial(), m_screens.middle());
     m_assets.load([&](float p) { loading(0.05f + 0.35f * p, tr("Επιφάνειες και υλικά", "Surfaces and materials"), true); });
     log::info("textures loaded, %.0f MB", double(m_assets.textureBytes()) / 1e6);
     m_pipelines.build(m_jobs, [&](float p) { loading(0.40f + 0.25f * p, tr("Υπολογισμοί γραφικών", "Graphics programs")); });
@@ -79,8 +80,8 @@ void Game::start() {
 
     m_weather.setDay(m_progress.day);
     m_weather.set(test ? Weather::FewClouds : Weather(m_progress.weather), true);
-    m_car.setPaint(m_progress.paint, m_progress.leather);
-    m_car.setLoose(m_wreck.parts());
+    carNow().setPaint(m_progress.paint, m_progress.leather);
+    for (CarRenderer& c : m_detailed) c.setLoose(m_wreck.parts());
     if (!test) {
         OwnedCar& first = m_garage.active(); // the M4 of a player who did not choose yet
         first.paint = m_progress.paint, first.leather = m_progress.leather, first.fuel = m_progress.fuel;
@@ -119,7 +120,7 @@ void Game::stop() {
     m_mapView.destroy();
     m_worldMap.destroy();
     m_ui.destroy();
-    m_car.destroy();
+    for (CarRenderer& c : m_detailed) c.destroy();
     m_particles.destroy();
     m_world.destroy();
     m_renderer.destroy();
@@ -601,7 +602,7 @@ CarView Game::carView(DVec3 origin) const {
     }
     static const char* const low[2] = {"low_l", "low_r"};
     for (int k = 0; k < 2; k++) {
-        Vec3 m = m_car.marker(low[k]) + Vec3{0, 0, -0.06f};
+        Vec3 m = carNow().marker(low[k]) + Vec3{0, 0, -0.06f};
         const float on = broken.lamp[size_t(k)] ? 0 : std::max(l.low, l.high);
         c.head[k] = Vec4(place + rotate(p.rotation, m), 28.0f * on); // thousand candela
         c.headDir[k] = Vec4(rotate(p.rotation, normalize(Vec3{0, -0.012f, -1})), on > 0.02f ? 1.0f + l.high : 0.0f);
@@ -693,8 +694,9 @@ void Game::frame() {
         info.programme = m_settings.driving.programme;
         info.automatic = m_settings.driving.automatic;
         info.stability = m_settings.driving.stability;
+        info.classic = m_shown.id == CarCatalogue::kM3;
         m_screens.setQuality(m_device.height());
-        m_car.setScreens(m_screens.dial(), m_screens.middle());
+        carNow().setScreens(m_screens.dial(), m_screens.middle());
         if (!other()) m_screens.draw(m_ui.draw(), m_vehicle, m_mapView, info, m_state == State::Paused ? 0.0001f : dt);
     }
     bool ui = m_showUi || m_state != State::Test;
@@ -735,30 +737,30 @@ void Game::frame() {
     bool car = m_input.car.present && !other();
     m_world.setPlayer(m_input.car.present && other() ? &m_otherCar : nullptr);
     if (car) {
-        m_car.upload();
-        m_car.update(m_vehicle.pose(), m_haveTestLamps ? m_testLamps : m_vehicle.lamps(), m_cut);
+        carNow().upload();
+        carNow().update(m_vehicle.pose(), m_haveTestLamps ? m_testLamps : m_vehicle.lamps(), m_cut);
     }
     SceneCallbacks scene;
     scene.surfaces = [&](const ViewConstants& v, DVec3 origin, const OcclusionMap& hidden) {
         m_world.draw(Pass::Main, v, origin, &hidden);
-        if (car) m_car.drawSurfaces(origin);
+        if (car) carNow().drawSurfaces(origin);
     };
     scene.shadows = [&](int map, const ViewConstants& v, DVec3 origin) {
-        if (map == LightingSystem::kCarMap && !other()) m_car.drawShadow(origin);
+        if (map == LightingSystem::kCarMap && !other()) carNow().drawShadow(origin);
         else if (map == LightingSystem::kCarMap) return;
         else m_world.draw(Pass::Shadow, v, origin, nullptr);
     };
     scene.environment = [&](const ViewConstants& v, DVec3 origin) { m_world.draw(Pass::Environment, v, origin, nullptr); };
     scene.forward = [&](const ViewConstants& v, DVec3 origin) {
         m_particles.drawTraces(origin);
-        if (car) m_car.drawLit(origin);
+        if (car) carNow().drawLit(origin);
         m_world.drawGlass();
         m_world.drawWater(v, origin, m_input.weather.wind);
         bool inside = m_cameraOnCar && m_view.inside();
-        if (car && !inside) m_car.drawGlass(origin); // seen from the cabin the glass is in front of the rain, from outside behind it
+        if (car && !inside) carNow().drawGlass(origin); // seen from the cabin the glass is in front of the rain, from outside behind it
         Vec3 motion = m_cut || dt <= 0 ? Vec3{} : (m_input.camera.position - m_lastCamera) * (1 / dt);
         m_particles.draw(origin, m_input.camera.position, motion, m_input.weather, m_around.tunnel, inside);
-        if (car && inside) m_car.drawGlass(origin);
+        if (car && inside) carNow().drawGlass(origin);
     };
     if (ui) scene.overlay = [&](Texture& target) { m_ui.finish(target); };
     if (!m_blind) {
@@ -891,7 +893,7 @@ void Game::registerCommands() {
     m_script.add("car", [this](const Script::Arguments& a) { // x z [turn] [paint] [leather]: in the right lane of the nearest road
         double x = Script::real(a, 0), z = Script::real(a, 1);
         loadWorldAround({x, 0, z});
-        m_car.setPaint(int(Script::number(a, 3)), int(Script::number(a, 4)));
+        carNow().setPaint(int(Script::number(a, 3)), int(Script::number(a, 4)));
         placeOnRoad(x, z, radians(Script::number(a, 2)), false);
     });
     m_script.add("start", [this](const Script::Arguments& a) { // number of a start place of the menu
@@ -956,6 +958,9 @@ void Game::registerCommands() {
     m_script.add("places", [this](const Script::Arguments& a) { // part of a name: where that place is
         for (const Place& p : m_map.places())
             if (a.empty() || p.english.find(a[0]) != std::string::npos) log::info("%s, %s (%s): %.0f %.0f", p.name.c_str(), p.english.c_str(), p.kind.c_str(), p.x, p.z);
+    });
+    m_script.add("open", [this](const Script::Arguments& a) { // left door, right door, hood, trunk: 0..1
+        carNow().setOpen({{Script::number(a, 0), Script::number(a, 1)}, Script::number(a, 2), Script::number(a, 3)});
     });
     m_script.add("trace", [this](const Script::Arguments& a) { // begins to write down every step of the physics; with a path: saves it
         if (a.empty()) {

@@ -14,7 +14,7 @@ struct Dent {
 };
 
 // Parts of the BMW M4 that move or come off, the numbers of tools/build_tuning.py
-enum class CarPiece { Body, FrontBumper, RearBumper, Hood, Trunk, MirrorLeft, MirrorRight, Count };
+enum class CarPiece { Body, FrontBumper, RearBumper, Hood, Trunk, MirrorLeft, MirrorRight, DoorLeft, DoorRight, Count };
 constexpr int kPieces = int(CarPiece::Count);
 
 class CarDamage {

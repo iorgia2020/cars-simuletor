@@ -6,6 +6,11 @@ BMW M4 Competition 2022:
   "BMW M4 Competition" by samsidparty, CC BY 4.0
   https://sketchfab.com/3d-models/bmw-m4-competition-1b9a4e0b06b546449a32c0b33d52b4ff
   Changes made: scaled to the real wheelbase, split into parts, new materials, brake calipers, number plates and textures added.
+BMW M3 (E46), 2003:
+  "BMW M3 E46" by Marcio Meireles, CC BY 4.0
+  https://sketchfab.com/3d-models/bmw-m3-e46-f1b00ff37d504629b10031da32bc7497   (from the Objaverse collection)
+  Changes made: scaled to the real wheelbase, doors, hood and boot lid that open, new materials, lamps, wheels in the real size; cabin, instruments,
+  engine bay, boot, badges and number plates are new.
 Parked cars:
   "CARLA Simulator content" (c) Computer Vision Center (CVC), Universitat Autonoma de Barcelona (UAB), and the CARLA contributors,
   CC BY 4.0   https://carla.org   https://bitbucket.org/carla-simulator/carla-content

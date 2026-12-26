@@ -1,4 +1,5 @@
 #include "vehicle/CarRenderer.h"
+#include "garage/CarCatalogue.h"
 #include "core/Log.h"
 #include "render/LightingSystem.h"
 #include "render/Renderer.h"
@@ -7,7 +8,6 @@
 namespace gcs {
 
 namespace {
-const char* const kFolder = "cars/bmw_m4_competition_2022/";
 const char* const kTextures[] = {"car_leather_n", "car_grain_n",  "car_carbon_a", "car_carbon_n", "car_cloth_n",    "car_carpet_a",
                                  "car_carpet_n",  "badges_a",     "car_tyre_a",   "car_tyre_n",   "car_tyre_side_n", "car_symbols_a"}; // order of CarTexture in shaders/car.hlsl
 enum : uint32_t {
@@ -39,7 +39,19 @@ Vec3 most(Vec3 a, Vec3 b) { return {std::max(a.x, b.x), std::max(a.y, b.y), std:
 uint32_t materialOf(const Vertex& v) { return reinterpret_cast<const uint8_t*>(&v)[17]; } // second byte of the colour
 } // namespace
 
-const std::vector<CarPaint>& carPaints() { // colours of the G82 as BMW calls them
+const std::vector<CarPaint>& carPaints(const std::string& car) { // colours as BMW calls them
+    static const std::vector<CarPaint> e46 = {
+        {"Laguna Seca Blue", {0.016f, 0.170f, 0.430f}, 0.0f, {0, 0, 0}, 0.40f},
+        {"Phoenix Yellow Metallic", {0.560f, 0.340f, 0.018f}, 0.70f, {0.210f, 0.070f, 0.004f}, 0.36f},
+        {"Imola Red", {0.300f, 0.006f, 0.008f}, 0.0f, {0, 0, 0}, 0.40f},
+        {"Titanium Silver Metallic", {0.390f, 0.405f, 0.420f}, 0.85f, {0.120f, 0.130f, 0.140f}, 0.36f},
+        {"Alpine White", {0.800f, 0.810f, 0.800f}, 0.0f, {0, 0, 0}, 0.40f},
+        {"Carbon Black Metallic", {0.007f, 0.010f, 0.024f}, 0.75f, {0.003f, 0.004f, 0.012f}, 0.36f},
+        {"Jet Black", {0.008f, 0.008f, 0.009f}, 0.0f, {0, 0, 0}, 0.40f},
+        {"Steel Grey Metallic", {0.115f, 0.125f, 0.135f}, 0.82f, {0.034f, 0.038f, 0.044f}, 0.36f},
+        {"Mystic Blue Metallic", {0.010f, 0.046f, 0.110f}, 0.80f, {0.002f, 0.010f, 0.030f}, 0.36f},
+    };
+    if (car == CarCatalogue::kM3) return e46;
     static const std::vector<CarPaint> list = {
         {"Portimao Blue Metallic", {0.004f, 0.050f, 0.235f}, 0.80f, {0.002f, 0.010f, 0.060f}, 0.36f},
         {"Isle of Man Green Metallic", {0.004f, 0.120f, 0.062f}, 0.80f, {0.001f, 0.022f, 0.020f}, 0.36f},
@@ -53,7 +65,14 @@ const std::vector<CarPaint>& carPaints() { // colours of the G82 as BMW calls th
     };
     return list;
 }
-const std::vector<CarLeather>& carLeathers() {
+const std::vector<CarLeather>& carLeathers(const std::string& car) {
+    static const std::vector<CarLeather> e46 = {
+        {"Black", {0.018f, 0.0175f, 0.017f}},
+        {"Imola Red", {0.210f, 0.008f, 0.010f}},
+        {"Cinnamon", {0.230f, 0.080f, 0.026f}},
+        {"Grey", {0.260f, 0.262f, 0.265f}},
+    };
+    if (car == CarCatalogue::kM3) return e46;
     static const std::vector<CarLeather> list = {
         {"Kyalami Orange", {0.300f, 0.085f, 0.022f}},
         {"Black", {0.018f, 0.0175f, 0.017f}},
@@ -63,15 +82,26 @@ const std::vector<CarLeather>& carLeathers() {
     return list;
 }
 
-void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager& assets, GeometryPool& geometry) {
+void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager& assets, GeometryPool& geometry, const std::string& car) {
+    m_car = car;
+    const std::string folder = "cars/" + car + "/";
     m_device = &device;
     m_pipelines = &pipelines;
     m_geometry = &geometry;
-    m_model = AssetManager::model(std::string(kFolder) + "car");
+    m_model = AssetManager::model(folder + "car");
     for (const char* t : kTextures) m_textures.push_back(assets.texture(t));
     static const char* const wheels[4] = {"wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"};
+    for (const ModelPart& s : m_model.parts) m_pieces |= s.name == "door_l";
+    static const struct { const char* name; CarPiece piece; float most; } hinges[] = {{"@hinge_hood", CarPiece::Hood, 0.95f}, {"@hinge_trunk", CarPiece::Trunk, -1.15f}, {"@hinge_door_l", CarPiece::DoorLeft, -1.10f}, {"@hinge_door_r", CarPiece::DoorRight, 1.10f}};
+    for (const ModelPart& s : m_model.parts)
+        for (const auto& h : hinges)
+            if (s.name == h.name) m_hinge[int(h.piece)] = {true, s.lo, {s.extra[0], s.extra[1], s.extra[2]}, h.most};
     for (const ModelPart& s : m_model.parts) {
         if (!s.indexCount) continue;
+        if (m_pieces) {
+            named(s);
+            continue;
+        }
         Part p;
         p.source = &s;
         p.pivot = {s.extra[0], s.extra[1], s.extra[2]};
@@ -102,7 +132,12 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
         m_parts.push_back(p);
         m_parts.push_back(rim);
     }
-    m_extra = AssetManager::model(std::string(kFolder) + "tuning"); // made by tools/build_tuning.py
+    m_axis = markerDirection("steering_axis");
+    pipes(pipelines);
+    if (m_pieces) return;
+    m_hinge[int(CarPiece::Hood)] = {true, {0, 0.95f, -0.80f}, {1, 0, 0}, 0.90f};
+    m_hinge[int(CarPiece::Trunk)] = {true, {0, 1.02f, 1.74f}, {1, 0, 0}, -1.05f};
+    m_extra = AssetManager::model(folder + "tuning"); // made by tools/build_tuning.py
     static const struct { const char* name; Tune place; int option; CarPiece piece; } extras[] = {
         {"splitter", Tune::Splitter, 1, CarPiece::FrontBumper}, {"skirts", Tune::Skirts, 1, CarPiece::Body}, {"lip", Tune::Spoiler, 1, CarPiece::Trunk}, {"wing", Tune::Spoiler, 2, CarPiece::Trunk}, {"diffuser", Tune::Diffuser, 1, CarPiece::RearBumper}};
     for (const ModelPart& s : m_extra.parts) {
@@ -116,8 +151,30 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
         if (p.place == Tune::Count) fatal("tuning.gcm has a part that this version does not know: " + s.name);
         m_parts.push_back(p);
     }
-    m_axis = markerDirection("steering_axis");
+}
 
+void CarRenderer::named(const ModelPart& s) {
+    static const struct { const char* name; CarPiece piece; } pieces[] = {{"door_l", CarPiece::DoorLeft}, {"door_r", CarPiece::DoorRight}, {"hood", CarPiece::Hood}, {"trunk", CarPiece::Trunk}, {"bumper_f", CarPiece::FrontBumper}, {"bumper_r", CarPiece::RearBumper}, {"mirror_l", CarPiece::MirrorLeft}, {"mirror_r", CarPiece::MirrorRight}};
+    static const char* const wheels[4] = {"wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"};
+    Part p;
+    p.source = &s;
+    p.pivot = {s.extra[0], s.extra[1], s.extra[2]};
+    const bool glass = s.name.ends_with("_glass");
+    const std::string name = glass ? s.name.substr(0, s.name.size() - 6) : s.name;
+    if (glass) p.kind = Kind::Glass;
+    if (name == "steering") p.kind = Kind::Steering;
+    for (const auto& q : pieces)
+        if (name == q.name) p.piece = q.piece;
+    for (int w = 0; w < 4; w++)
+        if (name == wheels[w]) p.kind = Kind::Wheel, p.wheel = w, m_wheelCentre[w] = p.pivot;
+    if (p.kind == Kind::Body) {
+        Vec3 lo = s.lo, hi = s.hi;
+        m_middleOf[int(p.piece)] = (lo + hi) * 0.5f, m_halfOf[int(p.piece)] = (hi - lo) * 0.5f;
+    }
+    m_parts.push_back(p);
+}
+
+void CarRenderer::pipes(GraphicsPipeline& pipelines) {
     PipelineDesc d;
     d.vs = "car_vs";
     d.ps = "carsurface_ps";
@@ -144,17 +201,19 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
 }
 
 // ------------------------------------------------------------ the pieces of the body
-Mat4 CarRenderer::hanging(CarPiece piece) const {
-    if (!m_broken) return Mat4();
+Mat4 CarRenderer::hanging(CarPiece piece, const CarOpen& open) const {
     auto about = [](Vec3 p, Vec3 axis, float a) { return translation(p) * rotation(axis, a) * translation(p * -1.0f); };
-    const bool loose = m_damage.piece[size_t(piece)] == 1;
+    const Hinge& h = m_hinge[int(piece)];
+    const bool loose = m_broken && m_damage.piece[size_t(piece)] == 1;
     switch (piece) {
-    case CarPiece::Hood: return about({0, 0.95f, -0.80f}, {1, 0, 0}, m_damage.hood);
-    case CarPiece::Trunk: return about({0, 1.02f, 1.74f}, {1, 0, 0}, -m_damage.trunk);
+    case CarPiece::Hood: return about(h.at, h.axis, std::max(open.hood * h.most, m_broken ? m_damage.hood : 0.0f));
+    case CarPiece::Trunk: return about(h.at, h.axis, std::min(open.trunk * h.most, m_broken ? -m_damage.trunk : 0.0f));
+    case CarPiece::DoorLeft: return h.there && open.door[0] > 0 ? about(h.at, h.axis, open.door[0] * h.most) : Mat4();
+    case CarPiece::DoorRight: return h.there && open.door[1] > 0 ? about(h.at, h.axis, open.door[1] * h.most) : Mat4();
     case CarPiece::FrontBumper: return loose ? about({m_damage.leanFront * 0.75f, 0.55f, -1.95f}, {0, 0, 1}, m_damage.leanFront * 0.070f) * translation({0, 0, -0.025f}) : Mat4();
     case CarPiece::RearBumper: return loose ? about({m_damage.leanRear * 0.75f, 0.60f, 2.10f}, {0, 0, 1}, m_damage.leanRear * 0.080f) * translation({0, 0, 0.03f}) : Mat4();
-    case CarPiece::MirrorLeft: return loose ? about({-0.885f, 0.90f, -0.42f}, {0, 0, 1}, 0.85f) : Mat4();
-    case CarPiece::MirrorRight: return loose ? about({0.885f, 0.90f, -0.42f}, {0, 0, 1}, -0.85f) : Mat4();
+    case CarPiece::MirrorLeft: return hanging(CarPiece::DoorLeft, open) * (loose ? about({-0.885f, 0.90f, -0.42f}, {0, 0, 1}, 0.85f) : Mat4());
+    case CarPiece::MirrorRight: return hanging(CarPiece::DoorRight, open) * (loose ? about({0.885f, 0.90f, -0.42f}, {0, 0, 1}, -0.85f) : Mat4());
     default: return Mat4();
     }
 }
@@ -353,17 +412,17 @@ Vec3 CarRenderer::markerDirection(const std::string& name) const {
 }
 
 void CarRenderer::setPaint(int paint, int leather) {
-    m_paint = std::clamp(paint, 0, int(carPaints().size()) - 1);
-    m_leather = std::clamp(leather, 0, int(carLeathers().size()) - 1);
+    m_paint = std::clamp(paint, 0, int(carPaints(m_car).size()) - 1);
+    m_leather = std::clamp(leather, 0, int(carLeathers(m_car).size()) - 1);
 }
 
-Mat4 CarRenderer::local(const Part& p, const CarPose& pose) const {
+Mat4 CarRenderer::local(const Part& p, const CarPose& pose, const CarOpen& open) const {
     if (p.kind == Kind::Steering) return translation(p.pivot) * rotation(m_axis, -pose.steering);
     if (p.kind == Kind::Wheel) {
         const CarPose::Wheel& w = pose.wheel[p.wheel];
         return translation(w.centre) * rotation({0, 1, 0}, -w.steer) * rotation({0, 0, 1}, w.camber) * rotation({1, 0, 0}, -w.spin);
     }
-    return hanging(p.piece);
+    return hanging(p.piece, open);
 }
 
 void CarRenderer::update(const CarPose& pose, const CarLamps& lamps, bool cut) {
@@ -372,20 +431,21 @@ void CarRenderer::update(const CarPose& pose, const CarLamps& lamps, bool cut) {
     m_lamps = lamps;
     m_first = false;
     for (Part& p : m_parts) {
-        p.now = local(p, m_pose);
-        p.before = local(p, m_before);
+        p.now = local(p, m_pose, m_open);
+        p.before = local(p, m_before, cut ? m_open : m_openBefore);
     }
+    m_openBefore = m_open;
 }
 
 void CarRenderer::bind(const Part& p, const Mat4& world, const Mat4& previous) {
     Constants c{};
     c.world = world;
     c.previous = previous;
-    const CarPaint& paint = carPaints()[size_t(m_paint)];
+    const CarPaint& paint = carPaints(m_car)[size_t(m_paint)];
     c.paint = Vec4(paint.colour, paint.flakes);
     static const float base[3] = {0, 0.10f, 0.16f}, coat[3] = {0.045f, 0.24f, 0.40f}, tint[4] = {1, 0.62f, 0.32f, 0.10f};
     c.flop = Vec4(paint.flop, paint.roughness + base[m_tuning[Tune::Finish]]);
-    c.seat = Vec4(carLeathers()[size_t(m_leather)].colour, m_lamps.screens);
+    c.seat = Vec4(carLeathers(m_car)[size_t(m_leather)].colour, m_lamps.screens);
     c.lights = {m_lamps.day, m_lamps.low, m_lamps.high, m_lamps.brake};
     c.lights2 = {m_lamps.rear, m_lamps.reverse, m_lamps.left, m_lamps.right};
     static const Vec3 ambient[6] = {{0.10f, 0.42f, 1.0f}, {0.62f, 0.60f, 0.55f}, {1.0f, 0.03f, 0.02f}, {1.0f, 0.26f, 0.02f}, {0.06f, 0.80f, 0.14f}, {0.50f, 0.06f, 1.0f}};
@@ -398,6 +458,7 @@ void CarRenderer::bind(const Part& p, const Mat4& world, const Mat4& previous) {
     c.caliper = Vec4(calipers[m_tuning[Tune::Calipers]], 0);
     c.tips = m_tuning[Tune::Tips] == 0 ? Vec4{0.16f, 0.155f, 0.15f, 0.24f} : (m_tuning[Tune::Tips] == 1 ? Vec4{0.018f, 0.018f, 0.019f, 0.16f} : Vec4{0, 0, 0, -0.20f}); // below 0: burnt titanium
     c.part[0] = p.kind == Kind::Wheel ? 1 : (p.kind == Kind::Steering ? 2 : 0);
+    c.part[2] = m_pieces ? 1 : 0; // the BMW M3 (E46)
     if (p.kind == Kind::Wheel) {
         const CarPose::Wheel& w = m_pose.wheel[p.wheel];
         c.wheel = {smoothstep(12.0f, 45.0f, std::fabs(w.speed)), w.discHeat * w.discHeat * 6.0f, 0, 0};

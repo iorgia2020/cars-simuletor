@@ -83,8 +83,8 @@ std::string clock(float v) {
     int m = int(v * 60 + 0.5f) % 1440;
     return format("%d:%02d", m / 60, m % 60);
 }
-std::string paintName(const CarLook& l, bool m4) {
-    if (m4) return carPaints()[size_t(std::clamp(l.paint, 0, int(carPaints().size()) - 1))].name;
+std::string paintName(const CarLook& l) {
+    if (CarCatalogue::detailed(l.id)) return carPaints(l.id)[size_t(std::clamp(l.paint, 0, int(carPaints(l.id).size()) - 1))].name;
     const StreetPaint& p = streetPaints()[size_t(std::clamp(l.paint, 0, int(streetPaints().size()) - 1))];
     return tr(p.greek, p.english);
 }
@@ -164,7 +164,7 @@ void UIManager::mainPage(UiContext& c, float dt) {
     const float top = m_h - 372 * s, h = 236 * s, gap = 14 * s;
     float tw = m_draw.text(Font::Head, 46 * s, left, top - 92 * s, car.title, kWhite);
     m_draw.text(Font::Text, 22 * s, left + tw + 20 * s, top - 80 * s, format("%d", car.year), kSoft);
-    m_draw.text(Font::Text, 21 * s, left, top - 46 * s, paintName(c.shown, c.m4) + format("  ·  %.0f PS  ·  ", double(c.car.physics().data().engine.power / 735.5f)) + kilometres(g.active().kilometres), kSoft);
+    m_draw.text(Font::Text, 21 * s, left, top - 46 * s, paintName(c.shown) + format("  ·  %.0f PS  ·  ", double(c.car.physics().data().engine.power / 735.5f)) + kilometres(g.active().kilometres), kSoft);
 
     float parts = 0;
     for (const Tile& t : tiles) parts += t.width;

@@ -16,12 +16,16 @@ struct CarPaint {
     Vec3 flop;        // colour of the flakes at flat angles
     float roughness;
 };
-const std::vector<CarPaint>& carPaints();
+const std::vector<CarPaint>& carPaints(const std::string& car); // of the cars with a detailed model
 struct CarLeather {
     const char* name;
     Vec3 colour;
 };
-const std::vector<CarLeather>& carLeathers();
+const std::vector<CarLeather>& carLeathers(const std::string& car);
+
+struct CarOpen { // what stands open, 0 closed .. 1 as far as it goes
+    float door[2] = {0, 0}, hood = 0, trunk = 0;
+};
 
 struct CarLamps { // 0 off, 1 on; indicators: 0 not used, -1 dark half of the blinking, 1 bright half
     float day = 1, low = 0, high = 0, brake = 0, rear = 0, reverse = 0, left = 0, right = 0;
@@ -42,7 +46,10 @@ struct CarPose { // written by the physics, read by the drawing
 
 class CarRenderer {
 public:
-    void init(Device& device, GraphicsPipeline& pipelines, AssetManager& assets, GeometryPool& geometry);
+    void init(Device& device, GraphicsPipeline& pipelines, AssetManager& assets, GeometryPool& geometry, const std::string& car);
+    const std::string& car() const { return m_car; }
+    bool canOpen(CarPiece piece) const { return m_hinge[int(piece)].there; }
+    void setOpen(const CarOpen& o) { m_open = o; }
     void destroy() { m_parts.clear(); }
     void upload(); // once, inside a frame
 
@@ -89,10 +96,12 @@ private:
     bool drawn(const Part& p, bool glass) const { return (p.kind == Kind::Glass) == glass && (p.place == Tune::Count || m_tuning[p.place] == p.option) && (!p.inner || m_broken); }
     void drawAll(int pipe, bool glass, DVec3 origin);
     void bind(const Part& p, const Mat4& world, const Mat4& previous);
+    void named(const ModelPart& s); // a model that already comes in pieces
+    void pipes(GraphicsPipeline& pipelines);
     void cut(const Part& whole); // the body: into its pieces
     void frame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) const;
-    Mat4 hanging(CarPiece piece) const;
-    Mat4 local(const Part& p, const CarPose& pose) const;
+    Mat4 hanging(CarPiece piece, const CarOpen& open) const;
+    Mat4 local(const Part& p, const CarPose& pose, const CarOpen& open) const;
 
     Device* m_device = nullptr;
     GraphicsPipeline* m_pipelines = nullptr;
@@ -100,7 +109,14 @@ private:
     Model m_model, m_extra;
     CarTuning m_tuning;
     CarDamage::State m_damage;
-    bool m_broken = false;
+    bool m_broken = false, m_pieces = false; // pieces: doors, hood and so on are parts of the model
+    std::string m_car;
+    struct Hinge {
+        bool there = false;
+        Vec3 at, axis;
+        float most = 0; // radians
+    } m_hinge[kPieces];
+    CarOpen m_open, m_openBefore;
     const std::vector<LoosePart>* m_loose = nullptr;
     Vec3 m_middleOf[kPieces], m_halfOf[kPieces];
     std::vector<Part> m_parts;

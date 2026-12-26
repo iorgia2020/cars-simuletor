@@ -33,7 +33,11 @@ CARS = {
     'tesla_model_3_2021': ('Tesla Model 3', 'Tesla Model 3 Standard Range Plus', 2021, 27900, ('Ηλεκτρικό', 'Electric'), SPORT, 1745, 0.47, 0, 375, 0, 5200, 283, 5400, 17500, 2, 0, 0, (1.0,), 9.04, '235/45R18', 0.51, 5.6, 225, 55),
     'audi_etron_55_2020': ('Audi e-tron', 'Audi e-tron 55 quattro', 2020, 44900, ('Ηλεκτρικό', 'Electric'), FAMILY, 2490, 0.50, 0.42, 664, 0, 4300, 408, 4400, 16500, 2, 0, 0, (1.0,), 9.15, '255/50R20', 0.73, 5.7, 200, 86),
 }
+CARS['bmw_m3_e46_2003'] = ('', 'BMW M3 (E46)', 2003, 36500, ('Σπορ', 'Sports'), SPORT, 1495, 0.503, 0, 365, 4700, 5100, 343, 7900, 8000, 0, 6, 3246, (4.227, 2.528, 1.669, 1.226, 1.000, 0.828), 3.62, '225/45R18', 0.69, 5.2, 250, 63)
+# cars with a detailed model of their own are not in traffic.bin: how often, front wheel, rear wheel, radius, lowest and highest corner
+OWN = {'bmw_m3_e46_2003': (0, 0.734, 0.330, -1.3655, 0.737, 0.3306, 1.3655, 0.3300, -0.890, 0.14, -2.135, 0.890, 1.370, 2.362) + (0,) * 9}
 WORDS = {
+    'bmw_m3_e46_2003': ('Εξακύλινδρος χωρίς turbo που ανεβάζει 8.000 στροφές. Πόρτες, καπό και πορτμπαγκάζ ανοίγουν.', 'A straight six without a turbo that revs to 8,000. Its doors, hood and trunk open.'),
     'citroen_c3_2005': ('Οικονομικό και μαλακό. Καλή αρχή για λίγα χρήματα.', 'Cheap to run and soft. A good start for little money.'),
     'nissan_micra_2014': ('Ελαφρύ και ευέλικτο μέσα στην πόλη.', 'Light and nimble in the city.'),
     'audi_a2_2002': ('Αμάξωμα από αλουμίνιο, λιγότερο από 900 κιλά.', 'Aluminium body, less than 900 kilos.'),
@@ -72,10 +76,10 @@ def tyre_radius(t):
 
 def build(name, geometry, tuned):
     (model, title, year, price, category, kind, kerb, front, drive, torque, low, high, ps, ps_rpm, limit, turbo, cylinders, cm3, gears, final, tyre, cda, t100, top, tank) = CARS[name]
-    v = geometry[model]
+    v = OWN[name] if name in OWN else geometry[model]
     base = v[6] - v[3]
     r = v[7]
-    lo, hi = v[8:11], v[11:14]
+    lo, hi = np.array(v[8:11]), np.array(v[11:14])
     grip, hertz, bar, height, ratio = KIND[kind]
     mass = kerb + 75
     electric = turbo == 2

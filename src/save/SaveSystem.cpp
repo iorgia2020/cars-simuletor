@@ -104,8 +104,8 @@ void SaveSystem::loadProgress(Progress& p) {
     p.heading = f.number("car", "heading", 0);
     p.odometer = std::max(std::strtod(f.text("car", "kilometres", "12").c_str(), nullptr), 0.0);
     p.fuel = clamp(f.number("car", "fuel", 1), 0.02f, 1);
-    p.paint = std::clamp(f.integer("car", "paint", 0), 0, int(carPaints().size()) - 1);
-    p.leather = std::clamp(f.integer("car", "leather", 0), 0, int(carLeathers().size()) - 1);
+    p.paint = std::clamp(f.integer("car", "paint", 0), 0, 8);
+    p.leather = std::clamp(f.integer("car", "leather", 0), 0, 3);
     p.hour = clamp(f.number("world", "hour", p.hour), 0, 24);
     p.timeSpeed = clamp(f.number("world", "time_speed", p.timeSpeed), 0, 600);
     p.day = std::clamp(f.integer("world", "day", p.day), 1, 365);

@@ -23,7 +23,7 @@ RADIUS = {1: 0.3375, 3: 0.3375, 2: 0.3395, 4: 0.3395}  # 275/35 ZR19 in front, 2
 WIDTH = {1: 0.283, 3: 0.283, 2: 0.293, 4: 0.293}
 MAT = {m: i for i, m in enumerate(re.findall(r'^CAR_MATERIAL\((\w+)\)', open(os.path.join(ROOT, 'shaders', 'carmaterials.inc')).read(), re.M))}
 GLASS = MAT['WINDSCREEN']
-CELLS = {'roundel': (0, 0, 512, 512), 'm4': (512, 0, 1024, 192), 'm': (512, 192, 1024, 384), 'plate': (0, 512, 1024, 736)}  # badge texture, 1024 x 1024
+CELLS = {'roundel': (0, 0, 512, 512), 'm4': (512, 0, 1024, 192), 'm': (512, 192, 1024, 384), 'plate': (0, 512, 1024, 736), 'm3': (0, 768, 512, 960)}  # badge texture, 1024 x 1024
 
 
 def load():
@@ -300,7 +300,7 @@ def badge_picture():
         return x + 3 * w * 1.08
 
     it = ImageFont.truetype('/usr/share/fonts/truetype/freefont/FreeSansBoldOblique.ttf', 190 * S)
-    for cell, text in (('m4', 'M4'), ('m', 'M')):
+    for cell, text in (('m4', 'M4'), ('m', 'M'), ('m3', 'M3')):
         x0, y0, x1, y1 = [v * S for v in CELLS[cell]]
         e = stripes(x0 + 30 * S, y0 + 28 * S, 136 * S, 34 * S)
         d.text((e + 30 * S, y0 + 96 * S), text, font=it, fill=(214, 217, 222, 255), anchor='lm')
