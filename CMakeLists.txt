@@ -84,6 +84,10 @@ add_library(imgui STATIC
 target_include_directories(imgui PUBLIC ${TP}/imgui ${TP}/imgui/backends)
 target_link_libraries(imgui PUBLIC SDL3::SDL3-static)
 
+file(GLOB MESHOPT_SRC ${TP}/meshoptimizer/*.cpp)
+add_library(meshopt STATIC ${MESHOPT_SRC})
+target_include_directories(meshopt PUBLIC ${TP}/meshoptimizer)
+
 # ---------------------------------------------------------------- the engine
 file(GLOB_RECURSE GAME_SRC CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.cpp ${CMAKE_SOURCE_DIR}/src/*.h)
 add_executable(GreeceCarSimulator WIN32 ${GAME_SRC} ${CMAKE_SOURCE_DIR}/src/app.rc)
@@ -92,7 +96,7 @@ target_include_directories(GreeceCarSimulator PRIVATE
     ${CMAKE_SOURCE_DIR}/shaders
     ${CMAKE_SOURCE_DIR}/src ${TP}/DirectX-Headers/include/directx ${TP}/DirectX-Headers/include ${TP}/stb ${TP}/JoltPhysics ${TP}/openal-soft/include)
 target_link_libraries(GreeceCarSimulator PRIVATE
-    SDL3::SDL3-static Jolt OpenAL imgui zstddec webpdec d3d12 dxgi dxguid user32 shell32 ole32 dbghelp winmm)
+    SDL3::SDL3-static Jolt OpenAL imgui zstddec webpdec meshopt d3d12 dxgi dxguid user32 shell32 ole32 dbghelp winmm)
 target_compile_definitions(GreeceCarSimulator PRIVATE
     GAME_VERSION="${PROJECT_VERSION}" $<$<CONFIG:Debug>:GAME_DEBUG=1>)
 if(MSVC)

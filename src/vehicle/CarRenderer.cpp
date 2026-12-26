@@ -5,6 +5,9 @@
 #include "render/Renderer.h"
 #include <unordered_map>
 
+#include <future>
+#include <meshoptimizer.h>
+
 namespace gcs {
 
 namespace {
@@ -412,6 +415,42 @@ void CarRenderer::frame(std::vector<Vertex>& vertices, std::vector<uint32_t>& in
     box({-0.80f, 0.40f, 1.86f}, {0.80f, 0.72f, 1.88f}, kMaterial_PLASTIC, 80);
 }
 
+void CarRenderer::reduce() {
+    std::vector<std::future<void>> work;
+    for (Part& p : m_parts)
+        work.push_back(std::async(std::launch::async, [this, &p] {
+            const Model& m = p.source >= m_model.parts.data() && p.source < m_model.parts.data() + m_model.parts.size() ? m_model : m_extra;
+            const Vertex* v = p.vertices.empty() ? &m.vertices[p.source->firstVertex] : p.vertices.data();
+            const size_t vertices = p.vertices.empty() ? p.source->vertexCount : p.vertices.size();
+            const uint32_t* index = p.indices.empty() ? &m.indices[p.source->firstIndex] : p.indices.data();
+            const size_t count = p.indices.empty() ? p.source->indexCount : p.indices.size();
+            if (count < 900) return;
+            static const float share[2] = {0.24f, 0.055f}, error[2] = {0.0045f, 0.022f};
+            for (int k = 0; k < 2; k++) {
+                std::vector<uint32_t>& to = p.lessIndices[k];
+                to.resize(count);
+                to.resize(meshopt_simplify(to.data(), index, count, v->position, vertices, sizeof(Vertex), std::max<size_t>(size_t(float(count) * share[k]) / 3 * 3, 300), error[k], 0, nullptr));
+                if (to.size() < 3) { // too small to be seen from there
+                    to.assign(index, index + 3);
+                }
+                p.lessVertices[k].resize(vertices);
+                p.lessVertices[k].resize(meshopt_optimizeVertexFetch(p.lessVertices[k].data(), to.data(), to.size(), v, vertices, sizeof(Vertex)));
+            }
+        }));
+    for (auto& w : work) w.get();
+    log::info("%s: %zu triangles, %zu from 10 m, %zu from 30 m", m_car.c_str(), triangles(0), triangles(1), triangles(2));
+}
+
+size_t CarRenderer::triangles(int level) const {
+    size_t sum = 0;
+    for (const Part& p : m_parts) {
+        if (p.place != Tune::Count && p.option != 0) continue; // as from the factory
+        const size_t all = p.indices.empty() ? p.source->indexCount : p.indices.size();
+        sum += level && !p.lessIndices[level - 1].empty() ? p.lessIndices[level - 1].size() : all;
+    }
+    return sum / 3;
+}
+
 void CarRenderer::upload() {
     if (m_uploaded) return;
     for (Part& p : m_parts) {
@@ -419,6 +458,11 @@ void CarRenderer::upload() {
         const uint32_t* indices = p.indices.empty() ? &m.indices[p.source->firstIndex] : p.indices.data();
         const bool own = !p.vertices.empty();
         p.mesh = m_geometry->add(own ? p.vertices.data() : &m.vertices[p.source->firstVertex], own ? uint32_t(p.vertices.size()) : p.source->vertexCount, indices, p.indices.empty() ? p.source->indexCount : uint32_t(p.indices.size()));
+        for (int k = 0; k < 2; k++) {
+            if (p.lessIndices[k].empty()) continue;
+            p.less[k] = m_geometry->add(p.lessVertices[k].data(), uint32_t(p.lessVertices[k].size()), p.lessIndices[k].data(), uint32_t(p.lessIndices[k].size()));
+            p.lessVertices[k] = {}, p.lessIndices[k] = {};
+        }
     }
     m_uploaded = true;
 }
@@ -496,7 +540,8 @@ void CarRenderer::bind(const Part& p, const Mat4& world, const Mat4& previous) {
     m_device->setObject(&c, sizeof c);
 }
 
-void CarRenderer::drawAll(int pipe, bool glass, DVec3 origin) {
+void CarRenderer::drawAll(int pipe, bool glass, DVec3 origin, int level) {
+    auto mesh = [&](const Part& p) { return level && p.less[level - 1] ? p.less[level - 1] : p.mesh; };
     m_geometry->bind();
     m_pipelines->use(pipe);
     const Mat4 car = toMatrix(m_pose.rotation, m_pose.position - origin), was = toMatrix(m_before.rotation, m_before.position - origin);
@@ -504,20 +549,20 @@ void CarRenderer::drawAll(int pipe, bool glass, DVec3 origin) {
         if (!drawn(p, glass)) continue;
         if (m_damage.piece[size_t(p.piece)] < 2) {
             bind(p, car * p.now, was * p.before);
-            m_geometry->draw(p.mesh);
+            m_geometry->draw(mesh(p));
             continue;
         }
         if (m_loose) // it came off: where it lies now
             for (const LoosePart& l : *m_loose)
                 if (l.piece == p.piece) {
                     bind(p, toMatrix(l.rotation, l.position - origin) * translation(l.middle * -1.0f), toMatrix(l.turnedBefore, l.before - origin) * translation(l.middle * -1.0f));
-                    m_geometry->draw(p.mesh);
+                    m_geometry->draw(mesh(p));
                 }
     }
 }
-void CarRenderer::drawSurfaces(DVec3 origin) { drawAll(m_surfacePipe, false, origin); }
-void CarRenderer::drawShadow(DVec3 origin) { drawAll(m_shadowPipe, false, origin); }
-void CarRenderer::drawLit(DVec3 origin) { drawAll(m_litPipe, false, origin); }
-void CarRenderer::drawGlass(DVec3 origin) { drawAll(m_glassPipe, true, origin); }
+void CarRenderer::drawSurfaces(DVec3 origin) { drawAll(m_surfacePipe, false, origin, m_level); }
+void CarRenderer::drawShadow(DVec3 origin) { drawAll(m_shadowPipe, false, origin, std::max(m_level, 1)); }
+void CarRenderer::drawLit(DVec3 origin) { drawAll(m_litPipe, false, origin, m_level); }
+void CarRenderer::drawGlass(DVec3 origin) { drawAll(m_glassPipe, true, origin, m_level); }
 
 } // namespace gcs

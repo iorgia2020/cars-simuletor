@@ -51,6 +51,7 @@ public:
     bool canOpen(CarPiece piece) const { return m_hinge[int(piece)].there; }
     void setOpen(const CarOpen& o) { m_open = o; }
     void destroy() { m_parts.clear(); }
+    void reduce(); // after init(): makes the coarser meshes, on several threads
     void upload(); // once, inside a frame
 
     void setPaint(int paint, int leather);
@@ -59,6 +60,8 @@ public:
     void setLoose(const std::vector<LoosePart>& parts) { m_loose = &parts; } // stays valid
     void size(CarPiece piece, Vec3& middle, Vec3& half) const { middle = m_middleOf[int(piece)], half = m_halfOf[int(piece)]; }
     void setScreens(uint32_t dial, uint32_t middle) { m_dial = dial, m_middle = middle; } // numbers of their textures
+    void setDistance(float metres) { m_level = metres < 10 ? 0 : (metres < 30 ? 1 : 2); } // from the camera: how fine it is drawn
+    size_t triangles(int level) const; // of the whole car
     void update(const CarPose& pose, const CarLamps& lamps, bool cut);
     void drawSurfaces(DVec3 origin);
     void drawShadow(DVec3 origin);
@@ -81,7 +84,9 @@ private:
         std::vector<uint32_t> indices; // empty: all of the source
         std::vector<Vertex> vertices;  // empty: those of the source
         const ModelPart* source = nullptr;
-        MeshRange mesh;
+        MeshRange mesh, less[2]; // less: with fewer triangles, for a distance and for shadows
+        std::vector<Vertex> lessVertices[2];
+        std::vector<uint32_t> lessIndices[2];
         Vec3 pivot;
         Mat4 now, before; // in the car, or for the wheels too
     };
@@ -94,7 +99,8 @@ private:
         Vec4 rim, rim2, caliper, tips, kit, kit2;
     };
     bool drawn(const Part& p, bool glass) const { return (p.kind == Kind::Glass) == glass && (p.place == Tune::Count || m_tuning[p.place] == p.option) && (!p.inner || m_broken); }
-    void drawAll(int pipe, bool glass, DVec3 origin);
+    void drawAll(int pipe, bool glass, DVec3 origin, int level);
+    int m_level = 0;
     void bind(const Part& p, const Mat4& world, const Mat4& previous);
     void extras(const std::string& folder);
     void named(const ModelPart& s); // a model that already comes in pieces

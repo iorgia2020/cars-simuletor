@@ -59,6 +59,7 @@ void Game::start() {
     }
     m_detailed[0].init(m_device, m_pipelines, m_assets, m_world.geometry(), CarCatalogue::kM4);
     m_detailed[1].init(m_device, m_pipelines, m_assets, m_world.geometry(), CarCatalogue::kM3);
+    for (CarRenderer& c : m_detailed) c.reduce();
     m_particles.init(m_device, m_pipelines);
     m_people.load();
     m_foot.init(m_people);
@@ -827,11 +828,13 @@ void Game::frame() {
         CarRenderer& c = m_detailed[m_standDetail];
         c.setScreens(m_screens.dial(), m_screens.middle());
         c.upload();
+        c.setDistance(float(length(m_standPose.position - m_input.camera.position)));
         c.update(m_standPose, CarLamps(), m_cut);
     } else m_standDetail = -1;
     CarRenderer* stand = m_standDetail >= 0 ? &m_detailed[m_standDetail] : nullptr;
     if (car) {
         carNow().upload();
+        carNow().setDistance(float(length(m_vehicle.pose().position - m_input.camera.position)));
         carNow().update(m_vehicle.pose(), m_haveTestLamps ? m_testLamps : m_vehicle.lamps(), m_cut);
     }
     SceneCallbacks scene;
