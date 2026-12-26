@@ -239,7 +239,8 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                     send(Event::Job);
                 }
                 std::string note = j.from + "  →  " + j.to;
-                if (j.kind == JobKind::Race) note += tr(".  Χρυσό ", ".  Gold ") + clockText(j.gold) + tr(", ασημένιο ", ", silver ") + clockText(j.silver) + tr(", χάλκινο ", ", bronze ") + clockText(j.bronze);
+                if (j.rivals) note += ".  " + std::to_string(j.rivals) + tr(" αντίπαλοι, κλειστός δρόμος. 2ος 60 %, 3ος 35 %", " rivals, closed road. 2nd 60 %, 3rd 35 %");
+                else if (j.kind == JobKind::Race) note += tr(".  Χρυσό ", ".  Gold ") + clockText(j.gold) + tr(", ασημένιο ", ", silver ") + clockText(j.silver) + tr(", χάλκινο ", ", bronze ") + clockText(j.bronze);
                 m_menu.note(note);
             }
             if (!c.missions.looking() && m_menu.button(tr("Άλλες δουλειές", "Other work"), " ")) send(Event::Look);
@@ -328,7 +329,7 @@ void UIManager::work(UiContext& c, float dt) {
         if (m.phase() == Phase::Race) {
             right = clockText(m.time());
             const Job& j = m.job();
-            k = m.time() < j.gold ? kAmber : (m.time() < j.silver ? kWhite : (m.time() < j.bronze ? Colour::hex(0xD08B55) : kSoft));
+            if (!j.rivals) k = m.time() < j.gold ? kAmber : (m.time() < j.silver ? kWhite : (m.time() < j.bronze ? Colour::hex(0xD08B55) : kSoft));
         } else if (m.phase() == Phase::Under) {
             right = m.job().kind == JobKind::Passenger ? format("%.0f %%", double(m.comfort() * 100)) : clockText(m.time());
             float good = m.job().kind == JobKind::Passenger ? m.comfort() : m.state();
@@ -336,6 +337,26 @@ void UIManager::work(UiContext& c, float dt) {
         }
         if (!right.empty()) m_draw.digits(Font::Head, 34 * s, x + w - 26 * s, y + 22 * s, right, k, Align::Right);
         y += 116 * s;
+        if (c.rivals && c.rivals->present() && m.closedRoad()) { // the order in the race
+            const RivalSystem& r = *c.rivals;
+            const float left = 40 * s, row = 40 * s;
+            float top = 40 * s;
+            m_draw.box(left, top, 300 * s, 96 * s, kPanel, 12 * s);
+            m_draw.box(left, top, 6 * s, 96 * s, kAccent, 3 * s);
+            m_draw.digits(Font::Title, 70 * s, left + 28 * s, top + 16 * s, std::to_string(r.place()), kWhite);
+            m_draw.text(Font::Head, 34 * s, left + 84 * s, top + 40 * s, "/ " + std::to_string(r.count()), kSoft);
+            m_draw.text(Font::Strong, 18 * s, left + 276 * s, top + 40 * s, tr("ΘΕΣΗ", "PLACE"), kSoft, Align::Right);
+            top += 106 * s;
+            for (int p = 1; p <= r.count(); p++, top += row) {
+                const std::string who = r.name(p);
+                const bool own = who.empty();
+                m_draw.box(left, top, 300 * s, row - 4 * s, own ? kAccent.fade(0.55f) : kPanel, 8 * s);
+                m_draw.text(Font::Strong, 18 * s, left + 18 * s, top + 9 * s, std::to_string(p), own ? kWhite : kSoft);
+                m_draw.text(Font::Text, 19 * s, left + 48 * s, top + 8 * s, own ? tr("Εσύ", "You") : who, kWhite);
+                const float gap = r.gap(p);
+                if (!own && std::fabs(gap) < 5000 && m.phase() == Phase::Race) m_draw.text(Font::Text, 17 * s, left + 282 * s, top + 10 * s, format("%+.0f m", double(gap)), kSoft, Align::Right);
+            }
+        }
         if (m.phase() == Phase::Countdown) m_draw.digits(Font::Title, 200 * s, m_w / 2, m_h * 0.30f, std::to_string(std::clamp(int(std::ceil(m.countdown())), 1, 3)), kWhite, Align::Centre);
         if (m.phase() == Phase::Race && m.time() < 1.2f) m_draw.text(Font::Title, 170 * s, m_w / 2, m_h * 0.30f, tr("ΠΑΜΕ!", "GO!"), kGreen.fade(saturate((1.2f - m.time()) * 2)), Align::Centre);
     }

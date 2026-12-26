@@ -420,7 +420,7 @@ Surface carSurface(PropVertex i) {
     s.roughness = lerp(s.roughness, 0.85, film);
     if (i.object.w > 0.5) {
         if (m.kind == kCarPaint) {
-            float bare = scratched(i.object.xyz, mul(float3x3(fCarAxisX.xyz, fCarAxisY.xyz, fCarAxisZ.xyz), n)), metal = smoothstep(0.55, 1, bare);
+            float bare = scratched(i.object.xyz), metal = smoothstep(0.55, 1, bare);
             s.albedo = lerp(s.albedo, lerp(float3(0.20, 0.20, 0.19), float3(0.42, 0.41, 0.40), metal), bare);
             s.metal = lerp(s.metal, metal, bare);
             s.roughness = lerp(s.roughness, 0.55, bare);

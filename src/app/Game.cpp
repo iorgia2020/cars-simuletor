@@ -61,7 +61,8 @@ void Game::start() {
     m_particles.init(m_device, m_pipelines);
     m_vehicle.init(m_world);
     m_traffic.init(m_jobs, m_world);
-    m_world.setMoving(&m_traffic.cars());
+    m_world.setMoving(&m_moving);
+    m_rivals.init(m_world, m_catalogue);
     m_mapView.init(m_device, m_jobs, m_map);
     m_worldMap.init(m_device, m_jobs, m_map);
     m_navigation.init(m_jobs, m_map);
@@ -111,6 +112,7 @@ void Game::stop() {
     m_device.waitIdle();
     m_jobs.stop();
     m_controls.destroy();
+    m_rivals.clear();
     m_traffic.destroy();
     m_vehicle.destroy();
     m_screens.destroy();
@@ -175,6 +177,7 @@ void Game::loadWorldAround(DVec3 place, float from, float to, bool showLoading) 
 void Game::go(double x, double z, float heading, bool showLoading) { // heading in degrees, 0 north
     loadWorldAround({x, 0, z}, 0, 1, showLoading);
     placeOnRoad(x, z, radians(heading), true);
+    m_rivals.clear();
     m_traffic.clear();
     m_ui.black(1);
     m_lastTick = SDL_GetTicksNS();
@@ -627,12 +630,14 @@ void Game::frame() {
     if (m_state != State::Paused && traffic >= 0) {
         DVec3 eye = m_input.camera.position;
         bool own = m_vehicle.ready() && (m_state != State::Test || m_cameraOnCar || m_running);
-        m_traffic.update(own ? m_vehicle.pose().position : eye, m_input.camera.forward, own ? &m_vehicle : nullptr, traffic, m_progress.hour, m_time, m_sky.night, m_weather.view().rain > 0.3f, dt);
+        m_traffic.update(own ? m_vehicle.pose().position : eye, m_input.camera.forward, own ? &m_vehicle : nullptr, m_missions.closedRoad() ? 0 : traffic, m_progress.hour, m_time, m_sky.night, m_weather.view().rain > 0.3f, dt);
     }
     drive(dt);
     m_struck = m_vehicle.takeCollision();
     career(dt);
     fillOtherCar();
+    m_moving = m_traffic.cars();
+    m_moving.insert(m_moving.end(), m_rivals.cars().begin(), m_rivals.cars().end());
     if (m_state == State::Menu || (m_state == State::Paused && m_ui.page() == UIManager::Page::Car)) menuCamera(dt);
     else if (m_state == State::Paused) m_view.update(m_input.camera, m_vehicle, seat(), m_world, {}, {}, false, 0.0001f);
     else if (!m_cameraOnCar) updateFreeCamera(dt);
@@ -665,6 +670,7 @@ void Game::frame() {
         c.m4 = !other();
         c.camera = &m_input.camera;
         c.station = m_station;
+        c.rivals = &m_rivals;
         if (const Route* r = m_navigation.route()) {
             DVec3 end{r->end.x, 0, r->end.z};
             c.targetNear = std::hypot(end.x - m_vehicle.pose().position.x, end.z - m_vehicle.pose().position.z) < 500;
@@ -688,7 +694,7 @@ void Game::frame() {
     DVec3 origin = m_renderer.originFor(m_input.camera.position);
     m_input.lamps.clear();
     if (m_sky.night > 0) m_world.collectLamps(m_input.camera.position, origin, 190, m_input.lamps);
-    m_traffic.collectLamps(m_input.camera.position, origin, m_input.lamps);
+    m_traffic.collectLamps(m_moving, m_input.camera.position, origin, m_input.lamps);
     float town = saturate(float(m_input.lamps.size()) / 130.0f);
     m_input.town = m_cut ? town : damp(m_input.town, town, 1.5f, dt);
     m_input.car = carView(origin);
@@ -921,6 +927,7 @@ void Game::registerCommands() {
         const VehiclePhysics& p = m_vehicle.physics();
         DVec3 q = p.position();
         if (m_audio.running()) log::info("sound: %s, mixing takes %.1f %% of the time, %d interruptions", m_audio.heard() ? m_audio.device().c_str() : "no loudspeaker", double(m_audio.load().share * 100), m_audio.load().interruptions);
+        if (m_rivals.present()) log::info("%s", m_rivals.report().c_str());
         log::info("squares: %d, waiting %d, loaded %.0f %%", m_world.statistics().squares, m_world.statistics().waiting, double(m_world.loaded() * 100));
         const WheelState& rear = p.wheel(2);
         log::info("%d particles, wheel on ground %d, load %.0f N, slides %.1f m/s", m_particles.count(), int(rear.contact.ground), double(rear.load), double(rear.slide));

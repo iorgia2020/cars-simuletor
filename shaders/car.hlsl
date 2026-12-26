@@ -344,7 +344,7 @@ CarOutput ps(CarPixel i) {
     Finish f = finishOf(i, shape, distance);
     if (cPart.x == 0 && fDamage.x > 0.5 && i.data.y < 0.5) {
         if (i.material == M_PAINT || i.material == M_GLOSS || i.material == M_CARBON) { // the paint is off
-            float bare = scratched(i.object, normalize(i.shape)), metal = smoothstep(0.55, 1, bare) * (i.material == M_PAINT ? 1.0 : 0.0);
+            float bare = scratched(i.object), metal = smoothstep(0.55, 1, bare) * (i.material == M_PAINT ? 1.0 : 0.0);
             f.albedo = lerp(f.albedo, lerp(float3(0.20, 0.20, 0.19), float3(0.42, 0.41, 0.40), metal), bare * (i.material == M_PAINT ? 1.0 : 0.35));
             f.metal = lerp(f.metal, metal, bare);
             f.roughness = lerp(f.roughness, 0.55, bare);

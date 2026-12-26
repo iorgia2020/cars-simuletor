@@ -16,6 +16,7 @@ struct Job {
     float approach = 0;                      // m from the car when the offer was made
     int pay = 0;                             // parcels and passengers; races: gold
     float gold = 0, silver = 0, bronze = 0;  // s
+    int rivals = 0;                          // races: 0 against the clock, otherwise the number of other drivers
     float express = 0;                       // s, parcels: faster than this gives more
 };
 
@@ -38,6 +39,8 @@ public:
     void hit(float damage);
     void update(DVec3 car, float speed, Vec3 felt, float dt, NavigationSystem& navigation, GarageSystem& garage); // while driving
 
+    int position = 1, starters = 1; // in a race against others: told by Game
+    bool closedRoad() const { return m_job.rivals > 0 && (m_phase == Phase::Countdown || m_phase == Phase::Race); }
     bool place = false;       // the car has to stand at the start line now: Game does it
     float time() const { return m_time; }
     float countdown() const { return m_wait; }

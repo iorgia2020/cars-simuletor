@@ -26,7 +26,7 @@ public:
     // density: 0 none .. 1 a lot. time: of the traffic lights. night: 0..1
     void update(DVec3 eye, Vec3 look, VehicleSystem* player, float density, float hour, double time, float night, bool rain, float dt);
     const std::vector<MovingCar>& cars() const { return m_drawn; }
-    void collectLamps(DVec3 centre, DVec3 origin, std::vector<Lamp>& out) const; // head lamps of the nearest cars
+    void collectLamps(const std::vector<MovingCar>& cars, DVec3 centre, DVec3 origin, std::vector<Lamp>& out) const; // head lamps of the nearest cars
     TrafficReport report() const;
 
     struct Heard { // for the sound: cars close to the listener

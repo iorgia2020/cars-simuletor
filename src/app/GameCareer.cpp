@@ -207,13 +207,33 @@ void Game::career(float dt) {
         m_lastPlace = place;
     }
     // Work
+    m_missions.position = m_rivals.present() ? m_rivals.place() : 1;
+    m_missions.starters = m_rivals.count();
     m_missions.update(place, p.speed(), p.acceleration(), dt, m_navigation, m_garage);
     if (m_missions.place) { // to the start line
         m_missions.place = false;
         const Route& r = *m_missions.job().route;
         placeOnRoad(r.points[0].x, r.points[0].z, r.direction, true);
+        m_rivals.clear();
+        if (const int count = m_missions.job().rivals) {
+            m_traffic.clear();
+            const CarOffer& o = m_catalogue.get(m_shown.id);
+            const float pace = o.t100 * (1 - 0.07f * float(m_shown.tuning[Tune::Engine])) * (1 - 0.02f * float(m_shown.tuning[Tune::Tyres]));
+            m_rivals.line(m_map, r, count, m_shown.id, pace, uint32_t(m_garage.earned()) * 7919u + uint32_t(int(r.points[0].x)), m_vehicle.physicsWorld());
+        }
         m_ui.black(1);
         m_cut = true;
+    }
+    // The other drivers
+    if (m_rivals.present()) {
+        const bool racing = m_missions.closedRoad();
+        if (m_missions.phase() == MissionSystem::Phase::Race) m_rivals.go();
+        m_rivalsLeft = racing ? 0 : m_rivalsLeft + dt;
+        if (!racing) m_rivals.end();
+        float nearest = 1e9f;
+        for (DVec3 q : m_rivals.positions()) nearest = std::min(nearest, length(q - place));
+        if (m_rivalsLeft > 8 && nearest > 180) m_rivals.clear();
+        else m_rivals.update(m_vehicle, m_sky.night > 0.12f, m_weather.view().wetness > 0.35f, dt);
     }
     if (m_missions.result.fresh) {
         m_missions.result.fresh = false;

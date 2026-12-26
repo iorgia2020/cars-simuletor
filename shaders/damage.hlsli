@@ -34,12 +34,12 @@ float dentWear(float3 p) { // how much the paint has suffered, 0..1
     return most;
 }
 // Scratches down to the primer and the bare metal. Returns how much of the paint is gone
-float scratched(float3 p, float3 n) {
+float scratched(float3 p) {
     float wear = dentWear(p);
     if (wear < 0.05) return 0;
     // Long scratches in the direction in which things slid along, and spots where the paint has flaked off at the folds
     float3 q = p * 7;
-    float2 at = abs(n.y) > 0.6 ? float2(p.x, p.z) : (abs(n.z) > 0.7 ? float2(p.y + 0.3 * p.x, p.x) : float2(p.y, p.z)); // across and along the scratches
+    float2 at = float2(p.y + 0.55 * p.x, p.z + 0.4 * p.x); // across and along the scratches
     float run = 0.5 + 0.5 * sin(at.x * 310 + 5 * sin(at.y * 2.3) + 2 * sin(at.x * 37)), gate = 0.5 + 0.5 * sin(at.x * 61 + 1.7 * sin(at.y * 3.1));
     float spots = 0.5 + 0.25 * (sin(q.x * 3.1 + 2 * sin(q.y * 1.3)) + sin(q.z * 3.7 + 2 * sin(q.y * 1.9 + q.x)));
     float lines = smoothstep(0.80, 0.97, run) * smoothstep(0.45, 0.8, gate) * smoothstep(0.25, 0.6, wear);

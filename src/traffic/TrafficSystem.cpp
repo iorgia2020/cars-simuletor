@@ -649,10 +649,10 @@ void TrafficSystem::update(DVec3 eye, Vec3 look, VehicleSystem* player, float de
     }
 }
 
-void TrafficSystem::collectLamps(DVec3 centre, DVec3 origin, std::vector<Lamp>& out) const {
+void TrafficSystem::collectLamps(const std::vector<MovingCar>& cars, DVec3 centre, DVec3 origin, std::vector<Lamp>& out) const {
     if (m_night < 0.1f) return;
     std::vector<std::pair<float, const MovingCar*>> near;
-    for (const MovingCar& c : m_drawn) {
+    for (const MovingCar& c : cars) {
         float d = flatLength(c.position - centre);
         if (d < 130) near.push_back({d, &c});
     }

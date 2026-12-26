@@ -71,9 +71,9 @@ void MissionSystem::look(DVec3 car, float worth) {
             }
             return false;
         };
-        static const float ways[7][2] = {{900, 2200}, {2200, 5000}, {6000, 14000}, {1200, 3000}, {3500, 8000}, {1500, 2800}, {2800, 5500}};
+        static const float ways[8][2] = {{900, 2200}, {2200, 5000}, {6000, 14000}, {1200, 3000}, {3500, 8000}, {1500, 2800}, {1800, 3500}, {2800, 5500}};
         std::vector<Job> made;
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 8; i++) {
             Job j;
             j.kind = i < 3 ? JobKind::Parcel : (i < 5 ? JobKind::Passenger : JobKind::Race);
             for (int attempt = 0; attempt < 6 && !j.route; attempt++) {
@@ -104,8 +104,9 @@ void MissionSystem::look(DVec3 car, float worth) {
                 j.cargo = tr(q[0], q[1]);
                 j.pay = int((35 + 42 * km) * worth / 5) * 5;
             } else {
-                j.cargo = tr("Αγώνας με το ρολόι", "Time trial");
-                j.pay = int((300 + 160 * km) * worth / 10) * 10;
+                j.rivals = i == 5 ? 0 : (i == 6 ? 3 : 5);
+                j.cargo = j.rivals ? tr("Αγώνας δρόμου", "Street race") : tr("Αγώνας με το ρολόι", "Time trial");
+                j.pay = int(((j.rivals ? 420 + 60 * float(j.rivals) : 300) + (j.rivals ? 200 : 160) * km) * worth / 10) * 10;
                 j.gold = j.route->time * 0.58f;
                 j.silver = j.route->time * 0.72f;
                 j.bronze = j.route->time * 0.95f;
@@ -176,6 +177,11 @@ void MissionSystem::finish(NavigationSystem& navigation, GarageSystem& garage) {
         static const double share[4] = {0, 1, 0.6, 0.35};
         result.title = tr(names[result.medal][0], names[result.medal][1]);
         result.text = tr("Χρόνος ", "Time ") + clockText(m_time) + tr("   ·   χρυσό ", "   ·   gold ") + clockText(m_job.gold);
+        if (m_job.rivals) {
+            result.medal = position <= 3 ? position : 0;
+            result.title = position == 1 ? tr("Νίκη!", "You win!") : (Language::now ? "Place " + std::to_string(position) : std::to_string(position) + "η θέση");
+            result.text = std::to_string(position) + tr(" από ", " of ") + std::to_string(starters) + tr("   ·   χρόνος ", "   ·   time ") + clockText(m_time);
+        }
         result.money = std::floor(m_job.pay * share[result.medal]);
         if (result.medal) garage.finishedJob(true);
     } else {
@@ -256,7 +262,7 @@ void MissionSystem::update(DVec3 car, float speed, Vec3 felt, float dt, Navigati
             m_away = navigation.beside() > 45 ? m_away + dt : 0;
             if (navigation.route() && navigation.left() < 14 && navigation.beside() < 30) {
                 finish(navigation, garage);
-            } else if (m_away > 12 || m_time > m_job.bronze * 3) {
+            } else if (m_away > 12 || m_time > m_job.bronze * 3 + 60) {
                 result = Result();
                 result.fresh = true;
                 result.title = tr("Ο αγώνας τελείωσε", "The race is over");

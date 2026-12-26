@@ -2,6 +2,7 @@
 #pragma once
 #include "garage/GarageSystem.h"
 #include "missions/MissionSystem.h"
+#include "missions/RivalSystem.h"
 #include "render/FrameData.h"
 #include "save/SaveSystem.h"
 #include "ui/CarScreens.h"
@@ -39,6 +40,7 @@ struct UiContext { // what the pages show and change
     DVec3 target;            // end of the way
     bool targetNear = false;
     float pictures = 60; // per second
+    const RivalSystem* rivals = nullptr;
     bool inside = false; // the driver's view
     uint32_t renderWidth = 0, renderHeight = 0;
 };
