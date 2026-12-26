@@ -228,6 +228,13 @@ def source(B):
             low = (c[:, 2] < 0.585) & (c[:, 1] < 0.955 + 0.03 * np.clip(c[:, 2], 0, 1))
             parts[low] = np.where(side[low] == 'l', PN['door_l'], PN['door_r'])
         places[name] = (P, N)
+        if name == 'internals-wheel-bg':  # must not stand in the engine bay
+            q = (P[..., 1] > 0.33) & (P[..., 2] < -0.75)
+            P = P.copy()
+            P[..., 0] = np.where(q, np.sign(P[..., 0]) * np.maximum(np.abs(P[..., 0]), 0.70), P[..., 0])
+        if name == 'side-fender':  # its inner side is seen with the hood open
+            q = (c[:, 2] < -0.72) & (c[:, 1] > 0.50)
+            B.add((P[q] - N[q] * 0.002)[:, ::-1], -N[q][:, ::-1], MAT['PAINT'], PN['body'])
         B.add(P, N, mat, parts, cabin)
     return wheel, places
 
@@ -267,6 +274,7 @@ def cockpit(B, places):
     e46_cabin.cabin(B, box, turned)
     e46_cabin.engine(B, box, turned)
     e46_cabin.boot(B, box)
+    e46_cabin.prints(B)
     # Lining: the inner side of hood, boot lid and roof, a little behind the metal
     for name, part, lift, material, cabin in (('hood', 'hood', 0.022, 'PLASTIC', False), ('trunk', 'trunk', 0.020, 'PLASTIC', False), ('roof', 'body', 0.030, 'CLOTH', True)):
         P, N = places[name]
@@ -378,9 +386,16 @@ def main():
     inv = inv.reshape(-1)
     vp, vn, vm, vpart, vuv, vin = fp[first], fn[first], cm[first], cp[first], UV.reshape(-1, 2)[first], ci[first]
     vn = vn / (np.linalg.norm(vn, axis=1, keepdims=True) + 1e-12)
+    cabined = vin
     print(len(vp), 'corners', rays, 'rays each', flush=True)
     bx, lk, od = raytrace.build_bvh(P.astype(np.float32))
     vis = raytrace.sky_visibility(bx, lk, P[od].astype(np.float32), clear[od], vp.astype(np.float32), vn.astype(np.float32), dirs, 0.0, rect)
+    # The engine bay is seen only with the hood open: its light is that without the hood
+    under = (np.abs(vp[:, 0]) < 0.74) & (vp[:, 2] > -1.96) & (vp[:, 2] < -0.70) & (vp[:, 1] > 0.18) & (vp[:, 1] < 0.86) & np.isin(vpart, [PN['body'], PN['hood']]) & ~vin & (vis[:, 0] < 0.45)
+    held = part != PN['hood']
+    bx, lk, od = raytrace.build_bvh(P[held].astype(np.float32))
+    vis[under] = raytrace.sky_visibility(bx, lk, P[held][od].astype(np.float32), clear[held][od], vp[under].astype(np.float32), vn[under].astype(np.float32), dirs, 0.0, rect)
+    vin = vin | under  # smoothed like the cabin; the finish of the corners is written from `cabined`
     # The rays are few: every corner of the cabin takes the mean of its neighbours that look the same way
     inner = np.nonzero(vin)[0]
     away, near = cKDTree(vp[inner]).query(vp[inner], 16, distance_upper_bound=0.016)
@@ -435,7 +450,7 @@ def main():
             v = np.zeros(len(used), np.dtype([('p', '<f4', 3), ('n', '<i2', 2), ('c', 'u1', 4), ('a', '<f4', 2), ('b', '<f4', 2)]))
             v['p'] = vp[used] - c
             v['n'] = np.round(np.clip(bc.octahedral(vn[used]), -1, 1) * 32767)
-            v['c'] = np.stack([np.round(np.sqrt(np.clip(low[used], 0, 1)) * 255), vm[used], vin[used] * 255, np.round(np.sqrt(np.clip(high[used], 0, 1)) * 255)], 1)
+            v['c'] = np.stack([np.round(np.sqrt(np.clip(low[used], 0, 1)) * 255), vm[used], cabined[used] * 255, np.round(np.sqrt(np.clip(high[used], 0, 1)) * 255)], 1)
             v['a'] = vuv[used]
             v['b'] = bc.octahedral(bent[used])
             vb.append(v.tobytes())

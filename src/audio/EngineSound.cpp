@@ -61,7 +61,8 @@ bool EngineSound::load(const std::string& folder, std::string& error) {
 void EngineSound::reset() {
     for (auto& kind : m_track)
         for (Track& t : kind) t = Track();
-    m_loud = m_heat = m_valveLevel = 0;
+    m_loud = m_heat = 0;
+    m_turbo.reset();
     m_wasCranking = false;
 }
 
@@ -130,18 +131,14 @@ void EngineSound::pop(float gain, float speed, float hz) {
     v.dull(hz);
 }
 
-void EngineSound::blowOff(float bar) {
-    if (bar < 0.04f) return;
-    m_valveLevel = std::max(m_valveLevel, std::min(bar, 1.6f));
-    if (voice.openValve) m_valveLevel = std::min(m_valveLevel * 1.4f, 2.0f);
-    if (m_valveTime > 0.08f) m_valveTime = 0;
-}
+void EngineSound::blowOff(float bar) { m_turbo.blowOff(bar, m_rpm, voice); }
 
 void EngineSound::shift(float load, float rpm, int programme) {
     if (load > 0.55f && rpm > 3500 && programme > 0) pop(fromDb((programme == 2 ? -9.0f : -15.0f) + 1.5f * float(system)) * load, m_random.range(0.55f, 0.75f), 2600);
 }
 
-void EngineSound::render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n) {
+void EngineSound::render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n, float* air) {
+    m_rpm = b.rpm;
     if (m_cycles.empty()) return;
     const float seconds = float(n) / kSoundRate;
     // The engine speed is never perfectly even at idle
@@ -266,23 +263,8 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     m_phase = phase;
     m_shownRpm = m_cycles[size_t(std::max(m_track[m_pull > 0.5f ? Pull : Coast][0].now, 0))].rpm;
 
-    // ---- turbochargers: tone of the blades, a faint tone of the shaft and the rush of the air
-    float turbo = lerp(a.turbo, b.turbo, 0.5f), flow = saturate(b.air / 0.42f);
-    if (turbo > 0.02f) {
-        const float wheel_ = voice.big > 0 ? 0.62f : 0.86f + 0.16f / std::max(voice.litres / 3, 0.4f); // a large wheel turns slower
-        float blade = 14800 * wheel_ * std::min(turbo, 1.15f), shaft = 2470 * wheel_ * std::min(turbo, 1.15f);
-        float tone = fromDb(-41 + 10 * voice.big + (voice.openValve ? 3.0f : 0.0f)) * smoothstep(0.12f, 0.8f, turbo) * (0.35f + 0.65f * saturate(b.boost)), rush = fromDb(-30) * flow * smoothstep(0.1f, 1.0f, turbo);
-        m_whistle.set(std::min(blade, 16000.0f), 9);
-        m_whoosh.set(1300 + 3600 * turbo, 0.9f);
-        for (int s = 0; s < n; s++) {
-            m_blade += double(blade / kSoundRate);
-            m_shaft += double(shaft / kSoundRate);
-            float white = m_random.white();
-            bay[s] += (std::sin(float(m_blade - std::floor(m_blade)) * 2 * kPi) * 0.5f + m_whistle.pass(white) * 1.6f + std::sin(float(m_shaft - std::floor(m_shaft)) * 2 * kPi) * 0.7f) * tone + m_whoosh.pass(white) * rush;
-        }
-        if (m_blade > 1e6) m_blade -= std::floor(m_blade);
-        if (m_shaft > 1e6) m_shaft -= std::floor(m_shaft);
-    }
+    // ---- turbochargers, blow-off valve: in the engine compartment or, for the player's car, apart from it
+    m_turbo.render(a, b, voice, air ? air : bay, n);
 
     // ---- supercharger: its lobes push the air in time with the crankshaft
     if (voice.super > 0.05f && b.running) {
@@ -294,24 +276,6 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
             bay[s] += (std::sin(p) * 0.55f + std::sin(2 * p + 0.6f) * 0.42f + std::sin(3 * p + 1.1f) * 0.22f + m_belt.pass(m_random.white()) * 0.5f) * g;
         }
         if (m_lobes > 1e6) m_lobes -= std::floor(m_lobes);
-    }
-
-    // ---- the bypass valve lets the pressure back into the intake when the throttle closes
-    if (m_valveLevel > 1e-3f) {
-        float t = m_valveTime, open2 = smoothstep(0, 0.018f, t);
-        m_valve.set(lerp(voice.openValve ? 4200.0f : 2900.0f, voice.openValve ? 1500.0f : 900.0f, saturate(t / 0.32f)), 1.3f);
-        float g = fromDb(voice.openValve ? -8.5f : -17.0f) * m_valveLevel * open2;
-        for (int s = 0; s < n; s++) {
-            m_valvePhase += 31.0f / kSoundRate;
-            if (m_valvePhase > 1) m_valvePhase -= 1;
-            float flutter = 1 - (voice.big > 0 ? 0.85f : 0.45f) * saturate(t * 5) * (0.5f + 0.5f * std::sin(m_valvePhase * 2 * kPi));
-            bay[s] += m_valve.pass(m_random.white()) * g * flutter;
-        }
-        m_valveTime += seconds;
-        m_valveLevel *= std::exp(-seconds / 0.13f);
-    } else {
-        m_valveLevel = 0;
-        m_valveTime = 1;
     }
 
     // ---- crackling: after full load the closed throttle leaves some petrol that burns in the hot exhaust

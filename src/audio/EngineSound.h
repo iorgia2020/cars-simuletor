@@ -1,9 +1,10 @@
 // The sound of the engine. The recording of a real six cylinder with two turbochargers is cut into engine cycles (two turns of
 // the crankshaft); they are played in time with the simulated crankshaft, so pitch, firing order and gear changes are exact.
-// Turbochargers, blow-off valve, injectors and the crackling of the exhaust are calculated from the simulated engine.
+// Turbochargers (TurboSound), injectors and the crackling of the exhaust are calculated from the simulated engine.
 #pragma once
 #include "audio/AudioScene.h"
 #include "audio/Clip.h"
+#include "audio/TurboSound.h"
 #include <memory>
 
 namespace gcs {
@@ -22,7 +23,7 @@ public:
     bool load(const std::string& folder, std::string& error);
     void reset();
     // Adds n samples (up to 64) between two moments: exhaust at the back of the car, bay: engine compartment
-    void render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n);
+    void render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n, float* air = nullptr); // air: the turbochargers alone; without it they are in the bay
     EngineVoice voice;       // may change at any time
     int system = 0;          // the exhaust: 0 as from the factory, 1 sports, 2 titanium: louder, brighter, crackles more
     void blowOff(float bar); // boost pressure that is let off
@@ -56,10 +57,10 @@ private:
     float m_pull = 0, m_loud = 0, m_bright = 1, m_wander = 0, m_wanderTo = 0, m_shownRpm = 0;
     Ramp m_gain[Kinds];
     Noise m_random{7};
-    Filter m_tone, m_bayLow, m_bayHigh, m_tick, m_whoosh, m_whistle, m_valve;
+    Filter m_tone, m_bayLow, m_bayHigh, m_tick;
+    TurboSound m_turbo;
+    float m_rpm = 0;
     float m_tickEnergy = 0;
-    double m_blade = 0, m_shaft = 0;
-    float m_valveLevel = 0, m_valveTime = 0, m_valvePhase = 0;
     Clip m_starter, m_pop[2];
     Voice m_start, m_pops[4];
     int m_nextPop = 0;
