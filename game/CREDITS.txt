@@ -17,6 +17,10 @@ Parked cars:
   "Tesla 2018 Model 3" (c) Ameer Studio (Sketchfab), CC BY 4.0, as distributed in the CARLA content
   Changes made: converted, simplified, scaled to the real size, new materials and Greek number plates.
 Licence: https://creativecommons.org/licenses/by/4.0/
+
+PEOPLE
+Microsoft Rocketbox Avatar Library, (c) Microsoft, MIT License: models, textures and movements of all people.
+  https://github.com/microsoft/Microsoft-Rocketbox   Changes made: smoother meshes, one skeleton for everybody, smaller textures.
 Car makers' names, model names and badges are trademarks of their owners and are used here only to identify the cars.
 This game is not made, licensed or endorsed by any car maker.
 

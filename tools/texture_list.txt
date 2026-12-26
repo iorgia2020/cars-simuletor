@@ -74,3 +74,29 @@ car_symbols_a     colour  2048     car_symbols_a.png
 # signs along the roads, drawn by tools/build_roadsigns.py
 roadsigns         colour  4096     roadsigns.png
 signfont          mask    1024     signfont.png
+
+# people (Microsoft Rocketbox), used by tools/build_people.py
+person_man_body_a colour 2048 person_man_body_a.png
+person_man_body_n normal 1024 person_man_body_n.png
+person_man_head_a colour 2048 person_man_head_a.png
+person_man_head_n normal 1024 person_man_head_n.png
+person_man_hair_a cutout 1024 person_man_hair_a.png
+person_woman_body_a colour 2048 person_woman_body_a.png
+person_woman_body_n normal 1024 person_woman_body_n.png
+person_woman_head_a colour 2048 person_woman_head_a.png
+person_woman_head_n normal 1024 person_woman_head_n.png
+person_woman_hair_a cutout 1024 person_woman_hair_a.png
+person_mechanic_body_a colour 1024 person_mechanic_body_a.png
+person_mechanic_body_n normal 1024 person_mechanic_body_n.png
+person_mechanic_head_a colour 1024 person_mechanic_head_a.png
+person_mechanic_head_n normal 1024 person_mechanic_head_n.png
+person_dealer_body_a colour 1024 person_dealer_body_a.png
+person_dealer_body_n normal 1024 person_dealer_body_n.png
+person_dealer_head_a colour 1024 person_dealer_head_a.png
+person_dealer_head_n normal 1024 person_dealer_head_n.png
+person_dealer_hair_a cutout 1024 person_dealer_hair_a.png
+person_saleswoman_body_a colour 1024 person_saleswoman_body_a.png
+person_saleswoman_body_n normal 1024 person_saleswoman_body_n.png
+person_saleswoman_head_a colour 1024 person_saleswoman_head_a.png
+person_saleswoman_head_n normal 1024 person_saleswoman_head_n.png
+person_saleswoman_hair_a cutout 1024 person_saleswoman_hair_a.png

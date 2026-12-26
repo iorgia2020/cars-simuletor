@@ -21,7 +21,7 @@ enum class Action : int {
     Camera, LookLeft, LookRight, LookBack,
     Lights, HighBeam, IndicatorLeft, IndicatorRight, Hazard, Horn, Wipers,
     Engine, GearMode, Programme, Stability, Park, Reverse, Neutral, Drive,
-    Reset, Display, Photo, Use, Menu, Count
+    Reset, Display, Photo, Use, Interact, Run, Menu, Count
 };
 constexpr int kActions = int(Action::Count);
 
@@ -57,6 +57,7 @@ public:
     bool pressed(Action a) const { return m_pressed[int(a)]; } // in this frame
     bool held(Action a) const { return m_value[int(a)] > 0.5f || m_forced[int(a)]; }
     DriverInput driver() const;
+    Vec2 walk() const; // on foot: right, forwards, -1..1
     Vec2 look() const { return m_look; } // -1..1 from the right stick and the keys
     InputDevice device() const { return m_device; }
     std::string deviceName() const;

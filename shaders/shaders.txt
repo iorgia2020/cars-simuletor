@@ -82,3 +82,6 @@ envprop_ps        prop.hlsl         psLit            ps_6_0
 letter_vs         prop.hlsl         vsLetter         vs_6_0
 letter_ps         prop.hlsl         psLetter         ps_6_0
 propglass_ps      prop.hlsl         psGlass          ps_6_0
+person_vs         person.hlsl       vs               vs_6_0
+personshadow_vs   person.hlsl       vsShadow         vs_6_0
+person_ps         person.hlsl       ps               ps_6_0

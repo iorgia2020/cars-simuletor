@@ -579,6 +579,7 @@ void TrafficSystem::update(DVec3 eye, Vec3 look, VehicleSystem* player, float de
     if (player && player->ready()) {
         const CarPose& p = player->pose();
         m_bodies.push_back({p.position, rotate(p.rotation, {0, 0, -1}), player->velocity(), 2.40f, 0.95f, -1});
+        if (player->walker) m_bodies.push_back({*player->walker, {0, 0, -1}, {}, 0.45f, 0.45f, -1}); // a person on the road
     }
     for (size_t i = 0; i < m_cars.size(); i++) {
         const Car& c = m_cars[i];

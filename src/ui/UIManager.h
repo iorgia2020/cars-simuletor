@@ -20,6 +20,15 @@ struct StartPlace {
 };
 std::vector<StartPlace>& startPlaces();
 
+struct FootView { // the player on foot and the small menu
+    bool outside = false, menu = false, haveSpot = false;
+    std::string title, prompt, task, warning;
+    std::vector<std::pair<std::string, std::string>> rows;
+    int chosen = 0, step = 0, steps = 0;
+    float progress = -1;
+    DVec3 spot;
+};
+
 struct UiContext { // what the pages show and change
     Settings& settings;
     Progress& progress;
@@ -41,6 +50,7 @@ struct UiContext { // what the pages show and change
     bool targetNear = false;
     float pictures = 60; // per second
     const RivalSystem* rivals = nullptr;
+    FootView foot;
     bool inside = false; // the driver's view
     uint32_t renderWidth = 0, renderHeight = 0;
 };
@@ -80,6 +90,7 @@ public:
 
 private:
     void instruments(UiContext& c, float dt);
+    void foot(UiContext& c); // FootPage.cpp
     void mainPage(UiContext& c, float dt);
     void pausePage(UiContext& c);
     void mapPage(UiContext& c, float dt);

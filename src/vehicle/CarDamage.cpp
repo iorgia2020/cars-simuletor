@@ -73,7 +73,26 @@ void CarDamage::judge() {
     for (size_t i = 0; i < 4; i++) s.wheel[i] = smoothstep(0.06f, 0.36f, near(hub[i], 1.0f));
     s.radiator = smoothstep(0.13f, 0.30f, nose);
     s.engine = smoothstep(0.18f, 0.60f, nose);
+    for (size_t i = 0; i < 4; i++) s.wheel[i] = std::max(s.wheel[i] - m_mended[i], 0.0f);
+    s.engine = std::max(s.engine - m_mended[4], 0.0f);
+    s.radiator = std::max(s.radiator - m_mended[5], 0.0f);
     m_state = s;
+}
+
+void CarDamage::mendWheel(int w) {
+    m_mended[size_t(w)] += m_state.wheel[size_t(w)] * 0.92f; // the axle behind it is still a little bent
+    m_number++;
+    judge();
+}
+void CarDamage::mendEngine() {
+    m_mended[4] += m_state.engine * 0.75f;
+    m_number++;
+    judge();
+}
+void CarDamage::mendRadiator() {
+    m_mended[5] += m_state.radiator * 0.90f;
+    m_number++;
+    judge();
 }
 
 void CarDamage::load(const Ini& f, const std::string& section) {
@@ -88,6 +107,7 @@ void CarDamage::load(const Ini& f, const std::string& section) {
         if (!(depth > 0.001f) || !(depth < 0.5f) || !(length(d.place) < 6) || !(d.radius > 0.1f) || !(d.radius < 1.2f)) continue; // a damaged file
         m_dents.push_back(d);
     }
+    for (size_t i = 0; i < m_mended.size(); i++) m_mended[i] = clamp(f.number(section, "mended" + std::to_string(i), 0), 0, 1);
     m_number = unsigned(m_dents.size());
     if (any()) judge();
 }
@@ -95,6 +115,8 @@ void CarDamage::load(const Ini& f, const std::string& section) {
 void CarDamage::save(Ini& f, const std::string& section) const {
     if (!any()) return;
     f.set(section, "front", m_body.front), f.set(section, "rear", m_body.rear), f.set(section, "half", m_body.half), f.set(section, "height", m_body.height);
+    for (size_t i = 0; i < m_mended.size(); i++)
+        if (m_mended[i] > 0) f.set(section, "mended" + std::to_string(i), m_mended[i]);
     for (size_t i = 0; i < m_dents.size(); i++) {
         const Dent& d = m_dents[i];
         f.set(section, "dent" + std::to_string(i), format("%.3f %.3f %.3f %.4f %.4f %.4f %.3f", double(d.place.x), double(d.place.y), double(d.place.z), double(d.push.x), double(d.push.y), double(d.push.z), double(d.radius)));

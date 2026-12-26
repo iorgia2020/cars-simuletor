@@ -226,7 +226,7 @@ void Renderer::fillFrame(const FrameInput& in) {
                  float(m_depthPyramid.desc.height)};
     static const float reach[4] = {450, 700, 900, 1200};
     m_lighting.placeCascades(f, c, eye, origin, reach[std::clamp(m_settings.shadows, 0, 3)], m_count, m_first || in.cut || m_count < 2);
-    m_lighting.placeCarShadow(f);
+    m_lighting.placeCarShadow(f, in.car.more);
 
     m_prevRotation = plain;
     m_prevCamera = c.position;

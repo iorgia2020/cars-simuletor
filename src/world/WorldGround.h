@@ -9,7 +9,8 @@ class WorldGround final : public GroundSurface {
 public:
     void init(WorldManager& map, PhysicsWorld& physics) { m_map = &map, m_physics = &physics; }
     // Keeps the squares around the car in the physics. True when the ground under the car is there.
-    bool update(DVec3 centre);
+    bool update(DVec3 centre, const DVec3* walker = nullptr); // walker: a person who is on foot, needs ground too
+    bool there(DVec3 p) const { return find(p.x, p.z) != nullptr; }
     void clear();
 
     void prepare(int wheel, DVec3 centre, float radius) override;

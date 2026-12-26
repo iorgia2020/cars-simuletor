@@ -34,6 +34,7 @@ void Game::showCar(const CarLook& look) {
             if (list[i].name == o.model) model = int(i);
         if (!o.model.empty() && model < 0) fatal("The model \"" + o.model + "\" is missing in data/props/traffic.bin. Unpack the whole folder of the game again.");
         m_model = model;
+        seatAgain();
         m_vehicle.setCar(tuned(o.data, look.tuning), o.cylinders);
         m_audio.moved();
         m_effects.reset();

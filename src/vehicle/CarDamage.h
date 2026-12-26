@@ -35,6 +35,10 @@ public:
     // place: of the hit in the car; across: how far it reaches to both sides; way: into the car; speed: m/s against the obstacle
     void hit(Vec3 place, Vec3 across, Vec3 way, float speed, const Body& body);
     void repair() { *this = CarDamage(); }
+    // Beside the road: a spare wheel, tape and wire. Better, not new; the dents stay
+    void mendWheel(int wheel);
+    void mendEngine();
+    void mendRadiator();
     bool any() const { return !m_dents.empty(); }
     const std::vector<Dent>& dents() const { return m_dents; }
     const State& state() const { return m_state; }
@@ -50,6 +54,7 @@ private:
     Body m_body;
     std::vector<Dent> m_dents;
     State m_state;
+    std::array<float, 6> m_mended{}; // what was mended: four wheels, engine, radiator
     unsigned m_number = 0; // of changes
 };
 

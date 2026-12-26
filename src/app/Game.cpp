@@ -60,6 +60,9 @@ void Game::start() {
     m_detailed[0].init(m_device, m_pipelines, m_assets, m_world.geometry(), CarCatalogue::kM4);
     m_detailed[1].init(m_device, m_pipelines, m_assets, m_world.geometry(), CarCatalogue::kM3);
     m_particles.init(m_device, m_pipelines);
+    m_people.load();
+    m_foot.init(m_people);
+    m_peoplePicture.init(m_device, m_pipelines, m_assets, m_world.geometry(), m_people);
     m_vehicle.init(m_world);
     m_traffic.init(m_jobs, m_world);
     m_world.setMoving(&m_moving);
@@ -221,6 +224,7 @@ void Game::actions() {
     auto on = [&](Action a) { return m_controls.pressed(a); };
     DrivingSettings& d = m_settings.driving;
     static const char* const programmes[3] = {"COMFORT", "SPORT", "SPORT PLUS"};
+    if (m_foot.outside() || m_footMenu) return; // the driver is not at the steering wheel
     if (on(Action::ShiftUp)) m_vehicle.shiftUp();
     if (on(Action::ShiftDown)) m_vehicle.shiftDown();
     if (on(Action::Camera)) {
@@ -451,6 +455,7 @@ void Game::drive(float dt) {
     if (m_running) {
         uint64_t t = SDL_GetTicksNS();
         DriverInput d = m_testDriver.active() ? m_testDriver.drive(m_vehicle, dt) : m_controls.driver();
+        if (m_foot.outside() || m_footMenu) d = DriverInput(), d.handBrake = 1; // nobody at the pedals
         m_vehicle.setDarkness(std::max(m_sky.night, m_weather.view().rain > 0.3f || m_weather.view().fog > 0.5f ? 0.3f : 0.0f));
         m_vehicle.update(d, m_settings.driving, dt);
         m_effects.update(m_vehicle, m_weather.view(), m_weather.temperature(m_progress.hour, m_progress.day), m_particles, dt);
@@ -463,7 +468,9 @@ void Game::drive(float dt) {
         m_physicsTime = damp(m_physicsTime, float(double(SDL_GetTicksNS() - t) / 1e6), 0.3f, dt);
     }
     if (!m_running && m_state != State::Paused) m_vehicle.rest(dt);
-    if (m_cameraOnCar && m_state != State::Paused) {
+    if (m_cameraOnCar && m_foot.outside() && m_state != State::Paused) {
+        m_foot.camera(m_input.camera, m_vehicle, m_world, m_cut, dt);
+    } else if (m_cameraOnCar && m_state != State::Paused) {
         m_view.insideFov = m_settings.view.fov;
         m_view.headMovement = m_settings.view.headMovement;
         Vec2 drag{};
@@ -491,7 +498,7 @@ void Game::sound(float dt) {
     if (hit.speed > 0.8f || hit.slide > 0.5f) m_audio.hit(hit.speed, hit.slide, dot(rotate(p.rotation, {0, 0, 1}), hit.place) > 0);
     s.drives = m_running;
     s.preview = m_ui.page() == UIManager::Page::Sound;
-    s.inside = m_cameraOnCar ? m_view.inside() : std::fabs(dot(car, rotate(p.rotation, {1, 0, 0}))) < 0.8f && std::fabs(dot(car, rotate(p.rotation, {0, 0, 1}))) < 1.6f && car.y < 0 && car.y > -1.3f;
+    s.inside = m_cameraOnCar ? inCabin() : std::fabs(dot(car, rotate(p.rotation, {1, 0, 0}))) < 0.8f && std::fabs(dot(car, rotate(p.rotation, {0, 0, 1}))) < 1.6f && car.y < 0 && car.y > -1.3f;
     s.quiet = m_state == State::Paused ? 0.4f : 1.0f;
     s.forward = c.forward;
     s.up = c.up;
@@ -589,6 +596,12 @@ CarView Game::carView(DVec3 origin) const {
     for (size_t i = 0; i < dents.size() && i < CarDamage::kMost; i++) c.dents[i * 2] = Vec4(dents[i].place, dents[i].radius), c.dents[i * 2 + 1] = Vec4(dents[i].push, 0);
     Vec3 place = p.position - origin;
     c.centre = place + c.y * 0.78f + c.z * 0.107f;
+    const CarOpen& open = m_foot.open();
+    c.more = {std::max(open.door[0], open.door[1]) * 1.0f, std::max(open.hood, open.trunk) * 0.7f, open.trunk * 0.3f};
+    if (m_foot.outside()) { // the person is in the same picture of shadows while it stands beside the car
+        const Vec3 p = m_foot.inCar(m_vehicle);
+        if (std::fabs(p.x) < 2.6f && std::fabs(p.z) < 3.8f) c.more = {std::max(c.more.x, 1.8f), std::max(c.more.y, 0.7f), std::max(c.more.z, 1.6f)};
+    }
     if (other()) {
         const TrafficModel& t = m_world.carModels()[size_t(m_model)];
         c.half = {(t.hi.x - t.lo.x) * 0.5f, (t.hi.y - 0.15f) * 0.5f, (t.hi.z - t.lo.z) * 0.5f};
@@ -650,6 +663,9 @@ void Game::frame() {
     // The mouse pointer: always in the menu, in the car only while it moves
     m_mouseTime = m_controls.mouse.moved ? 2.0f : m_mouseTime - dt;
     bool cursor = m_ui.isOpen() || m_mouseTime > 0;
+    const bool caught = m_state == State::Driving && m_foot.outside() && !m_ui.isOpen(); // on foot the mouse turns the view
+    if (caught != m_mouseCaught) SDL_SetWindowRelativeMouseMode(m_window.sdl(), m_mouseCaught = caught);
+    if (caught) cursor = false;
     if (cursor != m_cursor) (m_cursor = cursor) ? SDL_ShowCursor() : SDL_HideCursor();
 
     if (m_running) m_progress.hour = std::fmod(m_progress.hour + dt * m_progress.timeSpeed / 3600, 24.0f);
@@ -667,6 +683,7 @@ void Game::frame() {
         bool own = m_vehicle.ready() && (m_state != State::Test || m_cameraOnCar || m_running);
         m_traffic.update(own ? m_vehicle.pose().position : eye, m_input.camera.forward, own ? &m_vehicle : nullptr, m_missions.closedRoad() ? 0 : traffic, m_progress.hour, m_time, m_sky.night, m_weather.view().rain > 0.3f, dt);
     }
+    onFoot(dt);
     drive(dt);
     m_struck = m_vehicle.takeCollision();
     career(dt);
@@ -674,6 +691,7 @@ void Game::frame() {
     m_moving = m_traffic.cars();
     m_moving.insert(m_moving.end(), m_rivals.cars().begin(), m_rivals.cars().end());
     if (m_state == State::Menu || (m_state == State::Paused && m_ui.page() == UIManager::Page::Car)) menuCamera(dt);
+    else if (m_state == State::Paused && m_foot.outside()) (void)0;
     else if (m_state == State::Paused) m_view.update(m_input.camera, m_vehicle, seat(), m_world, {}, {}, false, 0.0001f);
     else if (!m_cameraOnCar) updateFreeCamera(dt);
     sound(dt);
@@ -682,7 +700,7 @@ void Game::frame() {
     m_device.begin();
     m_world.beginFrame();
     bool onCar = m_state != State::Test || (m_cameraOnCar && m_vehicle.ready());
-    m_world.update(onCar ? m_vehicle.pose().position : m_input.camera.position, onCar && m_running ? m_vehicle.velocity() : Vec3{}, 12ull << 20);
+    m_world.update(onCar ? (m_foot.outside() ? m_foot.feet() : m_vehicle.pose().position) : m_input.camera.position, onCar && m_running ? m_vehicle.velocity() : Vec3{}, 12ull << 20);
     if (m_vehicle.ready()) {
         m_mapView.update(m_vehicle.pose().position);
         m_worldMap.upload();
@@ -715,6 +733,7 @@ void Game::frame() {
         }
         c.pictures = m_pictures;
         c.inside = m_view.inside();
+        fillFoot(c.foot);
         c.renderWidth = m_renderer.renderWidth();
         c.renderHeight = m_renderer.renderHeight();
         m_ui.frame(c, dt);
@@ -736,6 +755,15 @@ void Game::frame() {
     m_input.car = carView(origin);
     bool car = m_input.car.present && !other();
     m_world.setPlayer(m_input.car.present && other() ? &m_otherCar : nullptr);
+    m_peoplePicture.upload();
+    m_peoplePicture.begin(m_cut);
+    if (m_vehicle.ready() && m_input.car.present && m_state != State::Menu && (m_cameraOnCar || m_foot.outside() || m_running)) {
+        PersonView v;
+        if (m_foot.view(v, m_vehicle)) {
+            v.headless = inCabin();
+            m_peoplePicture.add(1, v);
+        }
+    }
     if (car) {
         carNow().upload();
         carNow().update(m_vehicle.pose(), m_haveTestLamps ? m_testLamps : m_vehicle.lamps(), m_cut);
@@ -744,11 +772,16 @@ void Game::frame() {
     scene.surfaces = [&](const ViewConstants& v, DVec3 origin, const OcclusionMap& hidden) {
         m_world.draw(Pass::Main, v, origin, &hidden);
         if (car) carNow().drawSurfaces(origin);
+        m_peoplePicture.draw(origin);
     };
     scene.shadows = [&](int map, const ViewConstants& v, DVec3 origin) {
-        if (map == LightingSystem::kCarMap && !other()) carNow().drawShadow(origin);
-        else if (map == LightingSystem::kCarMap) return;
-        else m_world.draw(Pass::Shadow, v, origin, nullptr);
+        if (map == LightingSystem::kCarMap) {
+            if (!other()) carNow().drawShadow(origin);
+            if (!m_foot.outside() || m_input.car.more.x > 1.5f) m_peoplePicture.drawShadow(origin);
+            return;
+        }
+        m_world.draw(Pass::Shadow, v, origin, nullptr);
+        if (map < 2) m_peoplePicture.drawShadow(origin);
     };
     scene.environment = [&](const ViewConstants& v, DVec3 origin) { m_world.draw(Pass::Environment, v, origin, nullptr); };
     scene.forward = [&](const ViewConstants& v, DVec3 origin) {
@@ -756,7 +789,7 @@ void Game::frame() {
         if (car) carNow().drawLit(origin);
         m_world.drawGlass();
         m_world.drawWater(v, origin, m_input.weather.wind);
-        bool inside = m_cameraOnCar && m_view.inside();
+        bool inside = inCabin();
         if (car && !inside) carNow().drawGlass(origin); // seen from the cabin the glass is in front of the rain, from outside behind it
         Vec3 motion = m_cut || dt <= 0 ? Vec3{} : (m_input.camera.position - m_lastCamera) * (1 / dt);
         m_particles.draw(origin, m_input.camera.position, motion, m_input.weather, m_around.tunnel, inside);
@@ -813,6 +846,7 @@ bool Game::placeOnRoad(double x, double z, float heading, bool keepDirection) {
         z = r.z + double(side.z * lane);
         heading = keepDirection ? along : along + heading;
     }
+    seatAgain();
     m_vehicle.reset({x, 0, z}, wrapAngle(heading));
     m_vehicle.heard.clear();
     m_audio.moved();
@@ -960,7 +994,28 @@ void Game::registerCommands() {
             if (a.empty() || p.english.find(a[0]) != std::string::npos) log::info("%s, %s (%s): %.0f %.0f", p.name.c_str(), p.english.c_str(), p.kind.c_str(), p.x, p.z);
     });
     m_script.add("open", [this](const Script::Arguments& a) { // left door, right door, hood, trunk: 0..1
-        carNow().setOpen({{Script::number(a, 0), Script::number(a, 1)}, Script::number(a, 2), Script::number(a, 3)});
+        m_foot.want = {{Script::number(a, 0), Script::number(a, 1)}, Script::number(a, 2), Script::number(a, 3)};
+    });
+    m_script.add("foot", [this](const Script::Arguments& a) { // leave [side] | enter | walk x y [run] | stop | look yaw pitch zoom | hold 0|1 | menu | choose n | at x z heading | who name
+        const std::string what = a.empty() ? "" : a[0];
+        if (what == "leave") leaveCar(int(Script::number(a, 1)));
+        if (what == "enter") m_foot.enter(m_vehicle, carPlaces());
+        if (what == "walk" || what == "stop") m_haveWalk = true, m_testWalk = {Script::number(a, 1), Script::number(a, 2)}, m_testRun = Script::number(a, 3) > 0;
+        if (what == "look") m_foot.turnCamera(radians(Script::number(a, 1)));
+        if (what == "hold") m_testHold = Script::number(a, 1) > 0;
+        if (what == "menu") m_controls.press(Action::Interact);
+        if (what == "choose") {
+            footChoices();
+            for (const FootChoice& c : m_choices) log::info("  %s | %s", c.text.c_str(), c.value.c_str());
+            if (const size_t n = size_t(Script::number(a, 1)); n < m_choices.size()) m_choices[n].run();
+        }
+        if (what == "at") { // place in the space of the car: x z, heading against the car
+            const CarPose& p = m_vehicle.pose();
+            const Vec3 f = rotate(p.rotation, {0, 0, -1});
+            m_foot.put(m_vehicle, p.position + rotate(p.rotation, {Script::number(a, 1), 0.02f, Script::number(a, 2)}), std::atan2(f.x, -f.z) + radians(Script::number(a, 3)));
+        }
+        if (what == "who" && a.size() > 1) m_foot.choose(m_people.person(a[1]));
+        if (what == "state") log::info("on foot: stage %d, feet %.2f %.2f %.2f, %.2f m/s, %d steps, heat %.2f", int(m_foot.stage()), m_foot.feet().x, m_foot.feet().y, m_foot.feet().z, double(m_foot.speed()), m_foot.steps, double(m_vehicle.heat));
     });
     m_script.add("trace", [this](const Script::Arguments& a) { // begins to write down every step of the physics; with a path: saves it
         if (a.empty()) {

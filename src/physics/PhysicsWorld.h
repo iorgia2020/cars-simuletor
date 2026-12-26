@@ -58,6 +58,15 @@ public:
     void removeVehicle(uint32_t body);
     void push(Vec3 force, Vec3 torque); // for the next step, about the centre of mass
     void step(float dt);
+    // A person who walks: goes up steps and slopes, is stopped by walls and cars
+    struct Walk {
+        DVec3 feet;
+        Vec3 velocity;
+        bool ground = false;
+    };
+    void placeWalker(DVec3 feet); // makes one when there is none
+    Walk walk(Vec3 wanted, float dt); // wanted: m/s along the ground
+    void removeWalker();
     const Collision& collision() const { return m_collision; } // of the last step
 
 private:

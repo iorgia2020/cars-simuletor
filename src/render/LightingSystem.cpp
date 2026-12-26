@@ -206,14 +206,14 @@ void LightingSystem::placeCascades(FrameConstants& f, const Camera& camera, Vec3
     m_cascadeOrigin = origin;
 }
 
-void LightingSystem::placeCarShadow(FrameConstants& f) {
+void LightingSystem::placeCarShadow(FrameConstants& f, Vec3 more) {
     f.carShadowSize = {};
     m_draw[kCarMap] = f.carPos.w >= 0.5f;
     if (!m_draw[kCarMap]) return;
     Vec3 l = f.sunDir, up = std::fabs(l.y) > 0.99f ? Vec3{0, 0, 1} : Vec3{0, 1, 0};
     Vec3 x = normalize(cross(up, l)), y = cross(l, x), centre = f.carPos.xyz();
     auto reach = [&](Vec3 d) {
-        return std::fabs(dot(d, f.carAxisX.xyz())) * f.carAxisX.w + std::fabs(dot(d, f.carAxisY.xyz())) * f.carAxisY.w + std::fabs(dot(d, f.carAxisZ.xyz())) * f.carAxisZ.w;
+        return std::fabs(dot(d, f.carAxisX.xyz())) * (f.carAxisX.w + more.x) + std::fabs(dot(d, f.carAxisY.xyz())) * (f.carAxisY.w + more.y) + std::fabs(dot(d, f.carAxisZ.xyz())) * (f.carAxisZ.w + more.z);
     };
     float r = std::max(reach(x), reach(y)) + 0.25f, half = reach(l) + 0.3f, k = 1 / r, d = 0.5f / half;
     Mat4 m;

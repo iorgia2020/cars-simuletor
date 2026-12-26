@@ -28,6 +28,7 @@ public:
 
     // Moves the car in fixed steps; the rest of the time is kept for the next frame
     void update(const DriverInput& input, const DrivingSettings& settings, float dt);
+    const DVec3* walker = nullptr; // where the player is while on foot
     void rest(float dt) { if (m_ready) updateLamps(dt); } // instead of update() while the car is only looked at
 
     // Actions of the driver
@@ -67,6 +68,9 @@ public:
     float tank() const { return m_physics.data().tank; } // litres or kWh
     float condition = 1; // 1 like new .. 0 wreck: less power, the steering pulls to one side
     void setDamage(const CarDamage& d);
+    float heat = 0;      // of the cooling water: 0 cold, 0.5 as it should be, 1 boils: the engine stops
+    bool boiled() const { return m_boiled; } // it does not start before it has cooled down
+    float leak() const { return m_leak; }    // of the cooler, 0..1
     int cylinders() const { return m_cylinders; } // 0: electric
     struct Trace { float time, way, speed, height, pitch, roll, up, travel[4], ground[4], load[4]; };
     std::vector<Trace>* trace = nullptr; // tests: every step of the physics
@@ -90,6 +94,8 @@ private:
     float m_fuelUsed = 0;
     int m_cylinders = 6;
     float m_engineBroken = 0;
+    float m_leak = 0;
+    bool m_boiled = false;
     bool m_high = false, m_flash = false, m_up = false, m_down = false, m_ready = false, m_hold = false;
 };
 

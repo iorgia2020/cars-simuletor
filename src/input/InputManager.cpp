@@ -39,10 +39,12 @@ const ActionInfo kInfo[kActions] = {
     {"reverse", SDL_SCANCODE_2, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"neutral", SDL_SCANCODE_3, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"drive", SDL_SCANCODE_4, SDL_SCANCODE_UNKNOWN, -1, ""},
-    {"reset", SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_R, SDL_GAMEPAD_BUTTON_BACK, "Back"},
+    {"reset", SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_R, -1, ""},
     {"display", SDL_SCANCODE_TAB, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"photo", SDL_SCANCODE_F12, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"use", SDL_SCANCODE_F, SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_SOUTH, "A"},
+    {"interact", SDL_SCANCODE_Y, SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_BACK, "Back"},
+    {"run", SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT, kAxisUp + SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, "RT"},
     {"menu", SDL_SCANCODE_ESCAPE, SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_START, "Start"},
 };
 static_assert(std::size(kInfo) == kActions);
@@ -89,6 +91,15 @@ std::string InputManager::wheelSection() const {
     char guid[40];
     SDL_GUIDToString(SDL_GetJoystickGUID(m_wheel), guid, sizeof guid);
     return std::string("wheel ") + guid;
+}
+
+Vec2 InputManager::walk() const {
+    const bool* k = SDL_GetKeyboardState(nullptr);
+    auto down = [&](Action a) { return m_forced[int(a)] || (m_key[int(a)][0] != SDL_SCANCODE_UNKNOWN && k[m_key[int(a)][0]]) || (m_key[int(a)][1] != SDL_SCANCODE_UNKNOWN && k[m_key[int(a)][1]]); };
+    Vec2 v{float(down(Action::SteerRight)) - float(down(Action::SteerLeft)), float(down(Action::Throttle)) - float(down(Action::Brake))};
+    if (m_pad) v = v + Vec2{zone(float(SDL_GetGamepadAxis(m_pad, SDL_GAMEPAD_AXIS_LEFTX)) / 32767, 0.12f), -zone(float(SDL_GetGamepadAxis(m_pad, SDL_GAMEPAD_AXIS_LEFTY)) / 32767, 0.12f)};
+    const float l = length(v);
+    return l > 1 ? v * (1 / l) : v;
 }
 
 void InputManager::openWheel(SDL_JoystickID id) {

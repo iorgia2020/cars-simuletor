@@ -38,10 +38,15 @@ const WorldCell* WorldGround::find(double x, double z) const {
     return nullptr;
 }
 
-bool WorldGround::update(DVec3 centre) {
+bool WorldGround::update(DVec3 centre, const DVec3* walker) {
+    const DVec3 around[2] = {centre, walker ? *walker : centre};
     auto distance = [&](int a, int b) {
-        double u = std::max({a * double(kSize) - centre.x, centre.x - (a + 1) * double(kSize), 0.0}), v = std::max({b * double(kSize) - centre.z, centre.z - (b + 1) * double(kSize), 0.0});
-        return std::sqrt(u * u + v * v);
+        double least = 1e9;
+        for (const DVec3& c : around) {
+            double u = std::max({a * double(kSize) - c.x, c.x - (a + 1) * double(kSize), 0.0}), v = std::max({b * double(kSize) - c.z, c.z - (b + 1) * double(kSize), 0.0});
+            least = std::min(least, std::sqrt(u * u + v * v));
+        }
+        return least;
     };
     for (size_t i = 0; i < m_squares.size();) {
         Square& s = m_squares[i];
@@ -53,18 +58,21 @@ bool WorldGround::update(DVec3 centre) {
             i++;
         }
     }
-    int a0 = int(std::floor((centre.x - 90) / kSize)), a1 = int(std::floor((centre.x + 90) / kSize)), b0 = int(std::floor((centre.z - 90) / kSize)), b1 = int(std::floor((centre.z + 90) / kSize));
-    for (int a = a0; a <= a1; a++)
-        for (int b = b0; b <= b1; b++) {
-            if (distance(a, b) > 90 || find((a + 0.5) * kSize, (b + 0.5) * kSize)) continue;
-            auto cell = m_map->nearCell(a, b);
-            if (!cell || !cell->source) continue;
-            Square s;
-            s.cell = cell;
-            s.land = m_physics->add(cell->landShape, cell->x, cell->z, false);
-            s.structure = m_physics->add(cell->structureShape, cell->x, cell->z, true);
-            m_squares.push_back(std::move(s));
-        }
+    for (int k = 0; k < (walker ? 2 : 1); k++) {
+        const DVec3 c = around[k];
+        int a0 = int(std::floor((c.x - 90) / kSize)), a1 = int(std::floor((c.x + 90) / kSize)), b0 = int(std::floor((c.z - 90) / kSize)), b1 = int(std::floor((c.z + 90) / kSize));
+        for (int a = a0; a <= a1; a++)
+            for (int b = b0; b <= b1; b++) {
+                if (distance(a, b) > 90 || find((a + 0.5) * kSize, (b + 0.5) * kSize)) continue;
+                auto cell = m_map->nearCell(a, b);
+                if (!cell || !cell->source) continue;
+                Square s;
+                s.cell = cell;
+                s.land = m_physics->add(cell->landShape, cell->x, cell->z, false);
+                s.structure = m_physics->add(cell->structureShape, cell->x, cell->z, true);
+                m_squares.push_back(std::move(s));
+            }
+    }
     for (double x : {-3.2, 3.2}) // under every wheel, and where they will be in the next steps
         for (double z : {-3.2, 3.2})
             if (!find(centre.x + x, centre.z + z)) return false;

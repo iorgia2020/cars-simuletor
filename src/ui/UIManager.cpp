@@ -58,7 +58,7 @@ std::string actionName(Action a) {
         {"Κοίτα πίσω", "Look back"}, {"Φώτα", "Lights"}, {"Μεγάλα φώτα", "High beam"}, {"Φλας αριστερά", "Indicator left"}, {"Φλας δεξιά", "Indicator right"},
         {"Αλάρμ", "Hazard lights"}, {"Κόρνα", "Horn"}, {"Υαλοκαθαριστήρες", "Wipers"}, {"Μηχανή εμπρός / σβηστή", "Engine start / stop"}, {"Αυτόματο / χειροκίνητο", "Automatic / manual"},
         {"Πρόγραμμα οδήγησης", "Driving programme"}, {"Ευστάθεια DSC", "Stability control DSC"}, {"Κιβώτιο P", "Selector P"}, {"Κιβώτιο R", "Selector R"}, {"Κιβώτιο N", "Selector N"}, {"Κιβώτιο D", "Selector D"},
-        {"Επιστροφή στον δρόμο", "Back to the road"}, {"Οθόνη αυτοκινήτου", "Screen in the car"}, {"Φωτογραφία", "Photo"}, {"Γέμισμα στο πρατήριο", "Fill up at the station"}, {"Μενού", "Menu"}};
+        {"Επιστροφή στον δρόμο", "Back to the road"}, {"Οθόνη αυτοκινήτου", "Screen in the car"}, {"Φωτογραφία", "Photo"}, {"Χρήση, γέμισμα στο πρατήριο", "Use, fill up at the station"}, {"Επιλογές, έξοδος από το αυτοκίνητο", "Options, get out of the car"}, {"Τρέξιμο", "Run"}, {"Μενού", "Menu"}};
     return names[int(a)][Language::now];
 }
 } // namespace
@@ -528,7 +528,8 @@ void UIManager::frame(UiContext& c, float dt) {
     float s = m_s;
 
     if (m_page == Page::None) {
-        instruments(c, dt);
+        if (!c.foot.outside) instruments(c, dt);
+        foot(c);
     } else {
         m_open = approach(m_open, 1, dt * 5);
         if (m_page == Page::Main) { // the car stands free between the tabs and the tiles

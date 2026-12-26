@@ -9,12 +9,15 @@
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/PhysicsMaterial.h>
 #include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -154,6 +157,7 @@ struct PhysicsWorld::Data {
     Listener listener;
     JPH::PhysicsSystem system;
     JPH::BodyID car;
+    JPH::Ref<JPH::CharacterVirtual> walker;
     std::vector<std::pair<uint32_t, Vec3>> vehicles; // body, centre of mass in the model
 };
 
@@ -166,6 +170,7 @@ PhysicsWorld::PhysicsWorld() {
 }
 
 PhysicsWorld::~PhysicsWorld() {
+    m->walker = nullptr;
     while (!m->vehicles.empty()) removeVehicle(m->vehicles.back().first);
     JPH::BodyInterface& b = m->system.GetBodyInterfaceNoLock();
     if (!m->car.IsInvalid()) {
@@ -355,6 +360,45 @@ void PhysicsWorld::removeVehicle(uint32_t body) {
 }
 
 void PhysicsWorld::push(Vec3 force, Vec3 torque) { m->system.GetBodyInterfaceNoLock().AddForceAndTorque(m->car, jph(force), jph(torque)); }
+
+void PhysicsWorld::placeWalker(DVec3 p) {
+    if (!m->walker) {
+        const float radius = 0.27f, height = 1.78f;
+        JPH::CharacterVirtualSettings s;
+        s.mShape = new JPH::RotatedTranslatedShape(JPH::Vec3(0, height * 0.5f, 0), JPH::Quat::sIdentity(), new JPH::CapsuleShape(height * 0.5f - radius, radius));
+        s.mMaxSlopeAngle = JPH::DegreesToRadians(50);
+        s.mMass = 78;
+        s.mMaxStrength = 90;
+        s.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -radius);
+        m->walker = new JPH::CharacterVirtual(&s, JPH::RVec3(p.x, p.y, p.z), JPH::Quat::sIdentity(), &m->system);
+    }
+    m->walker->SetPosition(JPH::RVec3(p.x, p.y, p.z));
+    m->walker->SetLinearVelocity(JPH::Vec3::sZero());
+}
+
+PhysicsWorld::Walk PhysicsWorld::walk(Vec3 wanted, float dt) {
+    Walk w;
+    if (!m->walker) return w;
+    JPH::CharacterVirtual& c = *m->walker;
+    const bool ground = c.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+    JPH::Vec3 v(wanted.x, 0, wanted.z);
+    if (ground) v += c.GetGroundVelocity();
+    else v += JPH::Vec3(0, std::max(c.GetLinearVelocity().GetY() - 9.81f * dt, -30.0f), 0);
+    c.SetLinearVelocity(v);
+    JPH::CharacterVirtual::ExtendedUpdateSettings s;
+    s.mWalkStairsStepUp = JPH::Vec3(0, 0.38f, 0);
+    s.mStickToFloorStepDown = JPH::Vec3(0, -0.45f, 0);
+    const JPH::BroadPhaseLayerFilter everything;
+    const JPH::ObjectLayerFilter all;
+    c.ExtendedUpdate(dt, JPH::Vec3(0, -9.81f, 0), s, everything, all, {}, {}, m->memory);
+    const JPH::RVec3 p = c.GetPosition();
+    w.feet = {p.GetX(), p.GetY(), p.GetZ()};
+    w.velocity = own(c.GetLinearVelocity());
+    w.ground = c.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+    return w;
+}
+
+void PhysicsWorld::removeWalker() { m->walker = nullptr; }
 
 void PhysicsWorld::step(float dt) {
     m->listener.strongest = Collision();

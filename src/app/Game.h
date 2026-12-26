@@ -10,6 +10,8 @@
 #include "core/Jobs.h"
 #include "input/InputManager.h"
 #include "missions/MissionSystem.h"
+#include "missions/RoadsideRepair.h"
+#include "people/OnFoot.h"
 #include "render/ParticleSystem.h"
 #include "render/Renderer.h"
 #include "save/SaveSystem.h"
@@ -52,6 +54,16 @@ private:
     void enterGame();
     void drive(float dt);
     void sound(float dt);
+    // GameFoot.cpp: the player as a person
+    CarPlaces carPlaces() const;
+    void leaveCar(int side);
+    void footChoices();
+    void onFoot(float dt);
+    bool repairSpot(DVec3& at, float& heading) const;
+    void endRepair();
+    void seatAgain();
+    void fillFoot(FootView& v) const;
+    bool inCabin() const; // the picture is seen through the eyes of the driver
     // GameCareer.cpp: the player's cars, money, work
     void beginMode(int mode, bool again);   // 1 career, 2 free
     void showCar(const CarLook& look);      // this car stands in the world now
@@ -97,6 +109,22 @@ private:
     double m_station = 1e9; // m to the next petrol pump
     Collision m_struck;     // in this frame
     CarWreckage m_wreck;
+    PeopleData m_people;
+    PeopleRenderer m_peoplePicture;
+    OnFoot m_foot;
+    RoadsideRepair m_repair;
+    struct FootChoice {
+        std::string text, value;
+        std::function<void()> run;
+    };
+    std::vector<FootChoice> m_choices; // of the small menu
+    int m_choice = 0;
+    bool m_footMenu = false, m_mouseCaught = false;
+    std::string m_footTitle, m_footPrompt;
+    float m_footProgress = -1;
+    DVec3 m_footSpot;
+    Vec2 m_testWalk; // tests
+    bool m_haveWalk = false, m_testRun = false, m_testHold = false;
     ParticleSystem m_particles;
     CarEffects m_effects;
     DVec3 m_lastCamera;

@@ -111,7 +111,7 @@ bool VehicleSystem::select(Selector s) {
 
 void VehicleSystem::startEngine() {
     Engine& e = m_physics.engine();
-    if (!e.running() && !e.cranking() && fuel > 0) e.start();
+    if (!e.running() && !e.cranking() && fuel > 0 && !m_boiled) e.start();
 }
 
 void VehicleSystem::toggleEngine() {
@@ -133,6 +133,7 @@ void VehicleSystem::indicator(int side) {
 void VehicleSystem::setDamage(const CarDamage& d) {
     for (size_t i = 0; i < 4; i++) m_physics.bent[i] = d.state().wheel[i];
     m_engineBroken = d.state().engine;
+    m_leak = d.state().radiator;
 }
 
 Collision VehicleSystem::takeCollision() {
@@ -240,7 +241,7 @@ void VehicleSystem::updateLamps(float dt) {
 
 void VehicleSystem::update(const DriverInput& input, const DrivingSettings& settings, float dt) {
     if (!m_ready) return;
-    bool ground = m_ground.update(m_physics.position());
+    bool ground = m_ground.update(m_physics.position(), walker);
     m_rest += dt;
     int steps = 0;
     const float h = VehiclePhysics::kStep;
@@ -280,6 +281,13 @@ void VehicleSystem::update(const DriverInput& input, const DrivingSettings& sett
     float used = m_physics.engine().fuelUsed;
     fuel = std::max(fuel - std::max(used - m_fuelUsed, 0.0f) / (m_physics.data().density * tank()), 0.0f);
     m_fuelUsed = used;
+    if (const Engine& e = m_physics.engine(); m_cylinders > 0) {
+        const float work = e.running() ? 0.25f + 0.75f * saturate(e.rpm() / 6000) * (0.3f + 0.7f * e.load()) : 0.0f, wind = saturate(std::fabs(m_physics.speed()) / 25);
+        const float goal = e.running() ? 0.5f + m_leak * (0.45f + 1.1f * work - 0.25f * wind) : 0.0f;
+        heat = approach(heat, goal, dt * (e.running() ? (heat < 0.5f ? 1 / 180.0f : 1 / 55.0f) : 1 / 120.0f));
+        if (heat >= 1 && e.running()) m_physics.engine().stop(), m_boiled = true;
+        if (heat < 0.72f) m_boiled = false;
+    }
     if (fuel <= 0 && (m_physics.engine().running() || m_physics.engine().cranking())) m_physics.engine().stop();
     // Between the last two steps, so the picture is smooth at every frame rate
     float t = saturate(m_rest / h);

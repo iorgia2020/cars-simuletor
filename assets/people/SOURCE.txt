@@ -1,0 +1,3 @@
+Microsoft Rocketbox Avatar Library, (c) Microsoft, MIT License
+https://github.com/microsoft/Microsoft-Rocketbox
+Converted by tools/build_people.py. The textures are in assets/textures/person_*.png.
