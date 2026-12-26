@@ -141,7 +141,7 @@ void Game::fillOtherCar() {
     o.paint = paints[size_t(std::clamp(m_shown.paint, 0, int(paints.size()) - 1))].colour;
     o.random = 0.37f;
     const bool front = m_vehicle.physics().data().drive[0] > 0.6f;
-    o.spin = p.wheel[front ? 0 : 2].spin;
+    o.spin = -p.wheel[front ? 0 : 2].spin; // these models turn the other way round
     o.steer = p.wheel[0].steer;
     o.steering = p.steering;
     for (int i = 0; i < 4; i++) o.travel[i] = p.wheel[i].centre.y - (i < 2 ? t.front.y : t.rear.y);

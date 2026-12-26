@@ -1,6 +1,7 @@
 // Everything flat on the picture: menu pages, instruments for the outside views, messages, loading picture
 #pragma once
 #include "garage/GarageSystem.h"
+#include "app/OnlinePlay.h"
 #include "missions/MissionSystem.h"
 #include "missions/RivalSystem.h"
 #include "render/FrameData.h"
@@ -42,6 +43,7 @@ struct UiContext { // what the pages show and change
     MissionSystem& missions;
     NavigationSystem& navigation;
     const MapFile& file;
+    OnlinePlay& online;
     CarLook shown;           // the car that stands in the world
     bool m4 = true;
     int shop = 0;            // 1 at a dealer, 2 at a workshop
@@ -59,7 +61,7 @@ struct UiContext { // what the pages show and change
 class UIManager {
 public:
     enum class Page { None, Main, Pause, Places, Car, World, Settings, Graphics, View, Sound, Driving, Controls, Keys, Wheel, Credits, Quit,
-                      Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer, Tune, Collection, Map, Workshop, Ecu };
+                      Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer, Tune, Collection, Map, Workshop, Ecu, Online, Player };
     enum class Side { Free, Front, Flank, Wheel, Rear, Cabin }; // from where the car is seen while its parts are chosen
     enum class Event { Drive, Resume, Place, MainMenu, Reset, Quit, Screen, Graphics, Weather, Moved, Accepted, Back,
                        Career, Free, NewCareer, Traded, Look, Job, CancelJob, Navigate, StopNavigation,
@@ -96,6 +98,12 @@ public:
 private:
     void instruments(UiContext& c, float dt);
     void analysis(UiContext& c, float dt); // PhysicsPage.cpp
+    // OnlinePages.cpp
+    void onlinePage(UiContext& c, float x, float y, float w, float bottom);
+    void playerPage(UiContext& c, float x, float y, float w, float bottom);
+    void online(UiContext& c, float dt); // names, chat and race over the driving picture
+    std::string m_onlineName, m_onlinePlayer;
+    bool m_writing = false; // a message of the chat
     struct Sample { float speed, throttle, brake, steer, side, ahead; }; // km/h, 0..1, 0..1, -1..1, g to the right, g forwards
     std::deque<Sample> m_samples; // of the last ten seconds
     float m_sampleWait = 0;

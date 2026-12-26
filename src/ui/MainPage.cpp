@@ -8,7 +8,7 @@ namespace gcs {
 using namespace look;
 
 namespace {
-enum class Icon { Drive, Work, Map, Pin, Road, Clock, Garage, Car, Rim, Grid, Coin, Screen, Speaker, Pad, Gauge, Camera, Sliders, Info, Power };
+enum class Icon { Drive, People, Work, Map, Pin, Road, Clock, Garage, Car, Rim, Grid, Coin, Screen, Speaker, Pad, Gauge, Camera, Sliders, Info, Power };
 
 // Drawn with lines, so that they are sharp at every size. r: half of the size
 void icon(UiDraw& d, Icon k, float x, float y, float r, Colour c) {
@@ -21,6 +21,10 @@ void icon(UiDraw& d, Icon k, float x, float y, float r, Colour c) {
         case Icon::Drive:
             ring(0, 0, 0.92f, 0, full), disc(0, 0.05f, 0.2f);
             line(-0.86f, -0.05f, 0, 0.05f), line(0.86f, -0.05f, 0, 0.05f), line(0, 0.05f, 0, 0.86f);
+            break;
+        case Icon::People:
+            ring(-0.32f, -0.42f, 0.34f, 0, full), ring(-0.32f, 0.86f, 0.62f, -1.45f, 1.45f), line(-0.95f, 0.88f, 0.30f, 0.88f);
+            ring(0.48f, -0.34f, 0.26f, 0, full), ring(0.50f, 0.80f, 0.46f, -0.6f, 1.45f), line(0.45f, 0.88f, 0.97f, 0.88f);
             break;
         case Icon::Work:
             line(-0.7f, -0.9f, -0.7f, 0.95f);
@@ -128,6 +132,7 @@ void UIManager::mainPage(UiContext& c, float dt) {
     if (m_tab == 0) {
         std::string where = c.map.place.empty() ? c.map.street : c.map.place;
         tiles.push_back({Icon::Drive, tr("Οδήγηση", "Drive"), where.empty() ? car.title : where + (c.map.street.empty() ? "" : "  ·  " + c.map.street), [this] { send(Event::Drive); }, 1.55f});
+        tiles.push_back({Icon::People, "Online", c.online.on() ? format("%zu ", c.online.client.others().size() + 1) + tr("παίκτες μέσα", "players inside") : tr("με άλλους παίκτες", "with other players"), open_(Page::Online), 1.15f});
         tiles.push_back({Icon::Work, tr("Δουλειές και αγώνες", "Work and races"), tr("δέματα, επιβάτες", "parcels, passengers"), [this, &c] {
                              if (c.missions.offers().empty()) send(Event::Look);
                              to(Page::Work);
@@ -248,6 +253,14 @@ void UIManager::mapPage(UiContext& c, float dt) {
             m_draw.disc(lx, m_h - 152 * s, 8 * s, k == 1 ? Colour::hex(0x2F7DF6) : Colour::hex(0xE5483B));
             lx += 18 * s + m_draw.text(Font::Text, 18 * s, lx + 16 * s, m_h - 161 * s, k == 1 ? tr("αντιπροσωπεία", "car dealer") : tr("συνεργείο", "workshop"), kSoft) + 26 * s;
         }
+    }
+
+    for (const OnlinePlay::Tag& t : c.online.tags) { // the other players
+        const Vec2 q = c.world.toPixel(t.place.x, t.place.z);
+        if (std::fabs(q.x) > middle.x || std::fabs(q.y) > middle.y) continue;
+        const Colour k = Colour{t.colour.x, t.colour.y, t.colour.z, 1};
+        m_draw.disc(middle.x + q.x, middle.y + q.y, 9 * s, Colour::hex(0x05080D)), m_draw.disc(middle.x + q.x, middle.y + q.y, 7 * s, k);
+        m_draw.text(Font::Strong, 18 * s, middle.x + q.x + 14 * s, middle.y + q.y - 7 * s, t.name, k);
     }
 
     // What the pointer shows

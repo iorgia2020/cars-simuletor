@@ -23,6 +23,11 @@ public:
     const Route* route = nullptr; // drawn on the map
     float routeAt = 0;            // m of it are behind the car
     bool finish = false;          // its end is a finish line
+    struct Mark {
+        DVec3 at;
+        Vec3 colour;
+    };
+    std::vector<Mark> marks; // other players
 
 private:
     struct Road {

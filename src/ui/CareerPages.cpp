@@ -249,7 +249,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                     send(Event::Job);
                 }
                 std::string note = j.from + "  →  " + j.to;
-                if (j.rivals) note += ".  " + std::to_string(j.rivals) + tr(" αντίπαλοι, κλειστός δρόμος. 2ος 60 %, 3ος 35 %", " rivals, closed road. 2nd 60 %, 3rd 35 %");
+                if (j.rivals) note += ".  " + std::to_string(j.rivals) + (j.rivals == 1 ? tr(" αντίπαλος", " rival") : tr(" αντίπαλοι", " rivals")) + tr(", κλειστός δρόμος. 2ος 60 %, τελευταίος 20 %", ", closed road. 2nd 60 %, last 20 %");
                 else if (j.kind == JobKind::Race) note += tr(".  Χρυσό ", ".  Gold ") + clockText(j.gold) + tr(", ασημένιο ", ", silver ") + clockText(j.silver) + tr(", χάλκινο ", ", bronze ") + clockText(j.bronze);
                 m_menu.note(note);
             }

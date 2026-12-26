@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(GreeceCarSimulator VERSION 0.5.0 LANGUAGES C CXX RC)
+project(GreeceCarSimulator VERSION 0.6.0 LANGUAGES C CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -96,7 +96,7 @@ target_include_directories(GreeceCarSimulator PRIVATE
     ${CMAKE_SOURCE_DIR}/shaders
     ${CMAKE_SOURCE_DIR}/src ${TP}/DirectX-Headers/include/directx ${TP}/DirectX-Headers/include ${TP}/stb ${TP}/JoltPhysics ${TP}/openal-soft/include)
 target_link_libraries(GreeceCarSimulator PRIVATE
-    SDL3::SDL3-static Jolt OpenAL imgui zstddec webpdec meshopt d3d12 dxgi dxguid user32 shell32 ole32 dbghelp winmm)
+    SDL3::SDL3-static Jolt OpenAL imgui zstddec webpdec meshopt d3d12 dxgi dxguid user32 shell32 ole32 dbghelp winmm ws2_32 iphlpapi winhttp)
 target_compile_definitions(GreeceCarSimulator PRIVATE
     GAME_VERSION="${PROJECT_VERSION}" $<$<CONFIG:Debug>:GAME_DEBUG=1>)
 if(MSVC)
@@ -104,6 +104,14 @@ if(MSVC)
 else()
     target_compile_options(GreeceCarSimulator PRIVATE -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-misleading-indentation -fno-math-errno)
     target_link_options(GreeceCarSimulator PRIVATE -static -static-libgcc -static-libstdc++)
+endif()
+
+# ---------------------------------------------------------------- a room without a game, for a computer that is always on
+add_executable(GreeceCarServer ${CMAKE_SOURCE_DIR}/server/main.cpp ${CMAKE_SOURCE_DIR}/src/online/Socket.cpp ${CMAKE_SOURCE_DIR}/src/online/Server.cpp)
+target_include_directories(GreeceCarServer PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(GreeceCarServer PRIVATE ws2_32 iphlpapi)
+if(NOT MSVC)
+    target_link_options(GreeceCarServer PRIVATE -static -static-libgcc -static-libstdc++)
 endif()
 
 # ---------------------------------------------------------------- shaders: HLSL -> DXIL
@@ -125,3 +133,4 @@ add_custom_command(TARGET GreeceCarSimulator POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory ${GAME_DIR}
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:GreeceCarSimulator> ${GAME_DIR}/GreeceCarSimulator$<$<CONFIG:Debug>:_debug>.exe
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:OpenAL> ${GAME_DIR}/OpenAL32.dll)
+add_custom_command(TARGET GreeceCarServer POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:GreeceCarServer> ${GAME_DIR}/GreeceCarServer.exe)

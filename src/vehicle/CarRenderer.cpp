@@ -521,6 +521,12 @@ void CarRenderer::update(const CarPose& pose, const CarLamps& lamps, bool cut) {
     m_openBefore = m_open;
 }
 
+void CarRenderer::setState(const State& s) {
+    m_tuning = s.tuning, m_damage = s.damage, m_broken = s.broken, m_stranger = s.stranger, m_loose = s.loose, m_open = s.open, m_openBefore = s.openBefore;
+    m_pose = s.pose, m_before = s.before, m_lamps = s.lamps, m_paint = s.paint, m_leather = s.leather, m_level = s.level;
+    for (Part& p : m_parts) p.now = local(p, m_pose, m_open), p.before = local(p, m_before, m_openBefore);
+}
+
 void CarRenderer::bind(const Part& p, const Mat4& world, const Mat4& previous) {
     Constants c{};
     c.world = world;
@@ -543,6 +549,7 @@ void CarRenderer::bind(const Part& p, const Mat4& world, const Mat4& previous) {
     c.tips = m_tuning[Tune::Tips] == 0 ? Vec4{0.16f, 0.155f, 0.15f, 0.24f} : (m_tuning[Tune::Tips] == 1 ? Vec4{0.018f, 0.018f, 0.019f, 0.16f} : Vec4{0, 0, 0, -0.20f}); // below 0: burnt titanium
     c.part[0] = p.kind == Kind::Wheel ? 1 : (p.kind == Kind::Steering ? 2 : 0);
     c.part[2] = m_pieces ? 1 : 0; // the BMW M3 (E46)
+    c.part[3] = m_stranger;
     const Vec2 wide = tunedWider(m_tuning);
     c.kit = {wide.x, wide.y, float(m_tuning[Tune::Hood]), p.piece == CarPiece::Hood ? 1.0f : 0.0f};
     c.kit2 = {m_wheelCentre[0].z, m_wheelCentre[2].z, m_wheelCentre[0].y, 0};

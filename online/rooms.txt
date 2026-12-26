@@ -1,0 +1,3 @@
+# Rooms that are always open. The game reads this list when a player opens the page "Online".
+# One address per line, with or without a port: 203.0.113.7:47650 or play.example.org
+# How to run one: server/README.md

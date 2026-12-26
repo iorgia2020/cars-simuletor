@@ -406,7 +406,7 @@ void PropSystem::drawMoving(Pass pass, const ViewConstants& view, DVec3 origin, 
     Frustum frustum = Frustum::from(view.viewProj);
     for (size_t i = 0; i < cars.size(); i++) {
         Thing* t = thing(gr::I_PARKED, cars[i]->model);
-        if (!t) continue;
+        if (!t || (cars[i]->onlyReflected && pass != Pass::Environment)) continue;
         InstanceGroup one; // the same choice of the level of detail as for a parked car
         one.first = m_movingAt / 64 + uint32_t(i) * 3;
         one.count = 1;

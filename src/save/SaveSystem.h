@@ -1,6 +1,7 @@
 // Settings and progress of the player: two small text files in %LOCALAPPDATA%\GreeceCarSimulator
 #pragma once
 #include "core/Ini.h"
+#include "app/OnlinePlay.h"
 #include "garage/GarageSystem.h"
 #include "input/InputManager.h"
 #include "render/Renderer.h"
@@ -29,6 +30,7 @@ struct Settings {
     SoundSettings sound;
     DrivingSettings driving;
     ViewSettings view;
+    OnlineSettings online;
 };
 GraphicsSettings graphicsPreset(int preset); // 0 .. 3; 5: 4K. 4 stands for the player's own choice
 

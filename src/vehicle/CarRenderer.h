@@ -63,6 +63,19 @@ public:
     void setDistance(float metres) { m_level = metres < 10 ? 0 : (metres < 30 ? 1 : 2); } // from the camera: how fine it is drawn
     size_t triangles(int level) const; // of the whole car
     void update(const CarPose& pose, const CarLamps& lamps, bool cut);
+    // The same model for the cars of other players: put on their state, draw, take back the own one
+    struct State {
+        CarTuning tuning;
+        CarDamage::State damage;
+        bool broken = false, stranger = true; // stranger: the dents of the player's car are not on it
+        const std::vector<LoosePart>* loose = nullptr;
+        CarOpen open, openBefore;
+        CarPose pose, before;
+        CarLamps lamps;
+        int paint = 0, leather = 0, level = 2;
+    };
+    State state() const { return {m_tuning, m_damage, m_broken, m_stranger, m_loose, m_open, m_openBefore, m_pose, m_before, m_lamps, m_paint, m_leather, m_level}; }
+    void setState(const State& s);
     void drawSurfaces(DVec3 origin);
     void drawShadow(DVec3 origin);
     void drawLit(DVec3 origin);
@@ -135,7 +148,7 @@ private:
     CarLamps m_lamps;
     int m_paint = 0, m_leather = 0;
     uint32_t m_dial = 0, m_middle = 0;
-    bool m_first = true, m_uploaded = false;
+    bool m_first = true, m_uploaded = false, m_stranger = false;
     int m_surfacePipe = 0, m_shadowPipe = 0, m_litPipe = 0, m_glassPipe = 0;
 };
 

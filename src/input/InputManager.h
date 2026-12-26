@@ -21,7 +21,7 @@ enum class Action : int {
     Camera, LookLeft, LookRight, LookBack,
     Lights, HighBeam, IndicatorLeft, IndicatorRight, Hazard, Horn, Wipers,
     Engine, GearMode, Programme, Stability, Park, Reverse, Neutral, Drive,
-    Reset, Display, Analysis, Photo, Use, Interact, Run, Menu, Count
+    Reset, Display, Analysis, Chat, Join, Photo, Use, Interact, Run, Menu, Count
 };
 constexpr int kActions = int(Action::Count);
 
@@ -84,6 +84,13 @@ public:
     bool capturing() const { return m_capturing; }
     void resetKeys();
 
+    // ---- writing: a name, a code, a message. No key does anything else meanwhile
+    void type(const std::string& begin, size_t most); // bytes
+    bool typing() const { return m_typing; }
+    const std::string& typed() const { return m_typed; }
+    enum class Typed { Nothing, Done, Cancelled } typedNow = Typed::Nothing; // in this frame
+    void stopTyping(Typed how);
+
     // ---- steering wheel
     bool haveWheel() const { return m_wheel != nullptr; }
     bool havePad() const { return m_pad != nullptr; }
@@ -136,7 +143,9 @@ private:
     float m_setupPeak = 0;
     Action m_capture = Action::Menu;
     int m_captureSlot = 0;
-    bool m_capturing = false;
+    bool m_capturing = false, m_typing = false;
+    std::string m_typed;
+    size_t m_typedMost = 0;
     float m_repeat = 0, m_rumble = 0;
     int m_heldX = 0, m_heldY = 0;
     bool m_haveTest = false;

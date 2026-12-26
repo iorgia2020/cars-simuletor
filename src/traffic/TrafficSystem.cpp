@@ -519,7 +519,7 @@ void TrafficSystem::populate(DVec3 eye, Vec3 look, float density, float hour, fl
                 }
     }
     if (m_places.empty()) return;
-    int want = std::min(int(m_places.back().second * ofHour(hour) * density * 2), int(40 + 150 * density));
+    int want = std::min(int(m_places.back().second * ofHour(hour) * density * 2), int(6 + 184 * density));
     if (density < 0.02f) want = 0;
     if (m_fresh) {
         int lit = 0;

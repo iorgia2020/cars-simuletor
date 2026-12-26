@@ -117,6 +117,8 @@ void Game::stop() {
     m_device.waitIdle();
     m_jobs.stop();
     m_controls.destroy();
+    m_online.leave();
+    clearRemotes();
     m_rivals.clear();
     m_traffic.destroy();
     m_vehicle.destroy();
@@ -197,7 +199,13 @@ void Game::save() {
         m_progress.z = p.z;
         m_progress.heading = std::atan2(f.x, -f.z);
     }
-    m_save.saveProgress(m_progress);
+    if (m_online.on()) { // the clock of the room is not saved
+        Progress own = m_progress;
+        own.hour = m_ownClock.hour, own.timeSpeed = m_ownClock.timeSpeed, own.day = m_ownClock.day, own.weather = m_ownClock.weather;
+        m_save.saveProgress(own);
+    } else {
+        m_save.saveProgress(m_progress);
+    }
     m_save.saveGarage(m_garage);
     m_save.saveSettings(m_settings, m_controls);
     m_saveTime = 0;
@@ -486,6 +494,11 @@ void Game::drive(float dt) {
         uint64_t t = SDL_GetTicksNS();
         DriverInput d = m_testDriver.active() ? m_testDriver.drive(m_vehicle, dt) : m_controls.driver();
         if (m_foot.outside() || m_footMenu) d = DriverInput(), d.handBrake = 1; // nobody at the pedals
+        if (raceHold()) { // before the start: the hand brake holds, D is in; the pedal would go to R
+            d = DriverInput();
+            d.handBrake = 1;
+            if (m_vehicle.physics().gearbox().selector() != Selector::Drive) m_vehicle.select(Selector::Drive);
+        }
         m_vehicle.setDarkness(std::max(m_sky.night, m_weather.view().rain > 0.3f || m_weather.view().fog > 0.5f ? 0.3f : 0.0f));
         { // the air around the car: wind (between houses less of it), temperature of air and asphalt, the slipstream of the car ahead
             const WeatherView& w = m_weather.view();
@@ -621,6 +634,14 @@ void Game::sound(float dt) {
             o.number = number++, o.speed = h.speed, o.top = h.top, o.cylinders = h.cylinders, o.hard = m_missions.closedRoad();
             add(h.position, h.velocity, o, 0.8f);
         }
+        for (const auto& [id, r] : m_remotes) { // other players
+            const online::Remote* q = m_online.client.find(id);
+            if (!r.there || !q || !q->seen || !(q->now.flags & online::CarState::Running)) continue;
+            const CarOffer& car = m_catalogue.get(r.look.id);
+            AudioScene::Other o;
+            o.number = 0x40000000u + id, o.speed = std::fabs(r.speed), o.top = car.top / 3.6f, o.cylinders = car.electric ? 0 : car.cylinders, o.hard = q->now.throttle > 0.6f, o.horn = q->now.lamps & online::CarState::Horn;
+            add(r.pose.position, {q->now.velocity[0], q->now.velocity[1], q->now.velocity[2]}, o, o.horn ? 0.3f : 0.7f);
+        }
         std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         if (near.size() > size_t(AudioScene::kOthers)) near.resize(size_t(AudioScene::kOthers));
         for (int k = 0; k < AudioScene::kOthers; k++) {
@@ -720,7 +741,7 @@ void Game::frame() {
     updateGarage(dt);
     if (m_state == State::Driving) {
         actions();
-        if (m_controls.pressed(Action::Menu)) enter(State::Paused);
+        if (m_controls.pressed(Action::Menu) && m_controls.typedNow == InputManager::Typed::Nothing) enter(State::Paused);
         m_saveTime += dt;
         if (m_saveTime > 60) save();
     } else if (m_state == State::Paused && m_controls.pressed(Action::Menu) && m_ui.page() == UIManager::Page::Pause && m_controls.device() == InputDevice::Gamepad) {
@@ -737,7 +758,7 @@ void Game::frame() {
     if (caught) cursor = false;
     if (cursor != m_cursor) (m_cursor = cursor) ? SDL_ShowCursor() : SDL_HideCursor();
 
-    if (m_running) m_progress.hour = std::fmod(m_progress.hour + dt * m_progress.timeSpeed / 3600, 24.0f);
+    if (m_running && !m_online.on()) m_progress.hour = std::fmod(m_progress.hour + dt * m_progress.timeSpeed / 3600, 24.0f);
     m_sky.hour = m_progress.hour;
     if (m_sky.dayOfYear != m_progress.day) {
         m_sky.dayOfYear = m_progress.day;
@@ -750,16 +771,19 @@ void Game::frame() {
     if (m_state != State::Paused && traffic >= 0) {
         DVec3 eye = m_input.camera.position;
         bool own = m_vehicle.ready() && (m_state != State::Test || m_cameraOnCar || m_running);
-        m_traffic.update(own ? m_vehicle.pose().position : eye, m_input.camera.forward, own ? &m_vehicle : nullptr, m_missions.closedRoad() ? 0 : traffic, m_progress.hour, m_time, m_sky.night, m_weather.view().rain > 0.3f, dt);
+        m_traffic.update(own ? m_vehicle.pose().position : eye, m_input.camera.forward, own ? &m_vehicle : nullptr, m_missions.closedRoad() || m_online.on() ? 0 : traffic, m_progress.hour, m_time, m_sky.night, m_weather.view().rain > 0.3f, dt);
     }
     onFoot(dt);
     places(dt);
     drive(dt);
     m_struck = m_vehicle.takeCollision();
     career(dt);
+    playOnline(dt);
     fillOtherCar();
     m_moving = m_traffic.cars();
     m_moving.insert(m_moving.end(), m_rivals.cars().begin(), m_rivals.cars().end());
+    for (const auto& [id, r] : m_remotes)
+        if (r.there && !r.first) m_moving.push_back(r.shown);
     showCars();
     if (m_state == State::Menu || (m_state == State::Paused && m_ui.page() == UIManager::Page::Car)) menuCamera(dt);
     else if (m_state == State::Shop) shopCamera(dt);
@@ -792,7 +816,9 @@ void Game::frame() {
     }
     bool ui = m_showUi || m_state != State::Test;
     if (ui) {
-        UiContext c{m_settings, m_progress, m_vehicle, m_weather, m_controls, m_mapView, m_worldMap, m_device, m_garage, m_missions, m_navigation, m_map};
+        UiContext c{m_settings, m_progress, m_vehicle, m_weather, m_controls, m_mapView, m_worldMap, m_device, m_garage, m_missions, m_navigation, m_map, m_online};
+        m_mapView.marks.clear();
+        for (const OnlinePlay::Tag& t : m_online.tags) m_mapView.marks.push_back({t.place, t.colour});
         c.shown = m_shown;
         c.m4 = !other();
         c.shop = m_shopKind;
@@ -853,6 +879,10 @@ void Game::frame() {
         c.update(m_standPose, CarLamps(), m_cut);
     } else m_standDetail = -1;
     CarRenderer* stand = m_standDetail >= 0 ? &m_detailed[m_standDetail] : nullptr;
+    for (auto& [id, r] : m_remotes) { // detailed cars of others: only what can be seen
+        r.drawn = r.detail >= 0 && r.there && length(r.pose.position - m_input.camera.position) < 900;
+        if (r.drawn) m_detailed[r.detail].upload();
+    }
     if (car) {
         carNow().upload();
         carNow().setDistance(float(length(m_vehicle.pose().position - m_input.camera.position)));
@@ -863,6 +893,7 @@ void Game::frame() {
         m_world.draw(Pass::Main, v, origin, &hidden);
         if (car) carNow().drawSurfaces(origin);
         if (stand) stand->drawSurfaces(origin);
+        drawRemotes(0, origin);
         m_peoplePicture.draw(origin);
     };
     scene.shadows = [&](int map, const ViewConstants& v, DVec3 origin) {
@@ -874,16 +905,19 @@ void Game::frame() {
         m_world.draw(Pass::Shadow, v, origin, nullptr);
         if (map < 2) m_peoplePicture.drawShadow(origin);
         if (map < 2 && stand) stand->drawShadow(origin);
+        if (map < 2) drawRemotes(1, origin);
     };
     scene.environment = [&](const ViewConstants& v, DVec3 origin) { m_world.draw(Pass::Environment, v, origin, nullptr); };
     scene.forward = [&](const ViewConstants& v, DVec3 origin) {
         m_particles.drawTraces(origin);
         if (car) carNow().drawLit(origin);
         if (stand) stand->drawLit(origin);
+        drawRemotes(2, origin);
         m_world.drawGlass(origin);
         m_world.drawWater(v, origin, m_input.weather.wind);
         bool inside = inCabin();
         if (stand) stand->drawGlass(origin);
+        drawRemotes(3, origin);
         if (car && !inside) carNow().drawGlass(origin); // seen from the cabin the glass is in front of the rain, from outside behind it
         Vec3 motion = m_cut || dt <= 0 ? Vec3{} : (m_input.camera.position - m_lastCamera) * (1 / dt);
         m_particles.draw(origin, m_input.camera.position, motion, m_input.weather, m_around.tunnel, inside);
@@ -1225,6 +1259,44 @@ void Game::registerCommands() {
         m_renderer.setSettings(m_settings.graphics);
         m_world.setViewDistance(m_settings.graphics.viewDistance);
         m_world.setPlantDetail(m_settings.graphics.vegetation);
+    });
+    m_script.add("host", [this](const Script::Arguments& a) { // name: opens a room in this network
+        m_online.host(a.empty() ? "Host" : a[0], packLook(m_shown), {m_progress.hour, m_progress.timeSpeed, uint16_t(m_progress.day), uint8_t(m_progress.weather)}, false);
+    });
+    m_script.add("join", [this](const Script::Arguments& a) { m_online.join(a.empty() ? "127.0.0.1" : a[0], a.size() > 1 ? a[1] : "Guest", packLook(m_shown)); }); // address name
+    m_script.add("leave", [this](const Script::Arguments&) { m_online.leave(); });
+    m_script.add("say", [this](const Script::Arguments& a) {
+        std::string t;
+        for (const std::string& w : a) t += (t.empty() ? "" : " ") + w;
+        m_online.client.say(t);
+    });
+    m_script.add("race", [this](const Script::Arguments& a) { // offer | join | quit
+        if (a.empty() || a[0] == "offer") m_online.race = OnlinePlay::Wish::Near;
+        else if (a[0] == "target") m_online.race = OnlinePlay::Wish::ToTarget;
+        else if (a[0] == "join") m_online.client.joinRace();
+        else m_online.client.quitRace();
+    });
+    m_script.add("online", [this](const Script::Arguments&) {
+        const online::Race& r = m_online.client.race();
+        log::info("online: phase %d, number %d, ping %.0f ms, %zu others, race phase %d with %zu, %.1f s, way %.0f m, own place %.1f %.1f, %.0f km/h", int(m_online.client.phase()), m_online.client.id(), double(m_online.client.ping()), m_online.client.others().size(), int(r.phase), r.drivers.size(), double(m_online.client.untilRace()), double(m_online.raceWay), m_vehicle.pose().position.x, m_vehicle.pose().position.z, double(m_vehicle.physics().speed() * 3.6f));
+        for (const auto& [id, q] : m_remotes) log::info("  %d %s: %s at %.1f %.1f, %.1f km/h, %s%s", int(id), q.name.c_str(), q.look.id.c_str(), q.pose.position.x, q.pose.position.z, double(q.speed * 3.6f), q.body != UINT32_MAX ? "solid" : "ghost", q.detail >= 0 ? ", detailed" : "");
+        for (const online::Race::Driver& d : r.drivers) log::info("  race: %s %.2f s%s", d.name.c_str(), double(d.time) / 1000, d.out ? " out" : "");
+        for (const auto& l : m_online.chat) log::info("  chat: %s%s%s", l.name.c_str(), l.room ? "" : ": ", l.text.c_str());
+    });
+    m_script.add("text", [this](const Script::Arguments& a) { // as if it came from the keyboard
+        static std::string t;
+        t = a.empty() ? "" : a[0];
+        SDL_Event e{};
+        e.type = SDL_EVENT_TEXT_INPUT;
+        e.text.text = t.c_str();
+        m_controls.event(e);
+    });
+    m_script.add("key", [](const Script::Arguments& a) { // enter esc backspace
+        SDL_Event e{};
+        e.type = SDL_EVENT_KEY_DOWN;
+        e.key.scancode = a.empty() || a[0] == "enter" ? SDL_SCANCODE_RETURN : (a[0] == "esc" ? SDL_SCANCODE_ESCAPE : SDL_SCANCODE_BACKSPACE);
+        e.key.down = true;
+        SDL_PushEvent(&e);
     });
     m_script.add("analysis", [this](const Script::Arguments& a) { m_settings.view.analysis = Script::number(a, 0, 1) != 0; });
     m_script.add("wear", [this](const Script::Arguments& a) { // percent, of all tyres

@@ -15,7 +15,7 @@ struct DrivingSettings {
     Stability stability = Stability::Full;
     bool abs = true;
     bool steeringHelp = true; // steers against a slide for players with keys or a gamepad
-    float traffic = 0.6f;     // other cars on the roads, 0 none .. 1 many
+    float traffic = 0.1f;     // computer cars on the roads, 0 none .. 1 many; online there are none
     bool shortTrips = true;   // long ways of the navigation take ten minutes at most: navigation/Journey.h
     bool keySelector = true;  // brake at standstill changes to reverse, throttle back to D
 };

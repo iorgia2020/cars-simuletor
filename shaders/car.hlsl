@@ -19,7 +19,7 @@ cbuffer Car : register(b3) {
     float4 cLights;  // day light, low beam, high beam, brake
     float4 cLights2; // rear light, reverse, left indicator, right indicator
     float4 cCabin;   // colour of the light lines, strength of the instrument light
-    uint4 cPart;     // x: 0 body, 1 wheel, 2 steering wheel; y: camera in the cabin; z: 0 BMW M4, 1 BMW M3 (E46)
+    uint4 cPart;     // x: 0 body, 1 wheel, 2 steering wheel; y: camera in the cabin; z: 0 BMW M4, 1 BMW M3 (E46); w: 1 the car of another player
     float4 cWheel;   // blur by fast turning, glow of the hot disc
     uint4 cTex[4];
     float4 cRim;     // colour, metal
@@ -67,7 +67,7 @@ float3 flared(float3 p, float3 n) { // direction of the changed surface
 }
 float3 dented(CarVertex v) {
     if (flares(v)) v.position.x += flare(v.position);
-    if (cPart.x != 0 || fDamage.x < 0.5) return v.position;
+    if (cPart.x != 0 || cPart.w || fDamage.x < 0.5) return v.position;
     return v.position + dentPush(v.position) * (v.colour.b > 0.5 ? 0.12 : 1);
 }
 
@@ -102,7 +102,7 @@ void clipSign(CarPixel i) {
 
 // The normals of the dents come from the pixels: finer than the corners of the model
 void bend(inout CarPixel i) {
-    if (cPart.x != 0 || fDamage.x < 0.5 || i.data.y > 0.5) return;
+    if (cPart.x != 0 || cPart.w || fDamage.x < 0.5 || i.data.y > 0.5) return;
     i.shape = dentNormal(i.object, normalize(i.shape));
     i.normal = mul((float3x3)cWorld, i.shape);
 }
@@ -399,7 +399,7 @@ CarOutput ps(CarPixel i) {
     float3 v = toEye / distance, shape = normalize(i.shape), g = normalize(i.normal);
     if (dot(g, v) < 0.0) g = normalize(g - v * (dot(g, v) - 0.01)); // at the silhouette the smooth normal looks away
     Finish f = finishOf(i, shape, distance);
-    if (cPart.x == 0 && fDamage.x > 0.5 && i.data.y < 0.5) {
+    if (cPart.x == 0 && !cPart.w && fDamage.x > 0.5 && i.data.y < 0.5) {
         if (i.material == M_PAINT || i.material == M_GLOSS || i.material == M_CARBON) { // the paint is off
             float bare = scratched(i.object), metal = smoothstep(0.55, 1, bare) * (i.material == M_PAINT ? 1.0 : 0.0);
             f.albedo = lerp(f.albedo, lerp(float3(0.20, 0.20, 0.19), float3(0.42, 0.41, 0.40), metal), bare * (i.material == M_PAINT ? 1.0 : 0.35));
@@ -472,7 +472,7 @@ CarOutput ps(CarPixel i) {
         }
     }
     light += f.emission * (i.material == M_LED_LOW || i.material == M_LED_HIGH ? 4 + 900 * pow(saturate(dot(v, -normalize(mul((float3x3)cWorld, float3(0, 0.02, 1))))), 60) : 1);
-    if (i.material == M_MIRROR && fTexMirror != 0xFFFFFFFF) light = behind(p, v, i.object.x);
+    if (i.material == M_MIRROR && fTexMirror != 0xFFFFFFFF && !cPart.w) light = behind(p, v, i.object.x);
     // ---- clear coat
     if (f.coat > 0) {
         float fresnelCoat = (0.04 + 0.96 * pow5(1 - gv)) * f.coat;
@@ -498,7 +498,7 @@ GlassOutput psGlass(CarPixel i) {
     float distance = length(toEye);
     uint m = i.material;
     float crack = 0;
-    if (fDamage.x > 0.5) {
+    if (fDamage.x > 0.5 && !cPart.w) {
         if (m == M_WINDSCREEN || m == M_WINDOW) {
             uint pane = m == M_WINDSCREEN ? 0 : (abs(i.object.x) < 0.56 && i.object.z > 1.2 ? 1 : (i.object.x < 0 ? 2 : 3)), state = glassState(pane);
             if (state) crack = paneCracks(pane, i.object);

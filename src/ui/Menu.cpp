@@ -171,6 +171,31 @@ bool Menu::choice(const std::string& text, int& v, const std::vector<std::string
     return v != before;
 }
 
+bool Menu::text(const std::string& text, std::string& v, size_t most, const std::string& hint) {
+    int n = m_count;
+    Row r = row(54);
+    float g = m_glow[n], s = m_scale;
+    const int id = m_page * 1000 + n;
+    bool change = false;
+    if (m_writing == id && !m_input->typing()) { // the end of it
+        if (m_input->typedNow == InputManager::Typed::Done && m_input->typed() != v) v = m_input->typed(), change = true;
+        m_writing = -1;
+    } else if ((r.clicked || r.accept) && !m_input->typing()) {
+        m_input->type(v, most);
+        m_writing = id;
+    }
+    const bool now = m_writing == id;
+    m_draw->box(r.x, r.y, r.w, r.h, Colour{1, 1, 1, now ? 0.16f : lerp(0.045f, 0.14f, g)}, 8 * s);
+    m_draw->frame(r.x, r.y, r.w, r.h, kAccent.fade(now ? 1 : g), 8 * s, 2 * s);
+    m_draw->text(Font::Strong, 22 * s, r.x + 20 * s, r.y + 19 * s, text, kWhite);
+    const std::string& shown = now ? m_input->typed() : v;
+    const float right = r.x + r.w - 26 * s;
+    if (shown.empty()) m_draw->text(Font::Text, 20 * s, right - 6 * s, r.y + 19 * s, hint, kFaint, Align::Right);
+    else m_draw->text(Font::Strong, 22 * s, right, r.y + 19 * s, shown, now ? kWhite : kAccent, Align::Right);
+    if (now) m_draw->box(right + 3 * s, r.y + 14 * s, 2 * s, 26 * s, kAccent);
+    return change;
+}
+
 bool Menu::slider(const std::string& text, float& v, float lo, float hi, float step, const std::function<std::string(float)>& name) {
     int n = m_count;
     Row r = row(54);

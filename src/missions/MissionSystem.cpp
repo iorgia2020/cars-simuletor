@@ -104,7 +104,7 @@ void MissionSystem::look(DVec3 car, float worth) {
                 j.cargo = tr(q[0], q[1]);
                 j.pay = int((35 + 42 * km) * worth / 5) * 5;
             } else {
-                j.rivals = i == 5 ? 0 : (i == 6 ? 3 : 5);
+                j.rivals = i == 5 ? 0 : (i == 6 ? 1 : 2);
                 j.cargo = j.rivals ? tr("Αγώνας δρόμου", "Street race") : tr("Αγώνας με το ρολόι", "Time trial");
                 j.pay = int(((j.rivals ? 420 + 60 * float(j.rivals) : 300) + (j.rivals ? 200 : 160) * km) * worth / 10) * 10;
                 j.gold = j.route->time * 0.58f;
@@ -182,7 +182,7 @@ void MissionSystem::finish(NavigationSystem& navigation, GarageSystem& garage) {
             result.title = position == 1 ? tr("Νίκη!", "You win!") : (Language::now ? "Place " + std::to_string(position) : std::to_string(position) + "η θέση");
             result.text = std::to_string(position) + tr(" από ", " of ") + std::to_string(starters) + tr("   ·   χρόνος ", "   ·   time ") + clockText(m_time);
         }
-        result.money = std::floor(m_job.pay * share[result.medal]);
+        result.money = std::floor(m_job.pay * (m_job.rivals && position >= starters ? 0.2 : share[result.medal])); // the last one gets little
         if (result.medal) garage.finishedJob(true);
     } else {
         bool parcel = m_job.kind == JobKind::Parcel;

@@ -1,6 +1,7 @@
 // The program: starts everything, runs the main loop, stops everything.
 // A player sees the loading picture, the main menu, then drives. With a script (tests, pictures) nothing starts by itself.
 #pragma once
+#include "app/OnlinePlay.h"
 #include "app/Options.h"
 #include "app/Script.h"
 #include "app/TestDriver.h"
@@ -109,6 +110,50 @@ private:
     CarView carView(DVec3 origin) const;
     bool placeOnRoad(double x, double z, float heading, bool keepDirection); // the right lane of the nearest road
     void registerCommands();
+    // GameOnline.cpp: other players
+    struct RemoteCar {
+        std::string name;
+        uint32_t changes = UINT32_MAX; // of its look
+        CarLook look;
+        int model = 0, detail = -1; // of the street models; of m_detailed
+        CarPose pose;
+        CarLamps lamps;
+        CarRenderer::State state;
+        MovingCar shown;
+        Bystander person;
+        uint32_t body = UINT32_MAX;
+        float solid = 0, speed = 0, spin = 0, left = 9, right = 9, steps = 0;
+        bool there = false, first = true, drawn = false;
+    };
+    struct RaceSearch {
+        std::mutex mutex;
+        std::shared_ptr<Route> route;
+        std::string name;
+    };
+    struct OnlineRace {
+        bool on = false; // the own car stands at the start or drives
+        double startX = 0, startZ = 0, endX = 0;
+        std::shared_ptr<RaceSearch> search;
+        std::shared_ptr<const Route> route;
+        float tell = 0, look = 0;
+    };
+    online::CarState ownState() const;
+    void playOnline(float dt);
+    void shareWorld();
+    void remoteCar(RemoteCar& r, const online::Remote& q, DVec3 own, float dt);
+    void drawRemotes(int pass, DVec3 origin);
+    void clearRemotes();
+    void onlineRace(float dt);
+    void endOnlineRace();
+    bool raceHold() const;
+    OnlinePlay m_online;
+    std::map<uint8_t, RemoteCar> m_remotes;
+    OnlineRace m_race;
+    std::shared_ptr<RaceSearch> m_raceOffer;
+    Progress m_ownClock;
+    online::World m_knownWorld;
+    bool m_worldTaken = false;
+    float m_ghost = 0; // s in which nobody can hit the own car
 
     Options m_options;
     Window m_window;

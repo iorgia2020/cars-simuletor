@@ -42,6 +42,8 @@ const ActionInfo kInfo[kActions] = {
     {"reset", SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_R, -1, ""},
     {"display", SDL_SCANCODE_TAB, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"analysis", SDL_SCANCODE_F2, SDL_SCANCODE_UNKNOWN, -1, ""},
+    {"chat", SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER, -1, ""},
+    {"join", SDL_SCANCODE_F3, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"photo", SDL_SCANCODE_F12, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"use", SDL_SCANCODE_F, SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_SOUTH, "A"},
     {"interact", SDL_SCANCODE_Y, SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_BACK, "Back"},
@@ -207,11 +209,52 @@ void InputManager::save(Ini& ini) const {
 void InputManager::begin() {
     std::memset(m_keyEdge, 0, sizeof m_keyEdge);
     menu = Navigation();
+    typedNow = Typed::Nothing;
     mouse.dx = mouse.dy = mouse.wheel = 0;
     mouse.pressed = mouse.released = mouse.moved = false;
 }
 
+void InputManager::type(const std::string& begin, size_t most) {
+    m_typing = true;
+    m_typed = begin;
+    m_typedMost = most;
+    std::memset(m_keyEdge, 0, sizeof m_keyEdge);
+    if (SDL_Window* w = SDL_GetKeyboardFocus()) SDL_StartTextInput(w);
+}
+void InputManager::stopTyping(Typed how) {
+    if (!m_typing) return;
+    m_typing = false;
+    typedNow = how;
+    if (SDL_Window* w = SDL_GetKeyboardFocus()) SDL_StopTextInput(w);
+}
+
 void InputManager::event(const SDL_Event& e) {
+    if (m_typing) {
+        auto add = [&](const char* t) {
+            for (const char* p = t; p && *p;) { // whole letters, as many as fit
+                size_t n = 1;
+                while ((uint8_t(p[n]) & 0xC0) == 0x80) n++;
+                if (m_typed.size() + n > m_typedMost) break;
+                if (uint8_t(*p) >= 32) m_typed.append(p, n);
+                p += n;
+            }
+        };
+        if (e.type == SDL_EVENT_TEXT_INPUT) return add(e.text.text);
+        if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) stopTyping(Typed::Cancelled);
+        if (e.type == SDL_EVENT_KEY_DOWN) {
+            const SDL_Scancode k = e.key.scancode;
+            if (k == SDL_SCANCODE_BACKSPACE && !m_typed.empty()) {
+                while (m_typed.size() > 1 && (uint8_t(m_typed.back()) & 0xC0) == 0x80) m_typed.pop_back();
+                m_typed.pop_back();
+            }
+            if ((k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) && !e.key.repeat) stopTyping(Typed::Done);
+            if (k == SDL_SCANCODE_ESCAPE) stopTyping(Typed::Cancelled);
+            if (k == SDL_SCANCODE_V && (e.key.mod & SDL_KMOD_CTRL))
+                if (char* t = SDL_GetClipboardText()) add(t), SDL_free(t);
+            return;
+        }
+        if (e.type == SDL_EVENT_KEY_UP) return;
+    }
     switch (e.type) {
         case SDL_EVENT_KEY_DOWN: {
             SDL_Scancode k = e.key.scancode;
@@ -332,7 +375,7 @@ float InputManager::padAction(int code) const {
 void InputManager::update(float dt) {
     const bool* keys = SDL_GetKeyboardState(nullptr);
     for (int i = 0; i < kActions; i++) {
-        bool key = !m_capturing && ((m_key[i][0] && keys[m_key[i][0]]) || (m_key[i][1] && keys[m_key[i][1]]));
+        bool key = !m_capturing && !m_typing && ((m_key[i][0] && keys[m_key[i][0]]) || (m_key[i][1] && keys[m_key[i][1]]));
         float pad = padAction(kInfo[i].pad);
         bool button = m_wheel && m_map.button[i] >= 0 && SDL_GetJoystickButton(m_wheel, m_map.button[i]);
         m_value[i] = std::max({key ? 1.0f : 0.0f, pad, button ? 1.0f : 0.0f});
@@ -358,7 +401,7 @@ void InputManager::update(float dt) {
 
     // Menu: arrows, D-pad, left stick; repeats while held
     int x = 0, y = 0;
-    if (!m_capturing) {
+    if (!m_capturing && !m_typing) {
         x = int(keys[SDL_SCANCODE_RIGHT]) - int(keys[SDL_SCANCODE_LEFT]);
         y = int(keys[SDL_SCANCODE_DOWN]) - int(keys[SDL_SCANCODE_UP]);
         if (m_pad) {
@@ -375,7 +418,7 @@ void InputManager::update(float dt) {
         y = std::clamp(y, -1, 1);
     }
     menu.zoom = 0;
-    if (!m_capturing) {
+    if (!m_capturing && !m_typing) {
         menu.zoom = float(keys[SDL_SCANCODE_EQUALS] || keys[SDL_SCANCODE_KP_PLUS] || keys[SDL_SCANCODE_PAGEUP]) - float(keys[SDL_SCANCODE_MINUS] || keys[SDL_SCANCODE_KP_MINUS] || keys[SDL_SCANCODE_PAGEDOWN]);
         if (m_pad) menu.zoom += float(SDL_GetGamepadAxis(m_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) - SDL_GetGamepadAxis(m_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER)) / 32767;
         menu.zoom = clamp(menu.zoom, -1, 1);

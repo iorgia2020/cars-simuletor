@@ -47,7 +47,7 @@ template <class F> void otherFields(Settings& s, F&& f) {
     f("driving", "programme", s.driving.programme, 0, 2);
     f("driving", "abs", s.driving.abs, false, true);
     f("driving", "steering_help", s.driving.steeringHelp, false, true);
-    f("driving", "traffic", s.driving.traffic, 0.0f, 1.0f);
+    f("driving", "computer_cars", s.driving.traffic, 0.0f, 1.0f);
     f("driving", "short_trips", s.driving.shortTrips, false, true);
     f("driving", "key_selector", s.driving.keySelector, false, true);
     f("view", "instruments", s.view.instruments, 0, 2);
@@ -83,6 +83,7 @@ bool SaveSystem::loadSettings(Settings& s, InputManager& input) {
         otherFields(s, r);
         if (s.screen.preset != 4) s.graphics = graphicsPreset(s.screen.preset);
         graphicsFields(s.graphics, r);
+        s.online.name = online::clean(m_settings.text("online", "name"), online::kNameBytes), s.online.address = online::clean(m_settings.text("online", "address"), 100), s.online.chat = m_settings.flag("online", "chat", true);
         s.driving.stability = Stability(std::clamp(m_settings.integer("driving", "stability", 2), 0, 2));
     }
     input.load(m_settings);
@@ -95,6 +96,9 @@ void SaveSystem::saveSettings(const Settings& settings, const InputManager& inpu
     otherFields(s, w);
     graphicsFields(s.graphics, w);
     m_settings.set("driving", "stability", int(s.driving.stability));
+    m_settings.set("online", "name", s.online.name);
+    m_settings.set("online", "address", s.online.address);
+    m_settings.set("online", "chat", s.online.chat);
     input.save(m_settings);
     if (!m_settings.save(files::saveFolder() + "settings.ini")) log::error("the settings could not be saved in %s", files::saveFolder().c_str());
 }

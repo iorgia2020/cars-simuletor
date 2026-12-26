@@ -447,6 +447,8 @@ void Game::showPeople() {
         if (b.there()) m_peoplePicture.add(number, b.view());
     }
     if (m_attendant.there()) m_peoplePicture.add(150, m_attendant.view());
+    for (const auto& [id, r] : m_remotes)
+        if (r.there && r.person.there()) m_peoplePicture.add(200u + id, r.person.view());
 }
 
 void Game::fillStands(DVec3 origin) {

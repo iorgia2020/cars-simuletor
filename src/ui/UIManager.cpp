@@ -52,13 +52,14 @@ std::vector<std::string> weatherNames() {
 const char* const kProgrammes[3] = {"COMFORT", "SPORT", "SPORT PLUS"};
 
 std::string actionName(Action a) {
-    static const char* const names[kActions][2] = {
+    static const char* const names[][2] = {
         {"Γκάζι", "Accelerate"}, {"Φρένο / όπισθεν", "Brake / reverse"}, {"Στροφή αριστερά", "Steer left"}, {"Στροφή δεξιά", "Steer right"}, {"Χειρόφρενο", "Hand brake"},
         {"Ανέβασμα ταχύτητας", "Shift up"}, {"Κατέβασμα ταχύτητας", "Shift down"}, {"Αλλαγή κάμερας", "Change camera"}, {"Κοίτα αριστερά", "Look left"}, {"Κοίτα δεξιά", "Look right"},
         {"Κοίτα πίσω", "Look back"}, {"Φώτα", "Lights"}, {"Μεγάλα φώτα", "High beam"}, {"Φλας αριστερά", "Indicator left"}, {"Φλας δεξιά", "Indicator right"},
         {"Αλάρμ", "Hazard lights"}, {"Κόρνα", "Horn"}, {"Υαλοκαθαριστήρες", "Wipers"}, {"Μηχανή εμπρός / σβηστή", "Engine start / stop"}, {"Αυτόματο / χειροκίνητο", "Automatic / manual"},
         {"Πρόγραμμα οδήγησης", "Driving programme"}, {"Ευστάθεια DSC", "Stability control DSC"}, {"Κιβώτιο P", "Selector P"}, {"Κιβώτιο R", "Selector R"}, {"Κιβώτιο N", "Selector N"}, {"Κιβώτιο D", "Selector D"},
-        {"Επιστροφή στον δρόμο", "Back to the road"}, {"Οθόνη αυτοκινήτου", "Screen in the car"}, {"Φωτογραφία", "Photo"}, {"Χρήση, γέμισμα στο πρατήριο", "Use, fill up at the station"}, {"Επιλογές, έξοδος από το αυτοκίνητο", "Options, get out of the car"}, {"Τρέξιμο", "Run"}, {"Μενού", "Menu"}};
+        {"Επιστροφή στον δρόμο", "Back to the road"}, {"Οθόνη αυτοκινήτου", "Screen in the car"}, {"Ανάλυση φυσικής", "Physics analysis"}, {"Μήνυμα (online)", "Message (online)"}, {"Συμμετοχή σε αγώνα (online)", "Join a race (online)"}, {"Φωτογραφία", "Photo"}, {"Χρήση, γέμισμα στο πρατήριο", "Use, fill up at the station"}, {"Επιλογές, έξοδος από το αυτοκίνητο", "Options, get out of the car"}, {"Τρέξιμο", "Run"}, {"Μενού", "Menu"}};
+    static_assert(std::size(names) == size_t(kActions));
     return names[int(a)][Language::now];
 }
 } // namespace
@@ -293,6 +294,8 @@ void UIManager::page(UiContext& c, float dt) {
             m_menu.slider(tr("Μενού", "Menu"), t.sound.menu, 0, 1, 0.05f, percent);
             break;
         }
+        case Page::Online: onlinePage(c, x, y, w, bottom); break;
+        case Page::Player: playerPage(c, x, y, w, bottom); break;
         case Page::Driving: {
             title(tr("Οδήγηση", "Driving"));
             m_menu.area(x, y, w, bottom);
@@ -303,7 +306,8 @@ void UIManager::page(UiContext& c, float dt) {
             if (m_menu.choice(tr("Ευστάθεια (DSC)", "Stability (DSC)"), dsc, {tr("Ανοιχτό", "On"), "M Dynamic", tr("Κλειστό", "Off")})) d.stability = Stability(2 - dsc);
             m_menu.toggle("ABS", d.abs, off, on);
             m_menu.toggle(tr("Βοήθεια στο τιμόνι", "Steering help"), d.steeringHelp, off, on);
-            m_menu.slider(tr("Κίνηση στους δρόμους", "Traffic"), d.traffic, 0, 1, 0.1f, percent);
+            m_menu.slider(tr("Κίνηση στους δρόμους", "Traffic"), d.traffic, 0, 1, 0.05f, percent);
+            if (c.online.on()) m_menu.note(tr("Online δεν υπάρχουν αυτοκίνητα του υπολογιστή, μόνο παίκτες.", "Online there are no computer cars, only players."));
             m_menu.toggle(tr("Σύντομα μακρινά ταξίδια (έως 10 λεπτά)", "Short long-distance trips (10 minutes at most)"), d.shortTrips, off, on);
             m_menu.toggle(tr("Όπισθεν με το φρένο", "Reverse with the brake pedal"), d.keySelector, off, on);
             m_menu.note(tr("Η βοήθεια στο τιμόνι δουλεύει με πληκτρολόγιο και χειριστήριο, ποτέ με τιμονιέρα.", "The steering help works with keys and a gamepad, never with a steering wheel."));
@@ -547,12 +551,14 @@ void UIManager::frame(UiContext& c, float dt) {
     m_draw.begin(m_w, m_h);
     m_count = damp(m_count, c.pictures, 0.25f, dt);
     m_messageTime = std::max(m_messageTime - dt, 0.0f);
+    c.online.look(m_page == Page::Online && !c.online.on() && !c.online.busy());
     m_black = approach(m_black, 0, dt * 1.6f);
     if (hidden) return;
     float s = m_s;
 
     if (m_page == Page::None) {
         if (!c.foot.outside) instruments(c, dt), analysis(c, dt);
+        if (c.online.on() || c.online.busy()) online(c, dt);
         foot(c);
     } else {
         m_open = approach(m_open, 1, dt * 5);

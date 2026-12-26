@@ -28,6 +28,7 @@ public:
     bool slider(const std::string& text, float& v, float lo, float hi, float step, const std::function<std::string(float)>& name);
     bool colours(const std::string& text, int& v, const std::vector<Colour>& list, const std::vector<std::string>& names);
     bool keys(const std::string& text, Action a, const std::string& waiting);
+    bool text(const std::string& text, std::string& v, size_t most, const std::string& hint); // written with the keys; true: it has changed
     void line(const std::string& text, const std::string& value, Colour colour); // two texts
     void bar(const std::string& text, float v, float lo, float hi);              // only shows a value
 
@@ -53,6 +54,7 @@ private:
     std::map<int, int> m_focus;    // of every page
     std::map<int, float> m_scroll;
     float m_content = 0, m_focusY = 0, m_focusH = 0;
+    int m_writing = -1; // the row whose text is written now
     bool m_back = false, m_over = false, m_dragging = false;
     int m_dragRow = -1;
     std::map<int, float> m_glow; // of the rows, for smooth changes

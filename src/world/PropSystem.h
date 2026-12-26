@@ -35,6 +35,7 @@ struct MovingCar { // for the picture; made by the traffic
     float head = 0, tail = 0, brake = 0, left = 0, right = 0; // lamps, 0..1
     float travel[4] = {};  // of the wheels against the body, up
     float steering = 0;    // of the steering wheel, radians
+    bool onlyReflected = false; // another model of it stands in the picture itself
 };
 
 class PropSystem {
