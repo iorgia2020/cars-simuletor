@@ -38,8 +38,10 @@ struct FrameConstants {
     Mat4 carShadow;
     Vec4 carShadowSize; // width of a texel, depth range, 1 when it is there
     Vec4 damage, dents[24];
+    Vec4 room, roomAxis; // building around the camera: middle, half width; sine and cosine of its direction, half depth, share of the sky behind its front
+    Vec4 stands[12]; // what stands on its floor: place; w: heading of a car, 100: a person, -100: nothing
 };
-static_assert(sizeof(FrameConstants) == 1584, "must match cbuffer Frame");
+static_assert(sizeof(FrameConstants) == 1808, "must match cbuffer Frame");
 
 struct ViewConstants {
     Mat4 viewProj, prevViewProj;

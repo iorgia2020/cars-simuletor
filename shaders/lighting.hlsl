@@ -32,6 +32,7 @@ void cs(uint3 id : SV_DispatchThreadID) {
     float3 p = worldFromDepth(uv, d), toEye = fCamera - p;
     float distance = length(toEye), depth = linearDepth(d);
     float3 v = toEye / distance;
+    s.occlusion = min(s.occlusion, roomShare(p));
     float2 noise = ditherNoise2(id.xy);
 
     Lighting g;

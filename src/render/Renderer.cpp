@@ -220,6 +220,8 @@ void Renderer::fillFrame(const FrameInput& in) {
     f.texBlueNoise = m_blueNoise->srv;
     f.texCloud = m_cloud[m_which].srv;
     f.debugView = in.debugView;
+    f.room = in.room, f.roomAxis = in.roomAxis;
+    for (int i = 0; i < 12; i++) f.stands[i] = in.stands[i];
     static const uint32_t samples[4] = {2, 6, 10, 15};
     f.quality = (m_settings.shadows > 0 ? 1u : 0u) | samples[std::clamp(m_settings.shadows, 0, 3)] << 4;
     f.pyramid = {float((m_width + 1) / 2) / float(m_depthPyramid.desc.width), float((m_height + 1) / 2) / float(m_depthPyramid.desc.height), float(m_depthPyramid.desc.width),

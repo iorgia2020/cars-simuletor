@@ -44,6 +44,7 @@ struct UiContext { // what the pages show and change
     const MapFile& file;
     CarLook shown;           // the car that stands in the world
     bool m4 = true;
+    int shop = 0;            // 1 at a dealer, 2 at a workshop
     const Camera* camera = nullptr;
     double station = 1e9;    // m to the next petrol pump
     DVec3 target;            // end of the way
@@ -58,10 +59,11 @@ struct UiContext { // what the pages show and change
 class UIManager {
 public:
     enum class Page { None, Main, Pause, Places, Car, World, Settings, Graphics, View, Sound, Driving, Controls, Keys, Wheel, Credits, Quit,
-                      Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer, Tune, Collection, Map };
+                      Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer, Tune, Collection, Map, Workshop };
     enum class Side { Free, Front, Flank, Wheel, Rear, Cabin }; // from where the car is seen while its parts are chosen
     enum class Event { Drive, Resume, Place, MainMenu, Reset, Quit, Screen, Graphics, Weather, Moved, Accepted, Back,
-                       Career, Free, NewCareer, Traded, Look, Job, CancelJob, Navigate, StopNavigation };
+                       Career, Free, NewCareer, Traded, Look, Job, CancelJob, Navigate, StopNavigation,
+                       Bought, RepairHere, ToDealer, ToWorkshop, ToFuel };
 
     void init(Device& device, GraphicsPipeline& pipelines);
     void destroy() { m_draw.destroy(); }
@@ -79,6 +81,8 @@ public:
     int place = 0;                      // chosen with Event::Place, Event::Job
     DVec3 target;                       // with Event::Navigate
     std::string targetName;
+    bool showOpen = false;              // doors and hood of the car on show are open
+    void shopOffer(const CarCatalogue& cars, const std::string& id); // the car that is looked at first
     CarLook look;                       // the car that is looked at in the menu; no id: the active one
     void result(const MissionSystem::Result& r) { m_result = r, m_resultTime = 7; }
     bool speaking() const { return m_messageTime > 0 || m_resultTime > 0; }
@@ -94,6 +98,7 @@ private:
     void mainPage(UiContext& c, float dt);
     void pausePage(UiContext& c);
     void mapPage(UiContext& c, float dt);
+    void workshopPage(UiContext& c, float x, float y, float w, float bottom);
     void collection(UiContext& c, float x, float y, float w, float bottom);
     static constexpr int kTabs = 3;
     int m_tab = 0;          // of the main page

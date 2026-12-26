@@ -137,6 +137,7 @@ struct Lat {
     Houses houses;
     std::vector<Lot> lots;
     std::vector<Station> stations;
+    std::vector<const Venue*> venues; // dealers and workshops that touch these squares
     int apron = -1; // entry in the list of roads that stands for the ground of petrol stations
     void fill(const Core* core, int ox, int oz, int size, float step, int margin, const std::vector<Edge>& E, bool fine);
     V3 normal(int i, int j) const;
@@ -172,6 +173,7 @@ void boxm(Mesh& m, V3 c, V3 X, V3 Y, V3 Z, const uint8_t* col, float mat, int sk
 void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E, int lod);
 void furniture(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E, int lod);
 void parking_areas(Cell2& c, const Lat& L, const std::vector<Edge>& E);
+void clear_venues(Cell2& c, const Lat& L); // nothing else stands on their lots
 void find_stations(const Core* core, Lat& L, const std::vector<Edge>& E, int size);
 void landmarks(Cell2& c);
 void toll_station(Cell2& c, const Lat& L, const std::vector<Edge>& E, int ei, V3 p, V3 f);

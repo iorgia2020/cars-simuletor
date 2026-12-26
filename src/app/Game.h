@@ -11,6 +11,7 @@
 #include "input/InputManager.h"
 #include "missions/MissionSystem.h"
 #include "missions/RoadsideRepair.h"
+#include "people/Bystander.h"
 #include "people/OnFoot.h"
 #include "render/ParticleSystem.h"
 #include "render/Renderer.h"
@@ -32,7 +33,7 @@ public:
     void run();
 
 private:
-    enum class State { Test, Menu, Driving, Paused };
+    enum class State { Test, Menu, Driving, Paused, Shop }; // Shop: at the counter of a dealer or workshop
 
     void start();
     void stop();
@@ -64,6 +65,30 @@ private:
     void seatAgain();
     void fillFoot(FootView& v) const;
     bool inCabin() const; // the picture is seen through the eyes of the driver
+    // GamePlaces.cpp: dealer, workshop, petrol station
+    DVec3 player() const; // where the player is, in the car or on foot
+    double floorAt(DVec3 p) const;
+    void places(float dt);
+    bool placePrompt(float dt);
+    void setVenue(const gr::Venue* v);
+    void setStand(int k, const std::string& id, int paint);
+    void showCars();
+    void showPeople();
+    void fillStands(DVec3 origin); // for the shadow below them
+    void openShop(const std::string& car);
+    void shopCamera(float dt);
+    void order(int kind);
+    void workshopJob(float dt);
+    void finishJob();
+    void bought();
+    void findPumps();
+    double litrePrice() const;
+    DVec3 filler(Vec3* outward = nullptr) const;
+    bool startAttendant();
+    void endFuel();
+    bool pour(float dt);
+    void petrol(float dt);
+    void fillPlaces(FootView& v) const;
     // GameCareer.cpp: the player's cars, money, work
     void beginMode(int mode, bool again);   // 1 career, 2 free
     void showCar(const CarLook& look);      // this car stands in the world now
@@ -113,6 +138,40 @@ private:
     PeopleRenderer m_peoplePicture;
     OnFoot m_foot;
     RoadsideRepair m_repair;
+    // Places
+    const gr::Venue* m_venue = nullptr; // the dealer or workshop near the player
+    int m_shopKind = 0;                 // while its menu is open: 1 dealer, 2 workshop
+    std::array<Bystander, 3> m_staff;
+    Bystander m_attendant; // of a petrol station
+    struct Stand {         // a car on show
+        std::string id;
+        int paint = 0, model = -1;
+        uint32_t body = 0;
+        DVec3 place;
+        float heading = 0, turn = 0;
+        bool first = true;
+        MovingCar car;
+    };
+    std::array<Stand, 3> m_stands;
+    int m_standDetail = -1; // of m_detailed, the one that stands there
+    CarPose m_standPose;
+    float m_standOpen = 0, m_step = 0;
+    struct ShopJob {
+        int kind = 0, stage = 0; // stage: 0 waits, 1 goes up, 2 work, 3 comes down, 4 done
+        float time = 0, work = 8;
+        bool shown = false;
+    } m_job;
+    struct PumpPlace {
+        DVec3 holder, stand;
+        float heading = 0;
+    };
+    std::vector<PumpPlace> m_pumps;
+    float m_pumpWait = 0;
+    struct Fuel {
+        int who = 0, stage = 0; // who: 1 the player, 2 the attendant
+        float litres = 0;
+        PumpPlace pump;
+    } m_fuel;
     struct FootChoice {
         std::string text, value;
         std::function<void()> run;
@@ -147,6 +206,7 @@ private:
     float m_aroundTime = 0;
     std::vector<int16_t> m_filmSound;
     Script m_script;
+    const gr::Venue* m_testVenue = nullptr;
 
     FrameInput m_input;
     SkyState m_sky;

@@ -6,6 +6,7 @@
 #include "render/LightingSystem.h"
 #include "world/BuildingSystem.h"
 #include "world/MapFile.h"
+#include "world/Places.h"
 #include "world/PropSystem.h"
 #include "world/RoadSystem.h"
 #include "world/TerrainSystem.h"
@@ -64,7 +65,7 @@ public:
     void setMoving(const std::vector<MovingCar>* cars) { m_props.setMoving(cars); } // the traffic
     void setPlayer(const MovingCar* car) { m_props.setPlayer(car); }
     const std::vector<TrafficModel>& carModels() const { return m_props.cars(); }
-    void drawGlass(); // of cars, bus stops ...: after the light
+    void drawGlass(DVec3 origin); // of cars, bus stops ...: after the light
     void setTime(double seconds) { m_props.setTime(seconds); } // of the traffic lights
 
     SurfacePoint surface(double x, double z) const;
@@ -82,6 +83,8 @@ public:
     MapFile& map() { return *m_map; }
     TerrainSystem& terrain() { return m_terrain; }
     RoadSystem& roads() { return m_roads; }
+    Places& places() { return m_places; }
+    const Places& places() const { return m_places; }
     const WorldStatistics& statistics() const { return m_statistics; }
 
 private:
@@ -117,6 +120,7 @@ private:
     VegetationSystem m_plants;
     BuildingSystem m_buildings;
     PropSystem m_props;
+    Places m_places;
     GeometryPool m_geometry;
     InstancePool m_instances;
 

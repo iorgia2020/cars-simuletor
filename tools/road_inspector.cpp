@@ -872,17 +872,60 @@ int main(int count, char** a) {
     Inspector p;
     bool squares = true;
     double look[3] = {0, 0, 0};
+    std::string stations;
     for (int i = 3; i < count; i++) {
         std::string s = a[i];
         if (s == "-r" && i + 4 < count) p.x0 = atof(a[i + 1]), p.z0 = atof(a[i + 2]), p.x1 = atof(a[i + 3]), p.z1 = atof(a[i + 4]), i += 4;
         else if (s == "-t" && i + 1 < count) p.threads = atoi(a[++i]);
         else if (s == "-s") squares = false;
         else if (s == "-w") p.waves = true;
+        else if (s == "-p" && i + 1 < count) stations = a[++i];
         else if (s == "-d" && i + 3 < count) look[0] = atof(a[i + 1]), look[1] = atof(a[i + 2]), look[2] = atof(a[i + 3]), i += 3;
     }
     if (!p.open(a[1])) {
         fprintf(stderr, "cannot open %s\n", a[1]);
         return 1;
+    }
+    { // lots of dealers and workshops, as in the game
+        Bytes b;
+        if (FILE* f = fopen("game/data/map/venues.bin", "rb")) {
+            uint8_t part[4096];
+            for (size_t n; (n = fread(part, 1, sizeof part, f)) > 0;) b.insert(b.end(), part, part + n);
+            fclose(f);
+        }
+        p.core.set_venues(b);
+        printf("%zu dealers and workshops\n", p.core.venues.size());
+    }
+    if (!stations.empty()) { // where the petrol stations have room for pumps: x, z, height, direction of each
+        std::vector<std::pair<int, int>> cells;
+        for (int t : p.tiles()) {
+            TileP q = p.core.tile(t % NI, t / NI, 8);
+            if (!q || !q->pts) continue;
+            for (uint32_t k = 0; k < q->pts->n; k++)
+                if (q->pts->kind[k] == 10) cells.push_back({(int)std::floor(((t % NI + I0) * (double)T + q->pts->x[k] * .05) / 256), (int)std::floor(((t / NI + J0) * (double)T + q->pts->z[k] * .05) / 256)});
+        }
+        std::sort(cells.begin(), cells.end());
+        cells.erase(std::unique(cells.begin(), cells.end()), cells.end());
+        std::vector<float> out;
+        std::mutex lock;
+        std::atomic<size_t> next{0};
+        std::vector<std::thread> pool;
+        for (int i = 0; i < p.threads; i++)
+            pool.emplace_back([&] {
+                for (size_t k; (k = next++) < cells.size();) {
+                    auto c = p.core.build(0, cells[k].first, cells[k].second, 7);
+                    std::lock_guard g(lock);
+                    for (const Cell::Lab& l : c->labs)
+                        if (l.kind == 10) out.insert(out.end(), {float(c->ox) + l.p.x, float(c->oz) + l.p.z, l.p.y, l.yaw});
+                }
+            });
+        for (std::thread& t : pool) t.join();
+        FILE* f = fopen(stations.c_str(), "wb");
+        const uint32_t n = uint32_t(out.size() / 4);
+        fwrite("GCPS", 1, 4, f), fwrite(&n, 4, 1, f), fwrite(out.data(), 4, out.size(), f);
+        fclose(f);
+        printf("%u petrol stations in %zu squares\n", n, cells.size());
+        return 0;
     }
     if (look[2] > 0) {
         std::vector<Edge> E;

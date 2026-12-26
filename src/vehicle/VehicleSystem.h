@@ -68,6 +68,7 @@ public:
     float tank() const { return m_physics.data().tank; } // litres or kWh
     float condition = 1; // 1 like new .. 0 wreck: less power, the steering pulls to one side
     void setDamage(const CarDamage& d);
+    float hoist = 0;     // m above the ground on the lift of a workshop: nothing else moves the car then
     float heat = 0;      // of the cooling water: 0 cold, 0.5 as it should be, 1 boils: the engine stops
     bool boiled() const { return m_boiled; } // it does not start before it has cooled down
     float leak() const { return m_leak; }    // of the cooler, 0..1
@@ -97,6 +98,7 @@ private:
     float m_leak = 0;
     bool m_boiled = false;
     bool m_high = false, m_flash = false, m_up = false, m_down = false, m_ready = false, m_hold = false;
+    float m_hoisted = 0;
 };
 
 } // namespace gcs

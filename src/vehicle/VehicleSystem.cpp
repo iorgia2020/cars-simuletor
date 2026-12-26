@@ -60,6 +60,7 @@ void VehicleSystem::reset(DVec3 position, float heading) {
     m_steering = m_throttle = m_brake = m_still = 0;
     m_rest = 0;
     m_hold = true;
+    hoist = m_hoisted = 0;
     m_old = m_new = m_pose = capture();
     m_ready = true;
 }
@@ -242,6 +243,22 @@ void VehicleSystem::updateLamps(float dt) {
 void VehicleSystem::update(const DriverInput& input, const DrivingSettings& settings, float dt) {
     if (!m_ready) return;
     bool ground = m_ground.update(m_physics.position(), walker);
+    if (hoist > 0 || m_hoisted > 0) {
+        if (m_physics.engine().running()) m_physics.engine().reset(false);
+        DVec3 at = m_physics.position();
+        at.y += double(hoist - m_hoisted);
+        m_physics.place(at, m_physics.rotation());
+        m_hoisted = hoist;
+        if (hoist > 0) {
+            for (m_rest += dt; m_rest >= VehiclePhysics::kStep; m_rest -= VehiclePhysics::kStep) m_physics.place(at, m_physics.rotation()), m_world->step(VehiclePhysics::kStep);
+            m_physics.place(at, m_physics.rotation());
+            m_old = m_new = m_pose = capture();
+            for (CarPose::Wheel& w : m_pose.wheel) w.centre.y -= std::min(hoist * 0.5f, 0.07f); // they hang down
+            updateLamps(dt);
+            return;
+        }
+        m_hold = true;
+    }
     m_rest += dt;
     int steps = 0;
     const float h = VehiclePhysics::kStep;

@@ -62,6 +62,7 @@ struct FrameInput {
     bool finished = true; // false for pictures: brightness adapts at once
     bool still = false;   // for test pictures: shadows and surroundings are only drawn once after the camera has jumped
     uint32_t debugView = 0;
+    Vec4 room, roomAxis, stands[12]; // see FrameConstants
 };
 
 class Renderer {

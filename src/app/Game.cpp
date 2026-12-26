@@ -207,13 +207,16 @@ void Game::enter(State s) {
     if (s == State::Driving && m_state == State::Menu) m_vehicle.startEngine();
     m_state = s;
     m_running = s == State::Driving;
-    m_cameraOnCar = s == State::Driving || s == State::Paused;
+    m_cameraOnCar = s == State::Driving || s == State::Paused || s == State::Shop;
+    if (s != State::Shop) m_shopKind = 0;
     m_cut = true;
     if (s == State::Menu) {
         m_ui.open(m_progress.mode ? UIManager::Page::Main : UIManager::Page::Mode);
         m_ui.black(1);
     } else if (s == State::Paused) {
         m_ui.open(UIManager::Page::Pause);
+    } else if (s == State::Shop) {
+        m_audio.cue(Cue::Accept); // the caller opens the page
     } else {
         m_ui.close();
         m_view.cut();
@@ -316,7 +319,30 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
             case Event::Career: beginMode(1, false); break;
             case Event::Free: beginMode(2, false); break;
             case Event::NewCareer: beginMode(1, true); break;
-            case Event::Traded: save(); break;
+            case Event::Traded:
+                save();
+                if (m_state == State::Shop && m_shopKind == 2) order(2);
+                break;
+            case Event::Bought: bought(); break;
+            case Event::RepairHere: order(1); break;
+            case Event::ToDealer:
+            case Event::ToWorkshop:
+                if (const gr::Venue* v = m_world.places().nearest(e == Event::ToDealer ? VenueKind::Dealer : VenueKind::Workshop, m_vehicle.pose().position)) {
+                    const VenueSpot p = m_world.places().spot(*v, "delivery");
+                    m_navigation.go(p.place.x, p.place.z, e == Event::ToDealer ? tr("Αντιπροσωπεία", "Car dealer") : tr("Συνεργείο", "Workshop"));
+                    enter(State::Driving);
+                    m_firstDrive = false;
+                }
+                break;
+            case Event::ToFuel: {
+                DVec3 at;
+                if (m_world.places().nearestFuel(m_vehicle.pose().position, at)) {
+                    m_navigation.go(at.x, at.z, tr("Βενζινάδικο", "Petrol station"));
+                    enter(State::Driving);
+                    m_firstDrive = false;
+                }
+                break;
+            }
             case Event::Look: m_missions.look(m_vehicle.pose().position, m_garage.worth()); break;
             case Event::Job:
                 m_missions.accept(size_t(m_ui.place), m_navigation);
@@ -468,6 +494,7 @@ void Game::drive(float dt) {
         m_physicsTime = damp(m_physicsTime, float(double(SDL_GetTicksNS() - t) / 1e6), 0.3f, dt);
     }
     if (!m_running && m_state != State::Paused) m_vehicle.rest(dt);
+    if (m_state == State::Shop) return;
     if (m_cameraOnCar && m_foot.outside() && m_state != State::Paused) {
         m_foot.camera(m_input.camera, m_vehicle, m_world, m_cut, dt);
     } else if (m_cameraOnCar && m_state != State::Paused) {
@@ -684,13 +711,16 @@ void Game::frame() {
         m_traffic.update(own ? m_vehicle.pose().position : eye, m_input.camera.forward, own ? &m_vehicle : nullptr, m_missions.closedRoad() ? 0 : traffic, m_progress.hour, m_time, m_sky.night, m_weather.view().rain > 0.3f, dt);
     }
     onFoot(dt);
+    places(dt);
     drive(dt);
     m_struck = m_vehicle.takeCollision();
     career(dt);
     fillOtherCar();
     m_moving = m_traffic.cars();
     m_moving.insert(m_moving.end(), m_rivals.cars().begin(), m_rivals.cars().end());
+    showCars();
     if (m_state == State::Menu || (m_state == State::Paused && m_ui.page() == UIManager::Page::Car)) menuCamera(dt);
+    else if (m_state == State::Shop) shopCamera(dt);
     else if (m_state == State::Paused && m_foot.outside()) (void)0;
     else if (m_state == State::Paused) m_view.update(m_input.camera, m_vehicle, seat(), m_world, {}, {}, false, 0.0001f);
     else if (!m_cameraOnCar) updateFreeCamera(dt);
@@ -699,6 +729,7 @@ void Game::frame() {
 
     m_device.begin();
     m_world.beginFrame();
+    m_world.places().update(m_input.camera.position, m_state == State::Paused ? 0 : dt);
     bool onCar = m_state != State::Test || (m_cameraOnCar && m_vehicle.ready());
     m_world.update(onCar ? (m_foot.outside() ? m_foot.feet() : m_vehicle.pose().position) : m_input.camera.position, onCar && m_running ? m_vehicle.velocity() : Vec3{}, 12ull << 20);
     if (m_vehicle.ready()) {
@@ -722,6 +753,7 @@ void Game::frame() {
         UiContext c{m_settings, m_progress, m_vehicle, m_weather, m_controls, m_mapView, m_worldMap, m_device, m_garage, m_missions, m_navigation, m_map};
         c.shown = m_shown;
         c.m4 = !other();
+        c.shop = m_shopKind;
         c.camera = &m_input.camera;
         c.station = m_station;
         c.rivals = &m_rivals;
@@ -749,21 +781,34 @@ void Game::frame() {
     DVec3 origin = m_renderer.originFor(m_input.camera.position);
     m_input.lamps.clear();
     if (m_sky.night > 0) m_world.collectLamps(m_input.camera.position, origin, 190, m_input.lamps);
+    m_world.places().room(m_input.camera.position, origin, m_input.room, m_input.roomAxis);
+    const size_t outside = m_input.lamps.size();
+    m_world.places().collectLamps(m_input.camera.position, origin, m_input.lamps);
+    const size_t rooms = m_input.lamps.size() - outside;
+    fillStands(origin);
     m_traffic.collectLamps(m_moving, m_input.camera.position, origin, m_input.lamps);
-    float town = saturate(float(m_input.lamps.size()) / 130.0f);
+    float town = saturate(float(m_input.lamps.size() - rooms) / 130.0f);
     m_input.town = m_cut ? town : damp(m_input.town, town, 1.5f, dt);
     m_input.car = carView(origin);
     bool car = m_input.car.present && !other();
     m_world.setPlayer(m_input.car.present && other() ? &m_otherCar : nullptr);
     m_peoplePicture.upload();
     m_peoplePicture.begin(m_cut);
-    if (m_vehicle.ready() && m_input.car.present && m_state != State::Menu && (m_cameraOnCar || m_foot.outside() || m_running)) {
+    if (m_vehicle.ready() && m_input.car.present && m_state != State::Menu && m_shopKind != 1 && (m_cameraOnCar || m_foot.outside() || m_running)) {
         PersonView v;
         if (m_foot.view(v, m_vehicle)) {
             v.headless = inCabin();
             m_peoplePicture.add(1, v);
         }
     }
+    showPeople();
+    if (m_standDetail >= 0 && (!car || m_standDetail != (m_shown.id == CarCatalogue::kM3 ? 1 : 0))) {
+        CarRenderer& c = m_detailed[m_standDetail];
+        c.setScreens(m_screens.dial(), m_screens.middle());
+        c.upload();
+        c.update(m_standPose, CarLamps(), m_cut);
+    } else m_standDetail = -1;
+    CarRenderer* stand = m_standDetail >= 0 ? &m_detailed[m_standDetail] : nullptr;
     if (car) {
         carNow().upload();
         carNow().update(m_vehicle.pose(), m_haveTestLamps ? m_testLamps : m_vehicle.lamps(), m_cut);
@@ -772,6 +817,7 @@ void Game::frame() {
     scene.surfaces = [&](const ViewConstants& v, DVec3 origin, const OcclusionMap& hidden) {
         m_world.draw(Pass::Main, v, origin, &hidden);
         if (car) carNow().drawSurfaces(origin);
+        if (stand) stand->drawSurfaces(origin);
         m_peoplePicture.draw(origin);
     };
     scene.shadows = [&](int map, const ViewConstants& v, DVec3 origin) {
@@ -782,14 +828,17 @@ void Game::frame() {
         }
         m_world.draw(Pass::Shadow, v, origin, nullptr);
         if (map < 2) m_peoplePicture.drawShadow(origin);
+        if (map < 2 && stand) stand->drawShadow(origin);
     };
     scene.environment = [&](const ViewConstants& v, DVec3 origin) { m_world.draw(Pass::Environment, v, origin, nullptr); };
     scene.forward = [&](const ViewConstants& v, DVec3 origin) {
         m_particles.drawTraces(origin);
         if (car) carNow().drawLit(origin);
-        m_world.drawGlass();
+        if (stand) stand->drawLit(origin);
+        m_world.drawGlass(origin);
         m_world.drawWater(v, origin, m_input.weather.wind);
         bool inside = inCabin();
+        if (stand) stand->drawGlass(origin);
         if (car && !inside) carNow().drawGlass(origin); // seen from the cabin the glass is in front of the rain, from outside behind it
         Vec3 motion = m_cut || dt <= 0 ? Vec3{} : (m_input.camera.position - m_lastCamera) * (1 / dt);
         m_particles.draw(origin, m_input.camera.position, motion, m_input.weather, m_around.tunnel, inside);
@@ -935,6 +984,33 @@ void Game::registerCommands() {
         go(p.x, p.z, p.heading, false);
         m_ui.black(0);
     });
+    m_script.add("venue", [this](const Script::Arguments& a) { // 1 dealer, 2 workshop [name of a place in it]: the car goes to the nearest one
+        const gr::Venue* v = m_world.places().nearest(Script::number(a, 0, 1) < 1.5f ? VenueKind::Dealer : VenueKind::Workshop, m_vehicle.pose().position);
+        if (!v) return log::warn("no such building");
+        const VenueSpot p = m_world.places().spot(*v, a.size() > 1 ? a[1].c_str() : "delivery");
+        loadWorldAround(p.place);
+        seatAgain();
+        m_vehicle.reset(p.place, p.heading);
+        m_testVenue = v;
+        m_cut = true;
+        log::info("%s at %.0f %.0f %.1f, ground %.2f at the building", v->name.c_str(), v->x, v->z, double(v->y), m_world.surface(v->x, v->z).height);
+    });
+    m_script.add("tap", [this](const Script::Arguments& a) { // up down left right ok back: a key of the menu, in this picture
+        const std::string k = a.empty() ? "" : a[0];
+        auto& m = m_controls.menu;
+        m.y = k == "down" ? 1 : (k == "up" ? -1 : m.y), m.x = k == "right" ? 1 : (k == "left" ? -1 : m.x);
+        m.accept |= k == "ok", m.back |= k == "back";
+    });
+    m_script.add("vcam", [this](const Script::Arguments& a) { // x y z, looks at x y z [field of view]: in that building
+        if (!m_testVenue) return;
+        const DVec3 p = m_world.places().world(*m_testVenue, {Script::number(a, 0), Script::number(a, 1), Script::number(a, 2)}), q = m_world.places().world(*m_testVenue, {Script::number(a, 3), Script::number(a, 4), Script::number(a, 5)});
+        const Vec3 f = normalize(q - p);
+        m_cameraOnCar = false;
+        m_input.camera.position = p;
+        m_yaw = std::atan2(f.x, -f.z), m_pitch = std::asin(f.y);
+        m_input.camera.fovY = radians(Script::number(a, 6, 60));
+        m_cut = true;
+    });
     m_script.add("run", [this](const Script::Arguments& a) { m_running = Script::number(a, 0, 1) > 0; }); // the car moves by itself or by the keys
     m_script.add("view", [this](const Script::Arguments& a) { // near far inside bonnet: the views of the game
         static const char* const names[] = {"near", "far", "inside", "bonnet"};
@@ -1004,6 +1080,18 @@ void Game::registerCommands() {
         if (what == "look") m_foot.turnCamera(radians(Script::number(a, 1)));
         if (what == "hold") m_testHold = Script::number(a, 1) > 0;
         if (what == "menu") m_controls.press(Action::Interact);
+        if (what == "use") m_controls.press(Action::Use);
+        if (what == "in" && m_testVenue) { // place in the building: x z, heading against the road
+            const DVec3 p = m_world.places().world(*m_testVenue, {Script::number(a, 1), 0.1f, Script::number(a, 2)});
+            m_cameraOnCar = m_running = true;
+            m_foot.put(m_vehicle, p, wrapAngle(kPi - m_testVenue->yaw - radians(Script::number(a, 3))));
+        }
+        if (what == "pump" && !m_pumps.empty()) m_cameraOnCar = m_running = true, m_foot.put(m_vehicle, m_pumps[size_t(Script::number(a, 1))].stand, m_pumps[size_t(Script::number(a, 1))].heading);
+        if (what == "filler") {
+            Vec3 out;
+            const DVec3 p = filler(&out) + out * 0.75f;
+            m_foot.put(m_vehicle, {p.x, m_foot.feet().y, p.z}, std::atan2(-out.x, out.z));
+        }
         if (what == "choose") {
             footChoices();
             for (const FootChoice& c : m_choices) log::info("  %s | %s", c.text.c_str(), c.value.c_str());
@@ -1171,10 +1259,16 @@ void Game::registerCommands() {
     });
     m_script.add("pump", [this](const Script::Arguments& a) { // tests: beside the nearest petrol pump that is loaded, tank at a %
         auto list = m_world.findObjects(gr::I_FUEL, m_vehicle.pose().position);
+        if (DVec3 at; list.empty() && m_world.places().nearestFuel(m_vehicle.pose().position, at)) {
+            loadWorldAround(at);
+            m_vehicle.reset(at, 0);
+            list = m_world.findObjects(gr::I_FUEL, at);
+        }
         if (list.empty()) return log::warn("no petrol station near here");
         const auto& f = list[0];
-        const DVec3 q = f.place + Vec3{std::cos(f.yaw), 0, -std::sin(f.yaw)} * 5.4f;
-        m_vehicle.reset({q.x, 0, q.z}, wrapAngle(-f.yaw));
+        const float s = std::sin(f.yaw), c = std::cos(f.yaw); // beside the pumps, on the side of the road
+        const DVec3 q = f.place + Vec3{c * -2.6f + s * 2.45f, 0, s * 2.6f + c * 2.45f};
+        m_vehicle.reset({q.x, f.place.y, q.z}, std::atan2(c, s));
         m_cameraOnCar = true;
         m_vehicle.fuel = m_garage.active().fuel = Script::number(a, 0, 20) / 100;
         m_running = true;

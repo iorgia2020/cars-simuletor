@@ -39,6 +39,7 @@ public:
     void rest();
     bool busy() const { return m_stage == Stage::Working && m_workTime > m_workIntro; } // the hands are at the car
     void talk(bool on) { m_talk = on; }
+    void carry(bool on, const DVec3* target = nullptr) { m_carries = on, m_reaches = target != nullptr, m_hand = target ? *target : DVec3{}; } // a tool in the right hand
 
     void update(VehicleSystem& car, const CarPlaces& places, const WalkInput& in, float dt);
     void camera(Camera& out, const VehicleSystem& car, const WorldManager& map, bool cut, float dt);
@@ -81,6 +82,8 @@ private:
     float m_outro = 0;
     Pose m_pose, m_from; // in the space of the person, or of the car while in it
     float m_fade = 0;
+    bool m_carries = false, m_reaches = false;
+    DVec3 m_hand;
     int m_idle = 0, m_look = 0, m_walk = 0, m_run = 0, m_sit = 0, m_stand = 0, m_crouchIn = 0, m_crouch = 0, m_crouchOut = 0, m_mid = 0, m_table = 0, m_talking = 0;
 };
 

@@ -452,6 +452,13 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
     };
     for (const Lot& l : lots) pave(l.x0, l.z0, l.x1, l.z1, l.edge, [&](float x, float z) { return std::max(l.distance(x, z), .4f - houses.distance(x, z, 3)); });
     for (const Station& o : stations) pave(o.q.x - 14, o.q.z - 14, o.q.x + 14, o.q.z + 14, apron, [&](float x, float z) { return o.distance(x, z); });
+    venues.clear();
+    core->venues_near(ox + size * .5, oz + size * .5, size * .72f + 60, venues);
+    if (apron >= 0)
+        for (const Venue* o : venues) {
+            const float vx = (float)(o->x - ox), vz = (float)(o->z - oz);
+            pave(vx - 28, vz - 28, vx + 28, vz + 28, apron, [&](float x, float z) { return o->distance(ox + (double)x, oz + (double)z, 1.8f); });
+        }
     raw = sd;
     if (fine) // the asphalt ends at the walls of houses; a lane in the middle stays, except where the road ends at the house
         for (int k = 0; k < NN; k++) {
@@ -565,6 +572,18 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
             h = mixf(zr, env, sstep(.4f, sh, dmin[k]));
         }
         z[k] = h;
+    }
+    for (const Venue* o : venues) { // level ground below the building, the yard goes over into the road
+        const float vx = (float)(o->x - ox), vz = (float)(o->z - oz), s = std::sin(o->yaw), c = std::cos(o->yaw);
+        for (int j = std::max(0, (int)std::ceil((vz - 34 - x0) / st)); j <= std::min(N - 1, (int)std::floor((vz + 34 - x0) / st)); j++)
+            for (int i = std::max(0, (int)std::ceil((vx - 34 - x0) / st)); i <= std::min(N - 1, (int)std::floor((vx + 34 - x0) / st)); i++) {
+                const int k = j * N + i;
+                const float px = x0 + i * st, pz = x0 + j * st, d = o->distance(ox + (double)px, oz + (double)pz);
+                if (d > 5 || (d > 0 && ne[k] >= 0 && ne[k] != apron && sd[k] < .5f)) continue;
+                const float lz = (px - vx) * s + (pz - vz) * c - o->deep() * .5f;
+                const float own = 1 - sstep(1.5f, o->yard() + .8f, lz); // 1 at the building, 0 at the road
+                z[k] = mixf(z[k], o->y - .03f, own * (1 - sstep(.4f, 5.f, d)));
+            }
     }
     auto beside = [&](const Above& o) { // is the middle of the road on the ground outside of the bridge or tunnel?
         Near r = closest(E[ne[o.k]], x0 + (o.k % N) * st, x0 + (o.k / N) * st);
@@ -1633,6 +1652,7 @@ std::shared_ptr<Cell> Core::build(int lod, int ci, int cj, int flags) const {
         if (flags & 2) scatter(c, this, L, E, lod);
         if (flags & 4) points(c, this, L, E, lod);
         landmarks(c);
+        if (lod <= 1) clear_venues(c, L);
         if (lod) {
             c.raise.clear();
             c.sd.clear();

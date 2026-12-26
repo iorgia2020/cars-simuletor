@@ -33,11 +33,11 @@ void UIManager::foot(UiContext& c) {
     }
     float bottom = m_h - 70 * s;
     if (!v.task.empty()) { // what the repair needs now
-        const std::string count = format("%d / %d", v.step, v.steps);
+        const std::string count = v.steps ? format("%d / %d", v.step, v.steps) : "";
         const float w = std::max(m_draw.width(Font::Head, 34 * s, v.task) + 190 * s, 560 * s), x = m_w / 2 - w / 2, y = m_h - 260 * s;
         m_draw.box(x, y, w, 96 * s, kPanel, 14 * s);
         m_draw.text(Font::Strong, 24 * s, x + 28 * s, y + 24 * s, count, kAccent);
-        m_draw.text(Font::Head, 34 * s, x + 110 * s, y + 20 * s, v.task, kWhite);
+        m_draw.text(Font::Head, 34 * s, x + (v.steps ? 110 : 28) * s, y + 20 * s, v.task, kWhite);
         m_draw.box(x + 28 * s, y + 72 * s, w - 56 * s, 8 * s, Colour{1, 1, 1, 0.14f}, 4 * s);
         if (v.progress > 0) m_draw.box(x + 28 * s, y + 72 * s, (w - 56 * s) * saturate(v.progress), 8 * s, kGreen, 4 * s);
     }

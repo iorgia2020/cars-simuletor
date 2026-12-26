@@ -365,7 +365,7 @@ CarOutput ps(CarPixel i) {
     bool cabin = i.data.y > 0.5;
 
     // How much light comes in from outside, and from where
-    float open = saturate(i.data.x), screen = gTex[fTexAmbient].Load(int3(i.position.xy, 0)).r;
+    float open = saturate(i.data.x) * roomShare(p), screen = gTex[fTexAmbient].Load(int3(i.position.xy, 0)).r;
     float3 bent = normalize(i.bent);
     float ao = open * lerp(1, screen, 0.6), cone = sqrt(saturate(1 - open));
 

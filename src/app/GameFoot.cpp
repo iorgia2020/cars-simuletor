@@ -31,6 +31,7 @@ void Game::leaveCar(int side) {
     if (m_missions.closedRoad()) return m_ui.message(tr("Στον αγώνα μένεις στο αυτοκίνητο", "Stay in the car during the race"), 2);
     if (!m_foot.leave(m_vehicle, carPlaces(), side)) return m_ui.message(tr("Δεν υπάρχει χώρος να ανοίξει η πόρτα", "There is no room to open the door"), 3);
     m_vehicle.select(Selector::Park);
+    if (m_fuel.who) endFuel();
     m_cut = true;
 }
 
@@ -83,7 +84,7 @@ void Game::footChoices() {
     const Vec3 p = m_foot.inCar(m_vehicle);
     const CarPlaces c = carPlaces();
     const float away = std::max({std::fabs(p.x) - c.half, p.z - c.rear, c.front - p.z, 0.0f});
-    if (away > 2.2f) return;
+    if (away > 2.2f || m_vehicle.hoist > 0 || m_fuel.who == 1) return;
     auto repair = [&](RoadsideRepair::Kind kind, int wheel, const std::string& name) {
         const double price = RoadsideRepair::price(kind);
         add(name, m_garage.career() ? format("%.0f €", price) : "", [this, kind, wheel, price] {
@@ -145,7 +146,7 @@ bool Game::repairSpot(DVec3& at, float& heading) const {
 }
 
 void Game::onFoot(float dt) {
-    if (!m_vehicle.ready() || m_state == State::Menu || m_state == State::Paused) return;
+    if (!m_vehicle.ready() || m_state == State::Menu || m_state == State::Paused || m_state == State::Shop) return;
     auto pressed = [&](Action a) { return m_controls.pressed(a); };
     const bool out = m_foot.outside(), idle = m_controls.device() != InputDevice::Gamepad;
     if (pressed(Action::Interact) && (!out || m_foot.walking() || m_foot.stage() == OnFoot::Stage::Working)) {
@@ -187,7 +188,9 @@ void Game::onFoot(float dt) {
         const CarPlaces c = carPlaces();
         DVec3 at;
         float heading;
-        if (repairSpot(at, heading)) {
+        if (!m_repair.active() && !m_footMenu && placePrompt(dt)) {
+            // a dealer, a workshop or a petrol pump
+        } else if (repairSpot(at, heading)) {
             const RepairStep& s = m_repair.step();
             const float away = float(std::hypot(at.x - m_foot.feet().x, at.z - m_foot.feet().z));
             m_footSpot = at + Vec3{0, 0.9f, 0};
@@ -212,14 +215,14 @@ void Game::onFoot(float dt) {
             }
         } else {
             const bool beside = std::fabs(p.x) > c.half - 0.2f && std::fabs(p.x) < c.half + 1.5f && p.z > c.eye.z - 1.3f && p.z < c.eye.z + 1.2f;
-            if (beside && !m_footMenu) {
+            if (beside && !m_footMenu && m_vehicle.hoist <= 0) {
                 m_footPrompt = tr("Μπες στο αυτοκίνητο", "Get in");
                 if (pressed(Action::Use)) m_foot.enter(m_vehicle, c);
             }
         }
     }
     m_foot.update(m_vehicle, carPlaces(), in, dt);
-    for (CarRenderer& c : m_detailed) c.setOpen(m_foot.open());
+    carNow().setOpen(m_foot.open());
 }
 
 void Game::endRepair() {
@@ -256,6 +259,7 @@ void Game::fillFoot(FootView& v) const {
     v.chosen = m_choice;
     v.prompt = m_footPrompt;
     v.progress = m_footProgress;
+    fillPlaces(v);
     if (m_repair.active()) {
         v.task = tr(m_repair.step().greek, m_repair.step().english);
         v.step = m_repair.number() + 1, v.steps = m_repair.count();

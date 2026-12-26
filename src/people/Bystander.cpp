@@ -1,0 +1,109 @@
+#include "people/Bystander.h"
+
+namespace gcs {
+
+namespace {
+Quat upright(float heading) { return axisAngle({0, 1, 0}, -heading); }
+float towards(DVec3 from, DVec3 to) { return float(std::atan2(to.x - from.x, -(to.z - from.z))); }
+} // namespace
+
+void Bystander::place(const PeopleData& data, const std::string& person, DVec3 feet, float heading, const std::string& habit) {
+    *this = Bystander();
+    m_data = &data;
+    m_person = data.person(person);
+    m_habit = m_move = data.move(habit), m_talk = data.move("talk"), m_walk = data.move("walk");
+    m_feet = feet;
+    m_heading = m_goal = m_home = heading;
+    m_time = float(std::fmod(std::fabs(feet.x * 3.7 + feet.z * 1.3), 7.0)); // not all of them move at the same moment
+}
+
+void Bystander::change(int move) {
+    if (move == m_move) return;
+    m_from = m_pose, m_fade = 1;
+    m_move = move;
+    m_time = 0;
+}
+
+void Bystander::go(std::deque<DVec3> way, float heading, const std::string& then) {
+    m_way = std::move(way);
+    m_goal = m_home = heading;
+    m_habit = m_data->move(then);
+    m_turned = false;
+}
+
+void Bystander::act(const std::string& move) { m_habit = m_data->move(move); }
+
+void Bystander::update(float dt, const std::function<double(DVec3)>& ground) {
+    if (!m_data) return;
+    m_time += dt;
+    float goal = m_home;
+    int move = m_habit;
+    if (!m_way.empty()) {
+        const DVec3 to = m_way.front();
+        const float left = float(std::hypot(to.x - m_feet.x, to.z - m_feet.z));
+        goal = towards(m_feet, to);
+        move = m_walk;
+        const float turn = std::fabs(wrapAngle(goal - m_heading));
+        m_speed = approach(m_speed, turn > 1.0f ? 0.2f : 1.25f, dt * 4);
+        const float step = std::min(m_speed * dt, left);
+        if (left < 0.12f) m_way.pop_front();
+        else m_feet.x += double(std::sin(goal) * step), m_feet.z += double(-std::cos(goal) * step);
+        m_feet.y = ground(m_feet);
+        if (m_way.empty()) m_speed = 0;
+    } else if (m_faces) {
+        goal = towards(m_feet, m_to);
+        move = m_talk;
+    }
+    m_goal = goal;
+    m_heading = wrapAngle(m_heading + wrapAngle(m_goal - m_heading) * (1 - std::exp2(-dt / 0.12f)));
+    m_turned = m_way.empty() && std::fabs(wrapAngle(m_goal - m_heading)) < 0.08f;
+    change(move);
+    m_fade = std::max(m_fade - dt / 0.35f, 0.0f);
+    const float size = m_data->person(m_person).size;
+    const bool walks = m_move == m_walk;
+    if (walks) m_time += dt * (m_speed / std::max(m_data->move(m_walk).speed * size, 0.5f) - 1);
+    m_data->sample(m_move, m_time, m_pose);
+    m_pose.root = m_pose.root * size;
+    if (m_carries) holdWithRight(*m_data, m_person, m_pose, m_feet, m_heading, m_reaches && m_way.empty() ? &m_hand : nullptr);
+    if (m_fade > 0) {
+        const float k = m_fade * m_fade * (3 - 2 * m_fade);
+        const Vec3 root = lerp(m_pose.root, m_from.root, k);
+        PeopleData::blend(m_pose, m_from, k, m_data->bones());
+        m_pose.root = root;
+    }
+}
+
+PersonView Bystander::view() const {
+    PersonView v;
+    v.model = m_person;
+    v.position = m_feet;
+    v.rotation = upright(m_heading);
+    v.pose = m_pose;
+    return v;
+}
+
+void holdWithRight(const PeopleData& data, int person, Pose& pose, DVec3 feet, float heading, const DVec3* target) {
+    Vec3 to{0.27f, 1.02f, -0.30f};
+    if (target) {
+        const Vec3 d = rotate(conjugate(upright(heading)), *target - feet);
+        const float far = length(Vec3{d.x - 0.2f, d.y - 1.4f, d.z});
+        if (far < 1.6f) to = d;
+    }
+    data.reach(person, pose, Limb::RightArm, to, {0.6f, -1, 0.5f}, 1);
+    data.curl(pose, false, 0.95f);
+}
+
+Grip rightHand(const PeopleData& data, const PersonView& v) {
+    Placed p;
+    data.place(v.model, v.pose, p);
+    const int hand = data.bone("Bip01 R Hand"), arm = data.bone("Bip01 R Forearm");
+    const Vec3 along = normalize(p.at[hand] - p.at[arm]);
+    Grip g;
+    g.place = v.position + rotate(v.rotation, p.at[hand] + along * 0.075f);
+    // It points forward and a little down, whatever the arm does
+    const Vec3 way = normalize(Vec3{0, -0.35f, -1} + along * 0.35f), side = normalize(cross(way, Vec3{0, 1, 0}));
+    g.rotation = v.rotation * fromAxes(side, cross(side, way), way * -1.0f);
+    return g;
+}
+
+} // namespace gcs

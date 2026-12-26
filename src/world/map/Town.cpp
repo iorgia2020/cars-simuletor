@@ -581,6 +581,7 @@ void buildings(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>
             tl[1] = 116;
             tl[2] = 112;
         }
+        if (use == 9 && std::any_of(L.stations.begin(), L.stations.end(), [&](const Station& o) { return std::hypot(o.q.x - cx, o.q.z - cz) < 16; })) continue; // the station has a roof of its own
         if (use == 9) {
             uint8_t RC[4] = {196, 196, 194, 255};
             float y = g + 3.6f;

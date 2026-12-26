@@ -221,7 +221,27 @@ struct Cell { // everything one map cell needs, relative to its origin
     std::vector<float> sig;
 };
 
+struct Venue { // a building that can be entered: 1 car dealer, 2 workshop. Its lot is kept free: see src/world/map/Venues.cpp
+    int kind;
+    double x, z; // middle of the building
+    float yaw, y; // its front, +z, looks to the road
+    std::string name;
+    float half() const { return kind == 1 ? 13.f : 9.f; }
+    float deep() const { return kind == 1 ? 15.f : 13.f; }
+    float yard() const { return kind == 1 ? 13.f : 12.f; }
+    // distance to the border of the lot, negative inside; more: metres that are added towards the road
+    float distance(double px, double pz, float more = 0) const {
+        float s = std::sin(yaw), c = std::cos(yaw), wx = (float)(px - x), wz = (float)(pz - z), a = std::fabs(wx * c - wz * s) - half(), lz = wx * s + wz * c, b = std::max(-lz - deep() * .5f, lz - deep() * .5f - yard() - more);
+        return std::hypot(std::max(a, 0.f), std::max(b, 0.f)) + std::min(std::max(a, b), 0.f);
+    }
+};
+
 struct Core {
+    std::vector<Venue> venues;
+    std::unordered_multimap<int64_t, int> venueSquares; // by squares of 256 m
+    static int64_t venueKey(double x, double z) { return (int64_t)std::floor(x / 256) * 1000003 + (int64_t)std::floor(z / 256); }
+    void set_venues(const Bytes& b); // game/data/map/venues.bin
+    void venues_near(double x, double z, float reach, std::vector<const Venue*>& out) const;
     std::function<bool(uint64_t, uint32_t, uint32_t, Bytes&)> read; // offset, compressed length, raw length -> raw bytes
     std::vector<TileRef> idx;
     std::vector<uint32_t> first;
@@ -286,6 +306,12 @@ struct Core {
             double a = x - clr[i], b = z - clr[i + 1];
             if (a * a + b * b < clr[i + 2] * (double)clr[i + 2]) return true;
         }
+        for (int i = -1; i <= 1 && !venues.empty(); i++)
+            for (int j = -1; j <= 1; j++) {
+                auto r = venueSquares.equal_range(venueKey(x + i * 256, z + j * 256));
+                for (auto q = r.first; q != r.second; ++q)
+                    if (venues[q->second].distance(x, z) < 5.4f) return true;
+            }
         return false;
     }
 

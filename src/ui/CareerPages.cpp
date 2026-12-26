@@ -15,6 +15,7 @@ std::string number(float v, int digits) {
     return s;
 }
 std::string driveName(const CarOffer& o) { return o.drive == "RWD" ? tr("Πίσω τροχοί", "Rear wheels") : (o.drive == "FWD" ? tr("Μπροστινοί τροχοί", "Front wheels") : tr("4 τροχοί", "All wheels")); }
+std::string shortDrive(const CarOffer& o) { return o.drive == "RWD" ? tr("πίσω", "rear") : (o.drive == "FWD" ? tr("μπροστά", "front") : "4×4"); }
 std::string conditionText(float v) { return format("%.0f %%", double(v * 100)); }
 } // namespace
 
@@ -48,7 +49,7 @@ void UIManager::carPanel(const CarOffer& o, const CarOffer* other) {
         {"0 – 100 km/h", number(o.t100, 1) + " s", o.t100, q.t100, -1, number(q.t100, 1) + " s"},
         {tr("Τελική ταχύτητα", "Top speed"), number(o.top, 0) + " km/h", o.top, q.top, 1, number(q.top, 0) + " km/h"},
         {tr("Βάρος", "Weight"), format("%d kg", o.mass), float(o.mass), float(q.mass), -1, format("%d kg", q.mass)},
-        {tr("Κίνηση", "Driven wheels"), driveName(o), 0, 0, 0, driveName(q)},
+        {tr("Κίνηση", "Driven wheels"), other ? shortDrive(o) : driveName(o), 0, 0, 0, shortDrive(q)},
         {o.electric ? tr("Μπαταρία", "Battery") : tr("Ρεζερβουάρ", "Tank"), fuel(o), 0, 0, 0, fuel(q)},
     };
     y += 104 * s + std::max(line, 30 * s) + 12 * s;
@@ -106,6 +107,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
         case Page::Dealer: {
             title(tr("Αντιπροσωπεία", "Dealership"));
             m_menu.area(x, y, w, bottom);
+            showOpen = false;
             m_offer = std::clamp(m_offer, 0, int(list.size()) - 1);
             paintRow(list[size_t(m_offer)].id, m_paint);
             int focus = m_menu.focus();
@@ -119,6 +121,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             }
             const CarOffer& o = list[size_t(m_offer)];
             look = {o.id, m_paint, 0, {}, {}};
+            if (g.career() && g.cars().size() > 1 && m_menu.button(tr("Πούλησε ένα δικό σου", "Sell one of yours"), " ")) to(Page::Garage);
             carPanel(o, &g.catalogue().get(g.active().id));
             break;
         }
@@ -130,13 +133,21 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             paintRow(o.id, m_paint);
             look.paint = m_paint;
             bool enough = g.can(o.price);
-            m_menu.note(tr("Τιμή ", "Price ") + euro(o.price) + "   ·   " + (enough ? tr("θα σου μείνουν ", "you will have left ") + euro(g.money() - o.price) : tr("σου λείπουν ", "you need another ") + euro(o.price - g.money())) +
+            if (CarCatalogue::detailed(o.id) && m_menu.button(showOpen ? tr("Κλείσε πόρτες, καπό και πορτμπαγκάζ", "Close doors, hood and boot") : tr("Άνοιξε πόρτες, καπό και πορτμπαγκάζ", "Open doors, hood and boot"), " ")) showOpen = !showOpen;
+            if (g.career()) m_menu.note(tr("Τιμή ", "Price ") + euro(o.price) + "   ·   " + (enough ? tr("θα σου μείνουν ", "you will have left ") + euro(g.money() - o.price) : tr("σου λείπουν ", "you need another ") + euro(o.price - g.money())) +
                         "   ·   " + tr("ο μετρητής γράφει ", "the clock shows ") + kilometres(o.usedKilometres()));
             if (enough) {
-                if (m_menu.button(tr("Αγορά και παραλαβή", "Buy it and take it"), euro(o.price)) && g.buy(o.id, m_paint)) {
-                    message(tr("Δικό σου! ", "It is yours! ") + o.title, 4);
-                    send(Event::Traded);
-                    open(Page::Main);
+                if (!g.career()) { // all cars belong to the player already
+                    if (m_menu.button(tr("Πάρ' το", "Take it"), " "))
+                        for (size_t k = 0; k < g.cars().size(); k++)
+                            if (g.cars()[k].id == o.id) {
+                                g.cars()[k].paint = m_paint;
+                                g.use(int(k));
+                                send(Event::Bought);
+                                break;
+                            }
+                } else if (m_menu.button(tr("Αγορά και παραλαβή", "Buy it and take it"), euro(o.price)) && g.buy(o.id, m_paint)) {
+                    send(Event::Bought);
                     break;
                 }
             } else {
@@ -168,7 +179,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             m_own = std::clamp(m_own, 0, int(g.cars().size()) - 1);
             OwnedCar& q = g.cars()[size_t(m_own)];
             const CarOffer& o = g.catalogue().get(q.id);
-            const bool m4 = CarCatalogue::detailed(q.id), active = m_own == g.activeIndex();
+            const bool active = m_own == g.activeIndex();
             title(o.title);
             m_menu.area(x, y, w, bottom);
             if (active) m_menu.note(tr("Αυτό οδηγείς τώρα.", "You are driving this one now."));
@@ -177,33 +188,32 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                 send(Event::Traded);
                 message(o.title, 2);
             }
-            if (m_menu.button(tr("Μετατροπή και βάψιμο", "Customise and paint"), m4 ? tr("εμφάνιση, επιδόσεις, καμπίνα", "looks, performance, cabin") : tr("χρώμα και επιδόσεις", "paint and performance"))) m_tryCar = -1, to(Page::Tune);
-            if (!g.career()) {
-                if (active && m_menu.button(o.electric ? tr("Φόρτιση", "Charge") : tr("Γέμισμα βενζίνης", "Fill the tank"), conditionText(q.fuel))) q.fuel = 1, send(Event::Traded);
-                if (active && q.condition < 0.995f && m_menu.button(tr("Επισκευή", "Repair"), conditionText(q.condition))) q.condition = 1, send(Event::Traded);
-            } else {
+            if (g.career()) {
                 if (active) {
-                    double fill = g.fillPrice(q, true), repair = g.repairPrice(q);
-                    if (fill > 0) {
+                    const double fill = g.fillPrice(q, true);
+                    if (fill > 0 && !c.shop) {
                         if (m_menu.button(o.electric ? tr("Φόρτιση εδώ που είσαι", "Charge where you are") : tr("Βενζίνη εδώ που είσαι", "Petrol where you are"), conditionText(q.fuel) + "   ·   " + euro(fill))) {
                             if (g.fill(true)) send(Event::Traded);
                             else message(tr("Δεν φτάνουν τα χρήματα", "Not enough money"));
                         }
-                        m_menu.note(tr("Μαζί με 25 € για τη μεταφορά. Στο πρατήριο είναι φθηνότερα: σταμάτα στην αντλία και πάτα ", "With 25 € for the delivery. It is cheaper at a station: stop at the pump and press ") + InputManager::keyName(c.input.key(Action::Use, 0)) + ".");
-                    }
-                    if (repair > 0 && m_menu.button(tr("Επισκευή", "Repair"), conditionText(q.condition) + "   ·   " + euro(repair))) {
-                        if (g.repair()) send(Event::Traded);
-                        else message(tr("Δεν φτάνουν τα χρήματα", "Not enough money"));
+                        m_menu.note(tr("Μαζί με 25 € για τη μεταφορά. Στο βενζινάδικο είναι φθηνότερα.", "With 25 € for the delivery. It is cheaper at a petrol station."));
                     }
                 }
-                if (g.cars().size() > 1 && m_menu.button(tr("Πώληση", "Sell"), euro(g.value(q)))) to(Page::Sell);
+                if (c.shop == 1 && g.cars().size() > 1) {
+                    if (m_menu.button(tr("Πώληση", "Sell"), euro(g.value(q)))) to(Page::Sell);
+                }
                 m_menu.note(tr("Κατάσταση ", "Condition ") + conditionText(q.condition) + "   ·   " + kilometres(q.kilometres) + "   ·   " + tr("αξία ", "worth ") + euro(g.value(q)));
+            }
+            if (!c.shop) {
+                if (m_menu.button(tr("GPS στο κοντινότερο συνεργείο", "GPS to the nearest workshop"), tr("επισκευή, βαφή, μετατροπές", "repair, paint, tuning"))) send(Event::ToWorkshop);
+                if (m_menu.button(tr("GPS στην κοντινότερη αντιπροσωπεία", "GPS to the nearest car dealer"), tr("αγορά, πώληση", "buy, sell"))) send(Event::ToDealer);
             }
             look = {q.id, q.paint, q.leather, q.tuning, q.damage};
             carPanel(o, nullptr);
             break;
         }
         case Page::Tune: tunePage(c, x, y, w, bottom); break;
+        case Page::Workshop: workshopPage(c, x, y, w, bottom); break;
         case Page::Collection: collection(c, x, y, w, bottom); break;
         case Page::Sell: {
             m_own = std::clamp(m_own, 0, int(g.cars().size()) - 1);
@@ -218,8 +228,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                 double v = g.value(q);
                 if (g.sell(m_own)) {
                     message(tr("Πουλήθηκε   +", "Sold   +") + euro(v), 4);
-                    send(Event::Traded);
-                    open(Page::Main);
+                    send(Event::Bought); // the car that is left stands outside
                     m_tryCar = -1;
                 }
             }
@@ -281,6 +290,10 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                 if (d > 400 && d < 90000 && p.kind != "island" && p.kind != "mountain" && p.kind != "area") near.push_back({&p, d});
             }
             std::sort(near.begin(), near.end(), [](const Town& a, const Town& b) { return a.way < b.way; });
+            m_menu.heading(tr("ΥΠΗΡΕΣΙΕΣ", "SERVICES"));
+            if (m_menu.button(tr("Κοντινότερο βενζινάδικο", "Nearest petrol station"), conditionText(c.car.fuel))) send(Event::ToFuel);
+            if (m_menu.button(tr("Κοντινότερο συνεργείο", "Nearest workshop"), " ")) send(Event::ToWorkshop);
+            if (m_menu.button(tr("Κοντινότερη αντιπροσωπεία", "Nearest car dealer"), " ")) send(Event::ToDealer);
             m_menu.heading(tr("ΚΟΝΤΑ ΣΟΥ", "NEAR YOU"));
             auto row = [&](const Town& t) {
                 if (m_menu.button(t.place->title(Language::now), wayText(float(t.way)))) {
@@ -405,7 +418,7 @@ void UIManager::work(UiContext& c, float dt) {
         }
     }
     // At the petrol pump
-    if (c.station < 9 && std::fabs(c.car.physics().speed()) < 0.5f && c.car.fuel < 0.99f && m_resultTime <= 0) {
+    if (c.station < 9 && c.foot.task.empty() && !c.foot.outside && std::fabs(c.car.physics().speed()) < 0.5f && c.car.fuel < 0.99f && m_resultTime <= 0) {
         OwnedCar q = c.garage.active();
         q.fuel = c.car.fuel;
         std::string t = (c.input.device() == InputDevice::Gamepad ? "A" : InputManager::keyName(c.input.key(Action::Use, 0))) + "   " + (c.garage.catalogue().get(q.id).electric ? tr("Φόρτιση", "Charge") : tr("Γέμισμα βενζίνης", "Fill the tank"));
@@ -500,10 +513,56 @@ void UIManager::tunePage(UiContext& c, float x, float y, float w, float bottom) 
         seen(Side::Cabin);
         place(Tune::Ambient, Side::Cabin);
     }
-    if (!g.career() && !same()) apply();
+    if (!g.career() && !same()) {
+        if (c.shop != 2) apply();
+        else if (m_menu.button(tr("Βάλε τα εξαρτήματα", "Fit the parts"), " ")) apply(), send(Event::Traded);
+    }
     m_leather = m_side == Side::Cabin;
     look = {q.id, m_tryPaint, m_tryLeather, m_try, q.damage};
     if (!m_leather) tunePanel(o, q.tuning, g.career() && !same() ? cost() : -1);
+}
+
+void UIManager::shopOffer(const CarCatalogue& cars, const std::string& id) {
+    m_own = m_tryCar = -1;
+    for (size_t i = 0; i < cars.all().size(); i++)
+        if (cars.all()[i].id == id) m_offer = int(i), m_paint = 0, to(Page::Buy);
+    if (!id.empty()) m_path = {Page::Dealer}, m_page = Page::Buy;
+}
+
+void UIManager::workshopPage(UiContext& c, float x, float y, float w, float bottom) {
+    GarageSystem& g = c.garage;
+    OwnedCar& q = g.active();
+    const CarOffer& o = g.catalogue().get(q.id);
+    title(tr("Συνεργείο", "Workshop"));
+    m_menu.area(x, y, w, bottom);
+    const double repair = g.repairPrice(q);
+    const bool broken = q.condition < 0.995f || q.damage.any();
+    if (broken) {
+        if (m_menu.button(tr("Πλήρης επισκευή", "Full repair"), g.career() ? euro(repair) : " ")) {
+            if (!g.career()) q.condition = 1, q.damage.repair(), send(Event::RepairHere);
+            else if (repair <= 0) q.damage.repair(), send(Event::RepairHere);
+            else if (g.repair()) send(Event::RepairHere);
+            else message(tr("Δεν φτάνουν τα χρήματα", "Not enough money"));
+        }
+        m_menu.note(tr("Το αυτοκίνητο ανεβαίνει στο ανυψωτικό και ο μηχανικός το κάνει σαν καινούργιο. Ή φτιάξε μόνος σου τα απλά: βγες, στάσου δίπλα στη ζημιά και πάτα Y.",
+                       "The car goes on the lift and the mechanic makes it like new. Or mend simple things yourself: stand beside the damage and press Y."));
+    } else m_menu.note(tr("Το αυτοκίνητο δεν έχει ζημιές.", "The car has no damage."));
+    m_menu.gap(8);
+    if (m_menu.button(tr("Μετατροπές και βάψιμο", "Tuning and paint"), CarCatalogue::detailed(q.id) ? tr("εμφάνιση, επιδόσεις, καμπίνα", "looks, performance, cabin") : tr("χρώμα και επιδόσεις", "paint and performance"))) {
+        m_own = m_tryCar = -1;
+        to(Page::Tune);
+    }
+    m_menu.gap(16);
+    m_menu.heading(tr("ΚΑΤΑΣΤΑΣΗ", "CONDITION"));
+    const CarDamage::State& d = q.damage.state();
+    auto line = [&](const std::string& name, float v) { m_menu.line(name, v < 0.02f ? tr("εντάξει", "fine") : format("%.0f %%", double(v * 100)), v < 0.02f ? kGreen : (v < 0.4f ? kAmber : kRed)); };
+    if (!o.electric) line(tr("Κινητήρας", "Engine"), d.engine), line(tr("Ψυγείο νερού", "Cooler"), d.radiator);
+    static const char* const names[2][4] = {{"Μπροστά αριστερή ρόδα", "Μπροστά δεξιά ρόδα", "Πίσω αριστερή ρόδα", "Πίσω δεξιά ρόδα"}, {"Front left wheel", "Front right wheel", "Rear left wheel", "Rear right wheel"}};
+    for (size_t i = 0; i < 4; i++) line(names[Language::now][i], d.wheel[i]);
+    line(tr("Αμάξωμα", "Body"), 1 - q.condition);
+    m_menu.gap(8);
+    if (m_menu.button(tr("Φύγε", "Leave"), " ")) send(Event::Resume);
+    look = {q.id, q.paint, q.leather, q.tuning, q.damage};
 }
 
 void UIManager::tunePanel(const CarOffer& o, const CarTuning& now, double cost) { // what the parts change

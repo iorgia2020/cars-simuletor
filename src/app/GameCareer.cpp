@@ -78,7 +78,8 @@ void Game::updateGarage(float dt) {
     if (m_state == State::Test) return;
     // While the player looks at cars, the chosen one stands on the street
     CarLook wanted = activeLook();
-    if (m_state != State::Driving && !m_ui.look.id.empty()) wanted = m_ui.look;
+    if (m_job.kind && !m_job.shown) return; // the change is seen when the mechanic has done it
+    if (m_state != State::Driving && m_shopKind != 1 && !m_ui.look.id.empty()) wanted = m_ui.look;
     if (!(wanted == m_shown)) {
         m_lookTime += dt;
         if (wanted.id == m_shown.id || m_lookTime > 0.18f || m_state == State::Driving) showCar(wanted), m_lookTime = 0; // not for every row that is passed
@@ -254,16 +255,26 @@ void Game::career(float dt) {
         auto list = m_world.findObjects(gr::I_FUEL, place);
         m_station = list.empty() ? 1e9 : std::hypot(list[0].place.x - place.x, list[0].place.z - place.z);
     }
-    if (m_controls.pressed(Action::Use) && m_station < 9 && std::fabs(p.speed()) < 0.5f && m_vehicle.fuel < 0.99f) {
-        m_garage.active().fuel = m_vehicle.fuel;
-        double price = m_garage.fillPrice(m_garage.active(), false), before = m_garage.money();
-        if (m_garage.fill(false)) {
-            m_vehicle.fuel = m_garage.active().fuel;
-            m_ui.message(m_garage.career() ? tr("Γέμισε   -", "Filled up   -") + euro(std::min(price, before)) : tr("Γέμισε", "Filled up"));
-        } else {
-            m_ui.message(tr("Δεν φτάνουν τα χρήματα", "Not enough money"));
-        }
+    if (m_controls.pressed(Action::Use) && !m_foot.outside() && !m_footMenu && m_station < 9 && std::fabs(p.speed()) < 0.5f && m_vehicle.fuel < 0.99f) startAttendant(); // on foot the player does it: GamePlaces.cpp
+}
+
+void Game::bought() { // the new car stands before the dealer
+    m_ui.look = CarLook();
+    const DVec3 me = m_foot.feet();
+    const float heading = m_foot.heading();
+    const bool foot = m_foot.outside();
+    showCar(activeLook());
+    if (m_venue) {
+        const VenueSpot s = m_world.places().spot(*m_venue, "delivery");
+        m_vehicle.reset(s.place, s.heading);
+        m_vehicle.physics().engine().reset(false);
     }
+    m_vehicle.fuel = m_garage.active().fuel, m_vehicle.odometer = m_garage.active().kilometres, m_vehicle.condition = m_garage.active().condition;
+    if (foot) m_foot.put(m_vehicle, me, heading);
+    save();
+    enter(State::Driving);
+    m_ui.black(1);
+    m_ui.message(tr("Δικό σου! Σε περιμένει έξω: ", "It is yours! It waits outside: ") + m_catalogue.get(m_shown.id).title, 6);
 }
 
 } // namespace gcs

@@ -1,4 +1,5 @@
 #include "people/OnFoot.h"
+#include "people/Bystander.h"
 
 namespace gcs {
 
@@ -249,7 +250,7 @@ void OnFoot::update(VehicleSystem& car, const CarPlaces& c, const WalkInput& in,
             }
         } else {
             if (before == 0) fade();
-            m_data->sample(m_how == "table" ? m_table : (m_how == "talk" ? m_talking : m_mid), m_workTime, m_pose);
+            m_data->sample(m_how == "table" ? m_table : (m_how == "talk" ? m_talking : (m_how == "pump" ? m_idle : m_mid)), m_workTime, m_pose);
             if (m_how == "bend") { // over the engine
                 const float lean = 0.42f * ease(saturate(m_workTime / 0.6f));
                 m_pose.turn[m_data->bone("Bip01 Spine")] = m_pose.turn[m_data->bone("Bip01 Spine")] * axisAngle({0, 0, 1}, lean * 0.5f);
@@ -313,6 +314,7 @@ void OnFoot::update(VehicleSystem& car, const CarPlaces& c, const WalkInput& in,
         PeopleData::blend(m_pose, w, smoothstep(0.05f, 0.9f, shown), m_data->bones());
         m_pose.root = m_pose.root * size;
     }
+    if (m_carries) holdWithRight(*m_data, m_person, m_pose, m_feet, m_heading, m_reaches && m_stage == Stage::Working ? &m_hand : nullptr);
     if (m_fade > 0) {
         const float k = ease(m_fade);
         const Vec3 root = lerp(m_pose.root, m_from.root, k);

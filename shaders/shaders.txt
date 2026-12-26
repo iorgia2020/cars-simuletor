@@ -85,3 +85,8 @@ propglass_ps      prop.hlsl         psGlass          ps_6_0
 person_vs         person.hlsl       vs               vs_6_0
 personshadow_vs   person.hlsl       vsShadow         vs_6_0
 person_ps         person.hlsl       ps               ps_6_0
+place_vs          place.hlsl        vs               vs_6_0
+placeshadow_vs    place.hlsl        vsShadow         vs_6_0
+place_ps          place.hlsl        ps               ps_6_0
+envplace_ps       place.hlsl        psLit            ps_6_0
+placeglass_ps     place.hlsl        psGlass          ps_6_0

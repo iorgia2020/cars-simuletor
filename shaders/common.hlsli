@@ -77,6 +77,8 @@ cbuffer Frame : register(b1) {
     float4 fCarShadowSize; // width of a texel, depth range, 1 when it is there
     float4 fDamage;        // of the player's car: number of dents, panes, broken lamps
     float4 fDents[24];     // see damage.hlsli
+    float4 fRoom, fRoomAxis; // a building that can be entered: middle, half width; sine, cosine, half depth, share of the sky behind its front
+    float4 fStands[12];      // what stands on its floor: place; w: heading of a car, 100: a person, -100: nothing
 };
 
 cbuffer View : register(b2) {
@@ -88,6 +90,15 @@ cbuffer View : register(b2) {
 };
 
 float sq(float x) { return x * x; }
+
+// Share of the sky that things in a building get (cars, people); 1 outside
+float roomShare(float3 p) {
+    if (fRoom.w <= 0) return 1;
+    float3 d = p - fRoom.xyz;
+    float2 q = float2(d.x * fRoomAxis.y - d.z * fRoomAxis.x, d.x * fRoomAxis.x + d.z * fRoomAxis.y);
+    if (abs(q.x) > fRoom.w || abs(q.y) > fRoomAxis.z || d.y < -0.5 || d.y > 5) return 1;
+    return lerp(fRoomAxis.w * 0.35, fRoomAxis.w, smoothstep(-fRoomAxis.z, fRoomAxis.z, q.y));
+}
 float2 sq(float2 x) { return x * x; }
 float3 sq(float3 x) { return x * x; }
 float pow5(float x) { float y = x * x; return y * y * x; }

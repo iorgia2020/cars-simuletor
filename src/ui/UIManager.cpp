@@ -560,7 +560,7 @@ void UIManager::frame(UiContext& c, float dt) {
         if (m_menu.moved) send(Event::Moved);
         if (m_menu.accepted) send(Event::Accepted);
         if (m_menu.back() && c.input.setup() == InputManager::Setup::Off) { // one page back
-            if (m_page == Page::Pause) send(Event::Resume);
+            if (m_page == Page::Pause || (c.shop && m_path.empty())) send(Event::Resume);
             else if (m_page == Page::Main || m_page == Page::Mode) to(Page::Quit);
             else m_next = Page::None;
             send(Event::Back);

@@ -141,11 +141,6 @@ void UIManager::mainPage(UiContext& c, float dt) {
         size_t have = 0;
         for (const CarOffer& o : g.catalogue().all()) have += g.owns(o.id);
         tiles.push_back({Icon::Garage, tr("Γκαράζ", "Garage"), format("%zu ", g.cars().size()) + (g.cars().size() == 1 ? tr("αυτοκίνητο", "car") : tr("αυτοκίνητα", "cars")), open_(Page::Garage), 1.25f});
-        if (career) tiles.push_back({Icon::Car, tr("Αντιπροσωπεία", "Dealership"), tr("από ", "from ") + euro(g.catalogue().all().front().price), open_(Page::Dealer)});
-        tiles.push_back({Icon::Rim, tr("Μετατροπή", "Customise"), g.catalogue().get(g.active().id).title, [this] {
-                             m_own = m_tryCar = -1;
-                             to(Page::Tune);
-                         }});
         tiles.push_back({Icon::Grid, tr("Συλλογή", "Collection"), format("%zu / %zu", have, all), open_(Page::Collection)});
         if (career) tiles.push_back({Icon::Coin, tr("Οικονομικά", "Economy"), tr("λογαριασμός, προκλήσεις", "account, challenges"), open_(Page::Money)});
     } else {
@@ -235,11 +230,33 @@ void UIManager::mapPage(UiContext& c, float dt) {
     c.world.update(dt, m_w, m_h);
     c.world.draw(m_draw, m_w, m_h, s, car, std::atan2(f.x, -f.z), c.navigation.active() ? c.map.route : nullptr);
 
+    // Dealers and workshops
+    const gr::Venue* venue = nullptr;
+    if (c.world.metres() < 60) {
+        const float dot_ = c.world.metres() < 12 ? 9 * s : 5 * s;
+        float least = 20 * s;
+        for (const gr::Venue& v : c.file.core().venues) {
+            const Vec2 q = c.world.toPixel(v.x, v.z);
+            if (std::fabs(q.x) > middle.x || std::fabs(q.y) > middle.y) continue;
+            const Colour k = v.kind == 1 ? Colour::hex(0x2F7DF6) : Colour::hex(0xE5483B);
+            m_draw.disc(middle.x + q.x, middle.y + q.y, dot_ + 2.5f * s, kWhite), m_draw.disc(middle.x + q.x, middle.y + q.y, dot_, k);
+            const float d = std::hypot(q.x - m_cursor.x, q.y - m_cursor.y);
+            if (d < least) least = d, venue = &v;
+        }
+        float lx = 100 * s;
+        for (int k = 1; k <= 2; k++) {
+            m_draw.disc(lx, m_h - 152 * s, 8 * s, k == 1 ? Colour::hex(0x2F7DF6) : Colour::hex(0xE5483B));
+            lx += 18 * s + m_draw.text(Font::Text, 18 * s, lx + 16 * s, m_h - 161 * s, k == 1 ? tr("αντιπροσωπεία", "car dealer") : tr("συνεργείο", "workshop"), kSoft) + 26 * s;
+        }
+    }
+
     // What the pointer shows
     const Place* place = c.world.placeAt(m_cursor.x, m_cursor.y, 34 * s);
     DVec3 at = c.world.toWorld(m_cursor.x, m_cursor.y);
+    if (venue) place = nullptr, at = {venue->x + std::sin(venue->yaw) * 14, 0, venue->z + std::cos(venue->yaw) * 14};
     if (place) at = {place->x, 0, place->z};
-    const Vec2 p = middle + (place ? c.world.toPixel(place->x, place->z) : m_cursor);
+    const std::string shop = !venue ? "" : (venue->kind == 1 ? tr("Αντιπροσωπεία αυτοκινήτων", "Car dealer") : tr("Συνεργείο", "Workshop"));
+    const Vec2 p = middle + (venue ? c.world.toPixel(venue->x, venue->z) : place ? c.world.toPixel(place->x, place->z) : m_cursor);
     m_draw.ring(p.x, p.y, 15 * s, 3 * s, 0, 2 * kPi, kAccent);
     m_draw.line(p.x - 26 * s, p.y, p.x - 18 * s, p.y, 2.5f * s, kWhite), m_draw.line(p.x + 18 * s, p.y, p.x + 26 * s, p.y, 2.5f * s, kWhite);
     m_draw.line(p.x, p.y - 26 * s, p.x, p.y - 18 * s, 2.5f * s, kWhite), m_draw.line(p.x, p.y + 18 * s, p.x, p.y + 26 * s, 2.5f * s, kWhite);
@@ -252,7 +269,7 @@ void UIManager::mapPage(UiContext& c, float dt) {
             message(tr("Αυτό το μέρος δεν υπάρχει σε αυτή την έκδοση του χάρτη", "This place is not in this edition of the map"));
         } else {
             target = at;
-            targetName = place ? place->title(Language::now) : tr("σημείο στον χάρτη", "a point on the map");
+            targetName = venue ? shop : place ? place->title(Language::now) : tr("σημείο στον χάρτη", "a point on the map");
             send(Event::Navigate);
         }
         send(Event::Accepted);
@@ -263,7 +280,7 @@ void UIManager::mapPage(UiContext& c, float dt) {
     m_draw.fill(0, 0, m_w, 210 * s, top, top, clear, clear);
     m_draw.fill(0, m_h - 170 * s, m_w, 170 * s, clear, clear, top, top);
     title(tr("Χάρτης", "Map"));
-    const std::string name = place ? place->title(Language::now) : tr("Σημείο στον χάρτη", "Point on the map");
+    const std::string name = venue ? shop : place ? place->title(Language::now) : tr("Σημείο στον χάρτη", "Point on the map");
     const std::string text = (way < 1000 ? format("%.0f m", way) : format("%.1f km", way / 1000)) + tr(" σε ευθεία", " as the crow flies");
     const std::string what = busy ? tr("Τελείωσε πρώτα τη δουλειά σου", "Finish your job first") : tr("Enter ή κλικ: GPS μέχρι εδώ", "Enter or click: GPS to here");
     const float w = std::max({m_draw.width(Font::Head, 34 * s, name), m_draw.width(Font::Text, 19 * s, text), m_draw.width(Font::Text, 19 * s, what)}) + 60 * s, x = m_w - w - 90 * s, y = m_h - 262 * s;
@@ -304,9 +321,7 @@ void UIManager::collection(UiContext& c, float x, float y, float w, float bottom
                 m_tryCar = -1;
                 to(Page::OwnCar);
             } else {
-                m_offer = int(i);
-                m_paint = 0;
-                to(Page::Buy);
+                message(tr("Θα το βρεις στις αντιπροσωπείες του χάρτη", "You find it at the car dealers on the map"), 3);
             }
         }
     }

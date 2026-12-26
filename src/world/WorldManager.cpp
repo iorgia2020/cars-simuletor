@@ -53,6 +53,7 @@ void WorldManager::init(Device& device, GraphicsPipeline& pipelines, AssetManage
     m_plants.init(device, pipelines, assets);
     m_buildings.init(device, pipelines);
     m_props.init(device, pipelines, assets);
+    m_places.init(device, pipelines, assets, map);
     setViewDistance(1);
 }
 
@@ -203,6 +204,7 @@ void WorldManager::build(WorldCell& cell) {
             }
         std::vector<Vec3> solids;
         for (const InstanceGroup& g : cell.groups) m_props.addSolids(g, solids);
+        m_places.addSolids(cell, solids);
         for (Vec3 p : solids) {
             structure.indices.push_back(uint32_t(structure.points.size()));
             structure.points.push_back(p);
@@ -322,6 +324,7 @@ void WorldManager::beginFrame() {
     m_instances.beginFrame();
     m_plants.beginFrame(m_geometry);
     m_props.beginFrame(m_geometry);
+    m_places.upload(m_geometry);
     int squares = m_statistics.squares, waiting = m_statistics.waiting;
     m_statistics = {};
     m_statistics.squares = squares;
@@ -365,6 +368,7 @@ void WorldManager::draw(Pass pass, const ViewConstants& view, DVec3 origin, cons
         m_buildings.beginDrawing(pass, l);
         each(l, [&](const SquareInView& i) { m_buildings.draw(m_geometry, *i.cell, l, i.offset); });
     }
+    if (pass != Pass::Shadow || view.lodScale < 0.2f) m_places.draw(pass, view, origin, m_geometry);
     if (shown(kProps)) {
         m_props.draw(pass, view, items, m_geometry, m_instances, hidden, m_statistics);
         m_props.drawMoving(pass, view, origin, m_geometry, m_instances, hidden, m_statistics);
@@ -393,7 +397,10 @@ void WorldManager::draw(Pass pass, const ViewConstants& view, DVec3 origin, cons
     }
 }
 
-void WorldManager::drawGlass() { m_props.drawGlass(m_geometry, m_instances); }
+void WorldManager::drawGlass(DVec3 origin) {
+    m_props.drawGlass(m_geometry, m_instances);
+    m_places.drawGlass(origin, m_geometry);
+}
 
 void WorldManager::exhibit(DVec3 first, Vec3 step, const std::vector<int>& kinds) {
     if (m_exhibition)
