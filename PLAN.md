@@ -9,7 +9,7 @@ Own C++20 engine, DirectX 12, standalone `GreeceCarSimulator.exe`. Rules: nothin
 | Sound: engine from a real BMW M3 recording, turbochargers, tyres, wind, horn, nature of Greece | done; the other petrol cars use the same recording at the pitch of their engine; nobody has listened to it on a real computer yet |
 | Roadside: walls, buildings, guard rails, trees, lamps, signs | done, faults left |
 | Rain, spray, tyre smoke, wipers | done |
-| All of Greece from OpenStreetMap | done; the program that checks every road has to run to the end once more |
+| All of Greece from OpenStreetMap | done; every road (2,625,539 roads, 466,016 km) was checked on 26 December: no step or gap at any joint; left: 6,693 roads touched by a house, 4,374 with a rail or parapet inside of the edge, 2,067 narrow roads with a small gap in the surface, 1,102 low bridges. Closed mouths of tunnels and steps at bridges were repaired after that run |
 | 16 real cars with their own engine, gearbox, weight and driven wheels | done; numbers from memory of data sheets; only the M4 has working instruments |
 | Economy, dealership, garage, jobs, races against 3 or 5 drivers, time trials, daily challenges, fuel, repairs, selling | done; the opponents have no engine sound yet |
 | Navigation along the roads, traffic | done; toll bars and horns of the traffic missing |

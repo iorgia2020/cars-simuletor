@@ -447,7 +447,8 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
         for (int it = 0; it < 7; it++) {
             for (size_t q = 0; q < js.size(); q++) {
                 int k = js[q];
-                t[q] = mixf(z[k], (z[k - 1] + z[k + 1] + z[k - N] + z[k + N]) * .25f, .75f * std::min(1.f, jn[k] * 1.6f));
+                auto near = [&](int o) { return z[k] + (z[o] - z[k]) * (1 - sstep(1.5f, 3.f, std::fabs(z[o] - z[k]))); }; // not the road below
+                t[q] = mixf(z[k], (near(k - 1) + near(k + 1) + near(k - N) + near(k + N)) * .25f, .75f * std::min(1.f, jn[k] * 1.6f));
             }
             for (size_t q = 0; q < js.size(); q++) z[js[q]] = t[q];
         }
