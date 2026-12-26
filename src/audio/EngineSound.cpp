@@ -208,13 +208,13 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     const int fires = voice.cylinders >= 8 ? 8 : (voice.cylinders == 3 ? 3 : (voice.cylinders == 4 ? 4 : 6));
     const float other = 1 - voice.recorded, own = float(voice.seed % 97) / 97, own2 = float(voice.seed / 97 % 89) / 89;
     const float size = std::sqrt(3.0f / clamp(voice.litres, 0.8f, 7.0f)); // small engines sound higher and thinner
-    const float bodyGain = (voice.cylinders >= 8 ? 0.95f : 0.40f + 0.30f * own) * other, chestGain = (0.35f + 0.55f * own2) * other, nasalGain = (0.20f + 0.75f * own) * other * smoothstep(1500, 4200, rpm);
+    const float bodyGain = (voice.diesel ? 1.25f : (voice.cylinders >= 8 ? 0.95f : 0.40f + 0.30f * own)) * other, chestGain = (0.35f + 0.55f * own2) * other, nasalGain = (voice.diesel ? 0.05f : 0.20f + 0.75f * own) * other * smoothstep(1500, 4200, rpm);
     m_body.set((voice.cylinders >= 8 ? 84.0f : 112.0f) * size * (0.92f + 0.18f * own), 1.6f);
     m_chest.set(265 * size * (0.85f + 0.34f * own2), 1.8f);
     m_nasal.set((760 + 620 * own) * std::sqrt(size), 2.2f);
     m_thin.set(26 + 74 * std::max(size - 1, 0.0f) * other, 0.7f);
-    m_clatter.set(voice.diesel ? 1750.0f : 3300.0f, 1.0f);
-    const float clatter = (voice.diesel ? fromDb(-10) * (1 - 0.4f * load) : fromDb(-36) * other) * (b.running ? 1.0f : 0.0f) * (1 + 0.9f * b.cold), voiceLoud = 1 / (1 + 0.28f * (bodyGain + chestGain) + 0.15f * nasalGain);
+    m_clatter.set(voice.diesel ? 1900.0f : 3300.0f, 0.8f);
+    const float clatter = (voice.diesel ? fromDb(3) * (1 - 0.35f * load) : fromDb(-36) * other) * (b.running ? 1.0f : 0.0f) * (1 + 0.9f * b.cold), voiceLoud = 1 / (1 + 0.28f * (bodyGain + chestGain) + 0.15f * nasalGain);
     const float uneven = (voice.cylinders >= 8 ? 1.0f : 0.75f) * std::max(other, 0.12f) * (1 - 0.45f * smoothstep(3500, 7000, rpm));
 
     // ---- the engine itself
@@ -259,7 +259,7 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
         v *= m_punch;
         if (other > 0.01f) v = m_thin.high(v + m_body.pass(v) * bodyGain + m_chest.pass(v) * chestGain + m_nasal.pass(v) * nasalGain) * voiceLoud;
         exhaust[s] += m_tone.low(v);
-        if (clatter > 1e-4f) bay[s] += m_clatter.pass(m_random.white()) * m_tickEnergy * m_tickEnergy * clatter;
+        if (clatter > 1e-4f) bay[s] += m_clatter.pass(m_random.white()) * m_tickEnergy * (voice.diesel ? 1.0f : m_tickEnergy) * clatter; // hard combustion of a diesel
         m_tickEnergy *= 0.985f;
         bay[s] += m_bayLow.low(m_bayHigh.high(v)) * 0.42f + m_tick.pass(m_random.white()) * m_tickEnergy * ticks;
     }

@@ -623,6 +623,7 @@ int testSound() {
         check((std::string(k.name) + ": loudness against the recording, dB").c_str(), finite && std::fabs(db - loudness) < 6.5 && peak < 1.6f, db - loudness);
         if (!prints.empty()) check((std::string(k.name) + ": difference to the others, dB").c_str(), nearest > 1.0, nearest);
         prints.push_back(print);
+        log::info("       bands: %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f", print[0], print[1], print[2], print[3], print[4], print[5], print[6], print[7], print[8], print[9]);
         if (const char* folder = std::getenv("GCS_VOICES")) { // to listen to them
             std::vector<int16_t> pcm;
             for (float v : all) pcm.push_back(int16_t(clamp(v * 1.4f, -1, 1) * 32767));
