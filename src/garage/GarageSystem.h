@@ -84,6 +84,7 @@ public:
     void newDay(int date);                      // yyyymmdd: new challenges
     const std::vector<DailyChallenge>& challenges() const { return m_challenges; }
     float cleanKilometres() const { return m_clean; }
+    std::vector<EcuPreset>& presets() { return m_presets; } // programmes of the control unit that the player has saved
     std::vector<std::string> news;              // to be shown to the player
 
     void load(const Ini& f);
@@ -97,6 +98,7 @@ private:
     Mode m_mode = Mode::None;
     double m_money = 0, m_earned = 0, m_spent = 0;
     std::vector<OwnedCar> m_owned;
+    std::vector<EcuPreset> m_presets;
     int m_active = 0, m_date = 0;
     std::deque<Booking> m_bookings;
     std::vector<DailyChallenge> m_challenges;

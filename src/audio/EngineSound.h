@@ -2,6 +2,7 @@
 // the crankshaft); they are played in time with the simulated crankshaft, so pitch, firing order and gear changes are exact.
 // Turbochargers, blow-off valve, injectors and the crackling of the exhaust are calculated from the simulated engine.
 #pragma once
+#include "audio/AudioScene.h"
 #include "audio/Clip.h"
 #include <memory>
 
@@ -12,6 +13,7 @@ struct EngineState { // of one moment
     float turbo = 0;     // speed of the turbochargers, 1 at full boost
     float boost = 0;     // bar in the intake, negative: vacuum
     float air = 0;       // kg/s
+    float cold = 0;      // 1 just after the start in the morning
     bool running = false, cranking = false;
 };
 
@@ -21,6 +23,7 @@ public:
     void reset();
     // Adds n samples (up to 64) between two moments: exhaust at the back of the car, bay: engine compartment
     void render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n);
+    EngineVoice voice;       // may change at any time
     int system = 0;          // the exhaust: 0 as from the factory, 1 sports, 2 titanium: louder, brighter, crackles more
     void blowOff(float bar); // boost pressure that is let off
     void shift(float load, float rpm, int programme); // gear change under load
@@ -64,6 +67,10 @@ private:
     float m_heat = 0;     // petrol that burns in the exhaust after the throttle was closed
     float m_lastLoad = 0;
     void pop(float gain, float speed, float hz);
+    int m_fire = 0;       // number of the explosion in the engine's own cycle
+    float m_punch = 1, m_rough = 0;
+    Filter m_body, m_chest, m_nasal, m_thin, m_clatter, m_belt;
+    double m_lobes = 0;
 };
 
 } // namespace gcs

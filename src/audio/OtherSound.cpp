@@ -70,6 +70,9 @@ void OtherSound::render(float* out, int n, const AudioScene& s, const AudioScene
     if (c.cylinders > 0) {
         float bay[kSoundBlock] = {}, exhaust[kSoundBlock] = {};
         EngineState now;
+        EngineVoice& v = m_engine.voice; // every car has its own
+        v = EngineVoice();
+        v.cylinders = c.cylinders, v.litres = c.cylinders >= 8 ? 4.4f : (c.cylinders == 6 ? 3.0f : 1.0f + 0.12f * float(c.number * 7 % 9)), v.recorded = c.cylinders == 6 ? 0.6f : 0.0f, v.seed = c.number * 2654435761u >> 7;
         now.rpm = m_rpm * float(c.cylinders) / 6 * m_tone; // the recording is a six cylinder
         now.load = now.pedal = load;
         now.air = 0.05f + 0.2f * load;

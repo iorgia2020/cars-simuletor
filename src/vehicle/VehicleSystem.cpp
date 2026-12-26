@@ -93,6 +93,7 @@ CarStep VehicleSystem::listen() {
     s.turbo = e.turboSpeed();
     s.boost = e.boost();
     s.air = e.airFlow();
+    s.cold = e.cold;
     s.blowOff = e.takeBlowOff();
     s.running = e.running() && m_cylinders > 0; // electric cars are silent
     s.cranking = e.cranking() && m_cylinders > 0;
@@ -300,7 +301,9 @@ void VehicleSystem::update(const DriverInput& input, const DrivingSettings& sett
     m_fuelUsed = used;
     if (const Engine& e = m_physics.engine(); m_cylinders > 0) {
         const float work = e.running() ? 0.25f + 0.75f * saturate(e.rpm() / 6000) * (0.3f + 0.7f * e.load()) : 0.0f, wind = saturate(std::fabs(m_physics.speed()) / 25);
-        const float goal = e.running() ? 0.5f + m_leak * (0.45f + 1.1f * work - 0.25f * wind) : 0.0f;
+        const float strain = e.data().strain * std::max(work - 0.45f, 0.0f) * 1.45f * (1.15f - 0.3f * wind); // a programme that asks for too much
+        const float goal = e.running() ? 0.5f + strain + m_leak * (0.45f + 1.1f * work - 0.25f * wind) : 0.0f;
+        m_physics.engine().cold = e.running() && std::fabs(m_physics.speed()) < 14 ? saturate(1 - heat / 0.22f) : 0;
         heat = approach(heat, goal, dt * (e.running() ? (heat < 0.5f ? 1 / 180.0f : 1 / 55.0f) : 1 / 120.0f));
         if (heat >= 1 && e.running()) m_physics.engine().stop(), m_boiled = true;
         if (heat < 0.72f) m_boiled = false;

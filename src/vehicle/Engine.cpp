@@ -91,12 +91,14 @@ void Engine::control(float pedal, float most, float allowed, float shiftCut, flo
     float full = fullTorque(n), wanted = 0;
     if (m_running) {
         float p = clamp(pedal, 0, 1), map = p * (0.55f + 0.45f * p); // the first half of the pedal is finer
+        if (m_d.response > 0) map = lerp(map, std::pow(p, 0.55f), m_d.response);
+        if (m_d.response < 0) map = lerp(map, p * p, -m_d.response);
         map = lerp(map, std::pow(p, 0.75f), smoothstep(0.75f, 1.0f, p));
         wanted = map * full;
         if (blip > 0) wanted = std::max(wanted, clamp((blip - speed) * 6.0f, 0, full * 0.85f));
         // Idle: hold the speed against the drag of the engine and the converter
-        float idle = m_d.idle * kPi / 30, error = idle - speed;
-        if (n < m_d.idle + 350) {
+        float idle = m_d.idle * (1 + 0.62f * cold) * kPi / 30, error = idle - speed;
+        if (n < m_d.idle * (1 + 0.62f * cold) + 350) {
             m_idleSum = clamp(m_idleSum + error * 9.0f * dt, -25, 110);
             wanted = std::max(wanted, clamp(m_idleSum + error * 3.2f, -drag_, 190));
         } else {
@@ -112,8 +114,9 @@ void Engine::control(float pedal, float most, float allowed, float shiftCut, flo
 
     // Air pressure that is needed for this torque, and what the turbochargers have ready
     float perBar = m_d.air * fill, needed = fuel ? (std::max(wanted, -drag_) + drag_) / perBar : 0.16f; // bar, absolute
-    needed = clamp(needed, 0.10f, 1 + m_d.boost);
-    float ready = 1 + m_turboPressure, target = std::min(needed, ready * 0.985f);
+    const float mechanical = m_d.superBoost(n);
+    needed = clamp(needed, 0.10f, 1 + m_d.boost + mechanical);
+    float ready = 1 + m_turboPressure + mechanical, target = std::min(needed, ready * 0.985f);
     float before = m_pressure;
     m_pressure = damp(m_pressure, target, target > m_pressure ? 0.022f : 0.014f, dt); // filling the intake
     m_plate = damp(m_plate, clamp(needed >= ready * 0.985f ? 1.0f : sqr(target / ready), 0.02f, 1), 0.02f, dt);
@@ -127,7 +130,7 @@ void Engine::control(float pedal, float most, float allowed, float shiftCut, flo
     float hot = fuel ? 880 + 370 * saturate(m_pressure / 2.4f) + 0.012f * n : 480;
     m_heat = damp(m_heat, hot, 0.12f, dt);
     float gas = m_airFlow * (fuel ? 1.075f : 1.0f);
-    if (fuel) fuelUsed += m_airFlow / (13.6f) * dt;
+    if (fuel) fuelUsed += m_airFlow / (13.6f) * (1 + m_d.mixture) * dt;
 
     // Turbochargers: power of the turbines against power of the compressors
     auto rise = [](float bar) { return std::pow(1 + std::max(bar, 0.0f), 0.2857f) - 1; };
@@ -139,7 +142,7 @@ void Engine::control(float pedal, float most, float allowed, float shiftCut, flo
         return flow * 1150 * m_heat * 0.68f * (1 - std::pow(ratio, -0.2481f));
     };
     // The wastegate lets exhaust gas pass the turbines when the wanted boost is there. A little boost is kept in reserve.
-    float reserve = clamp(needed - 1 + 0.06f, 0, m_d.boost), energyWanted = m_d.turboEnergy * rise(reserve) / largest;
+    float reserve = clamp(needed - 1 - mechanical + 0.06f, 0, m_d.boost), energyWanted = m_d.turboEnergy * rise(reserve) / largest;
     float powerWanted = std::max(compressor + m_energy * 0.25f + (energyWanted - m_energy) / 0.07f, 0.0f);
     float low = 0, high = gas;
     if (turbine(gas) > powerWanted) {
@@ -156,6 +159,7 @@ void Engine::control(float pedal, float most, float allowed, float shiftCut, flo
     float gross = fuel ? m_pressure * perBar : 0;
     float vacuum = std::max(1 - m_pressure, 0.0f) * 100000 * m_d.displacement / (4 * kPi); // sucking against the closed plate
     m_torque = gross - drag_ - (fuel ? 0 : vacuum * 0.6f);
+    m_torque -= mechanical * m_airFlow * 60; // the belt of the supercharger
     m_torque = std::min(m_torque, full + 1);
     m_demand = m_torque;
     if (m_torque > 0) m_torque *= 1 - clamp(shiftCut, 0, 1);

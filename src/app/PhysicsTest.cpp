@@ -456,6 +456,61 @@ int testCars() {
                   double(back), double(idle), gear, double(c.engine().fuelUsed));
         json += format("  {\"car\": \"%s\", \"parts\": %d, \"t100\": %.3f, \"top\": %.2f, \"stop\": %.2f, \"g\": %.3f, \"good\": %s},\n", name.c_str(), int(parts), t100, double(most), stop, double(g), good ? "true" : "false");
     }
+    // Other engines, forced induction, own programmes, gearboxes: every one alone on two cars, then a mixture on every petrol car
+    auto drive = [&](const std::string& name, const CarTuning& t, const std::string& what, float before) {
+        Bench b(name, t);
+        VehiclePhysics& c = b.car;
+        const EngineData& e = c.data().engine;
+        b.fresh(0, true);
+        c.engine().reset(false);
+        c.controls.brake = 0.6f;
+        c.engine().start();
+        b.run(4);
+        const float idle = c.engine().rpm();
+        const bool starts = c.engine().running() && std::fabs(idle - e.idle) < 280;
+        b.fresh();
+        c.controls.throttle = 1;
+        double t100 = 0;
+        float ps = 0, nm = 0, boost = 0, most = 0;
+        b.run(45, [&] {
+            if (!t100 && b.kmh() >= 100) t100 = b.time;
+            if (!c.gearbox().shifting()) nm = std::max(nm, c.engine().torque()), ps = std::max(ps, c.engine().torque() * c.engine().speed / 735.5f);
+            boost = std::max(boost, c.engine().boost());
+            most = std::max(most, b.kmh());
+            return true;
+        });
+        float sheetNm = 0, sheetPs = 0;
+        for (float n = 1000; n <= e.limit; n += 50) sheetNm = std::max(sheetNm, steadyTorque(e, n)), sheetPs = std::max(sheetPs, steadyTorque(e, n) * n * kPi / 30 / 735.5f);
+        const bool good = starts && t100 > 1.5 && (before <= 0 || t100 < double(before) * 1.02) && ps > sheetPs * 0.90f && ps < sheetPs * 1.04f && nm < sheetNm * 1.06f && nm > sheetNm * 0.80f; // front tyres that spin never let a large engine pull at low speed
+        failed += !good;
+        log::info("%s %-22s %-24s idle %.0f  %3.0f PS (%.0f)  %3.0f Nm (%.0f)  boost %.2f  0-100 %.2f s  top %.0f  mass %.0f", good ? "ok  " : "BAD ", name.c_str(), what.c_str(), double(idle), double(ps), double(sheetPs), double(nm), double(sheetNm), double(boost), t100, double(most), double(c.data().mass));
+        return float(t100);
+    };
+    for (const char* name : {"bmw_m3_e46_2003", "mini_cooper_s_2021"}) {
+        const float base = drive(name, {}, "factory", 0);
+        for (Tune t : {Tune::Swap, Tune::Charger, Tune::Cooler, Tune::Gearbox})
+            for (int k = 1; k < int(tunePlace(t).options.size()); k++) {
+                CarTuning q;
+                q[t] = k;
+                drive(name, q, std::string(tunePlace(t).id) + " " + std::to_string(k), t == Tune::Swap ? 0 : base * (t == Tune::Gearbox ? 1.05f : 1.0f));
+            }
+        CarTuning q;
+        q[Tune::Ecu] = 1;
+        q.ecu.boost = 20, q.ecu.timing = 3, q.ecu.limit = 400, q.ecu.mixture = 2;
+        drive(name, q, "ecu +20 % +3 deg", base);
+        q.ecu = EcuMap();
+        q.ecu.boost = -20, q.ecu.timing = -4, q.ecu.mixture = -8;
+        drive(name, q, "ecu economy", 0);
+    }
+    int turn = 0;
+    for (const std::string& name : names) {
+        CarTuning q;
+        q[Tune::Swap] = turn % 6, q[Tune::Charger] = (turn / 2) % 4, q[Tune::Cooler] = turn % 3, q[Tune::Gearbox] = turn % 4, q[Tune::Ecu] = 1, q[Tune::Tyres] = 2;
+        q.ecu.boost = 14, q.ecu.timing = 2, q.ecu.limit = 300;
+        turn++;
+        if (Bench(name).car.data().engine.electric) continue;
+        drive(name, q, format("mixture %d%d%d%d", q[Tune::Swap], q[Tune::Charger], q[Tune::Cooler], q[Tune::Gearbox]), 0);
+    }
     json.resize(json.size() - 2);
     json += "\n]\n";
     files::writeSafely(files::saveFolder() + "cars.json", json.data(), json.size());
@@ -517,7 +572,64 @@ int testSound() {
         for (float v : block) rest = std::max(rest, std::fabs(v));
         check("silent when it is gone", rest == 0, double(rest));
     }
-    log::info("sound: %d checks, %d failed", 14, failed);
+    // The voices of different engines: as loud as the recording, without distortion, and really different
+    struct Kind { const char* name; EngineVoice v; };
+    std::vector<Kind> kinds(7);
+    kinds[0] = {"M4, recording", {}};
+    kinds[1] = {"small, 4 cylinders", {4, 1.2f, 6600, 0, false, 0, 0, 0, false, 0, 11}};
+    kinds[2] = {"2.0 turbo", {4, 2.0f, 6800, 0, false, 0, 1.4f, 0, false, 0, 57}};
+    kinds[3] = {"diesel, 6 cylinders", {6, 4.2f, 4800, 0, true, 0, 0, 0, false, 0, 31}};
+    kinds[4] = {"V8", {8, 5.0f, 7300, 0, false, 0, 0, 0, false, 0, 977}};
+    kinds[5] = {"six with supercharger", {6, 3.2f, 8000, 0.7f, false, 0.58f, 0, 0, false, 0, 5}};
+    kinds[6] = {"six with a large turbo, open valve", {6, 3.2f, 8000, 0.7f, false, 0, 0.82f, 1, true, 3, 5}};
+    std::vector<std::array<double, 10>> prints;
+    double loudness = 0;
+    for (const Kind& k : kinds) {
+        EngineSound e = engine;
+        e.reset();
+        e.voice = k.v;
+        std::vector<float> all;
+        float peak = 0, last = 0;
+        bool finite = true;
+        for (int i = 0; i < 48000 * 6; i += 48) { // 1000 to 6000 rpm under load, then the throttle closes
+            const float t = float(i) / 48000, load = t < 4.5f ? 0.95f : 0, real = t < 4.5f ? 1000 + t * 1100 : 5950 - (t - 4.5f) * 2200;
+            EngineState a, b;
+            b.rpm = real * float(k.v.cylinders) / 6, b.load = b.pedal = load, b.running = true;
+            b.turbo = k.v.turbo > 0 ? load : 0, b.boost = k.v.turbo * load, b.air = 0.2f * load;
+            a = b, a.rpm = last ? last : b.rpm, last = b.rpm;
+            if (i == 48 * 4501) e.blowOff(k.v.turbo);
+            float exhaust[48] = {}, bay[48] = {};
+            e.render(a, b, 1, exhaust, bay, 48);
+            for (int s = 0; s < 48; s++) all.push_back(exhaust[s] + bay[s]), peak = std::max(peak, std::fabs(all.back())), finite &= all.back() == all.back();
+        }
+        std::array<double, 10> print{}; // energy in ten bands: a picture of the sound
+        double sum = 0;
+        for (int band = 0; band < 10; band++) {
+            Filter f;
+            f.set(45 * std::pow(1.95f, float(band)), 1.4f);
+            for (float v : all) print[size_t(band)] += sqr(double(f.pass(v)));
+        }
+        for (float v : all) sum += double(v) * double(v);
+        const double db = 10 * std::log10(sum / double(all.size()));
+        if (prints.empty()) loudness = db;
+        double total = 0, nearest = 1e9;
+        for (double& q : print) total += q;
+        for (double& q : print) q = 10 * std::log10(q / total + 1e-6);
+        for (const auto& p : prints) {
+            double d = 0;
+            for (int band = 0; band < 10; band++) d += sqr(p[size_t(band)] - print[size_t(band)]);
+            nearest = std::min(nearest, std::sqrt(d / 10));
+        }
+        check((std::string(k.name) + ": loudness against the recording, dB").c_str(), finite && std::fabs(db - loudness) < 6.5 && peak < 1.6f, db - loudness);
+        if (!prints.empty()) check((std::string(k.name) + ": difference to the others, dB").c_str(), nearest > 1.0, nearest);
+        prints.push_back(print);
+        if (const char* folder = std::getenv("GCS_VOICES")) { // to listen to them
+            std::vector<int16_t> pcm;
+            for (float v : all) pcm.push_back(int16_t(clamp(v * 1.4f, -1, 1) * 32767));
+            files::writeSafely(std::string(folder) + "/voice" + std::to_string(prints.size()) + ".raw", pcm.data(), pcm.size() * 2);
+        }
+    }
+    log::info("sound: %d checks, %d failed", 27, failed);
     return failed;
 }
 

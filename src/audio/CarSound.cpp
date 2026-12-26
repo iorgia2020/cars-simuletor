@@ -32,6 +32,7 @@ CarStep CarSound::at(double place) const {
     r.turbo = lerp(a.turbo, b.turbo, t);
     r.boost = lerp(a.boost, b.boost, t);
     r.air = lerp(a.air, b.air, t);
+    r.cold = lerp(a.cold, b.cold, t);
     r.speed = lerp(a.speed, b.speed, t);
     for (int w = 0; w < 4; w++) {
         r.wheel[w].load = lerp(a.wheel[w].load, b.wheel[w].load, t);
@@ -42,7 +43,7 @@ CarStep CarSound::at(double place) const {
 
 static EngineState engineOf(const CarStep& c) {
     EngineState e;
-    e.rpm = c.rpm, e.load = c.load, e.pedal = c.pedal, e.turbo = c.turbo, e.boost = c.boost, e.air = c.air, e.running = c.running, e.cranking = c.cranking;
+    e.rpm = c.rpm, e.load = c.load, e.pedal = c.pedal, e.turbo = c.turbo, e.boost = c.boost, e.air = c.air, e.running = c.running, e.cranking = c.cranking, e.cold = c.cold;
     return e;
 }
 
@@ -110,6 +111,7 @@ void CarSound::render(SoundBuses& out, int n, const AudioScene& s, bool film) {
             c.rpm = 700, c.load = 0.07f, c.pedal = 0;
         }
         m_engine.system = s.exhaust;
+        m_engine.voice = s.voice;
         m_engine.render(engineOf(m_last), engineOf(c), s.programme, exhaust + k, bay + k, m);
         // Springs and body: the changes of the wheel loads themselves, up to 120 Hz
         for (int w = 0; w < 4; w++) {

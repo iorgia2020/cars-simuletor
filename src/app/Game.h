@@ -91,6 +91,8 @@ private:
     void fillPlaces(FootView& v) const;
     // GameCareer.cpp: the player's cars, money, work
     void beginMode(int mode, bool again);   // 1 career, 2 free
+    void mount(const CarOffer& o, const CarTuning& t);
+    EngineVoice m_voice;
     void showCar(const CarLook& look);      // this car stands in the world now
     void updateGarage(float dt);
     void fillOtherCar();                    // the picture of a car that is not the M4

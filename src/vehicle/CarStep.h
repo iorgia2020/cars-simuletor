@@ -6,7 +6,7 @@
 namespace gcs {
 
 struct CarStep {
-    float rpm = 0, load = 0, pedal = 0, turbo = 0, boost = 0, air = 0, blowOff = 0;
+    float rpm = 0, load = 0, pedal = 0, turbo = 0, boost = 0, air = 0, blowOff = 0, cold = 0;
     bool running = false, cranking = false, shifting = false;
     float speed = 0; // m/s
     struct Wheel {

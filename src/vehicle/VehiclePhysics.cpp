@@ -232,7 +232,7 @@ void VehiclePhysics::electronics(float dt) {
             // Launch: the engine keeps its speed, a clutch in the gearbox lets through what the tyres can take
             m_startLimit = controls.brake > 0.3f ? 900 : wheels / input;
             float used = std::min(turbine, m_startLimit) / gain;
-            m_torqueLimit = clamp(used + (300 - m_engine.speed) * 6, 0, m_d.engine.torque);
+            m_torqueLimit = clamp(used + ((m_d.engine.launch > 0 ? m_d.engine.launch * kPi / 30 : 300) - m_engine.speed) * 6, 0, m_d.engine.torque);
         } else if (controls.brake > 0.3f && v < 1) m_torqueLimit = std::min(220.0f, m_d.engine.torque * 0.6f); // held by the brakes
         else if (use > target + 0.05f && controls.throttle > 0.1f) m_stabilityTime = 0.15f;
         // What the converter gives too much at the start goes into the brakes, also one wheel that spins alone

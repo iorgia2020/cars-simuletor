@@ -133,6 +133,7 @@ void EngineSound::pop(float gain, float speed, float hz) {
 void EngineSound::blowOff(float bar) {
     if (bar < 0.04f) return;
     m_valveLevel = std::max(m_valveLevel, std::min(bar, 1.6f));
+    if (voice.openValve) m_valveLevel = std::min(m_valveLevel * 1.4f, 2.0f);
     if (m_valveTime > 0.08f) m_valveTime = 0;
 }
 
@@ -165,6 +166,7 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     float pulling = full - 7.5f * std::pow(1 - saturate(load), 1.4f), coasting = full - 10.5f, idling = -19.5f;
     static const float flap[3] = {-3.5f, 0, 1.5f}; // the exhaust flaps open in the sport programmes
     float db = lerp(lerp(coasting, pulling, m_pull) + (flap[std::clamp(programme, 0, 2)] + 1.8f * float(system)) * (1 - saturate(load) * 0.6f), idling, idle);
+    db += 2.4f * b.cold * idle;
     float level = b.running ? fromDb(db) : fromDb(-30) * smoothstep(90, 400, rpm);
     float follow = std::min(seconds / (level > m_loud ? 0.006f : 0.010f), 1.0f);
     m_loud += (level - m_loud) * follow;
@@ -173,7 +175,7 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     // ---- colour: a closed throttle and the comfort programme sound darker
     float open = saturate(m_pull * (0.35f + 0.65f * load) + (programme == 2 ? 0.25f : (programme == 1 ? 0.12f : 0.0f)) + 0.09f * float(system));
     m_bright += (open - m_bright) * std::min(seconds / 0.015f, 1.0f);
-    m_tone.set(lerp(1500, 9500, m_bright * m_bright) + rpm * 0.12f, 0.6f);
+    m_tone.set((lerp(1500, 9500, m_bright * m_bright) + rpm * 0.12f) * (voice.diesel ? 0.45f : 1.0f), 0.6f);
     m_bayHigh.set(210);
     m_bayLow.set(2600 + 2200 * m_bright, 0.7f);
     m_tick.set(4200, 1.1f);
@@ -199,6 +201,22 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
         }
     }
 
+    // ---- the voice of this engine: how evenly it fires, the resonances of its pipes and body
+    static const float even[8] = {1, 1, 1, 1, 1, 1, 1, 1}, three[8] = {1.16f, 0.88f, 0.98f, 1.16f, 0.88f, 0.98f, 1, 1}, four[8] = {1.13f, 0.90f, 1.05f, 0.93f, 1.13f, 0.90f, 1.05f, 0.93f},
+                       cross[8] = {1.34f, 0.70f, 1.12f, 0.62f, 1.28f, 0.92f, 0.74f, 1.20f}; // a V8 fires unevenly into its two pipes
+    const float* pattern = voice.cylinders == 3 ? three : (voice.cylinders == 4 ? four : (voice.cylinders >= 8 ? cross : even));
+    const int fires = voice.cylinders >= 8 ? 8 : (voice.cylinders == 3 ? 3 : (voice.cylinders == 4 ? 4 : 6));
+    const float other = 1 - voice.recorded, own = float(voice.seed % 97) / 97, own2 = float(voice.seed / 97 % 89) / 89;
+    const float size = std::sqrt(3.0f / clamp(voice.litres, 0.8f, 7.0f)); // small engines sound higher and thinner
+    const float bodyGain = (voice.cylinders >= 8 ? 0.95f : 0.40f + 0.30f * own) * other, chestGain = (0.35f + 0.55f * own2) * other, nasalGain = (0.20f + 0.75f * own) * other * smoothstep(1500, 4200, rpm);
+    m_body.set((voice.cylinders >= 8 ? 84.0f : 112.0f) * size * (0.92f + 0.18f * own), 1.6f);
+    m_chest.set(265 * size * (0.85f + 0.34f * own2), 1.8f);
+    m_nasal.set((760 + 620 * own) * std::sqrt(size), 2.2f);
+    m_thin.set(26 + 74 * std::max(size - 1, 0.0f) * other, 0.7f);
+    m_clatter.set(voice.diesel ? 1750.0f : 3300.0f, 1.0f);
+    const float clatter = (voice.diesel ? fromDb(-10) * (1 - 0.4f * load) : fromDb(-36) * other) * (b.running ? 1.0f : 0.0f) * (1 + 0.9f * b.cold), voiceLoud = 1 / (1 + 0.28f * (bodyGain + chestGain) + 0.15f * nasalGain);
+    const float uneven = (voice.cylinders >= 8 ? 1.0f : 0.75f) * std::max(other, 0.12f) * (1 - 0.45f * smoothstep(3500, 7000, rpm));
+
     // ---- the engine itself
     float ticks = b.running ? fromDb(-31) * (1 - 0.8f * smoothstep(1500, 4500, rpm)) : 0;
     double phase = m_phase;
@@ -215,7 +233,12 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
                     if (t.old >= 0) t.old++;
                 }
         }
-        if (int(phase * 6) != sixth) m_tickEnergy = m_random.range(0.5f, 1.0f); // an injector opens
+        if (int(phase * 6) != sixth) {
+            m_tickEnergy = m_random.range(0.5f, 1.0f); // an injector opens
+            m_fire = (m_fire + 1) % fires;
+            m_rough = m_random.white() * 0.07f * other;
+        }
+        m_punch += (1 + (pattern[m_fire] - 1) * uneven + m_rough - m_punch) * 0.012f;
         float v = 0, f = float(phase);
         for (int kind = 0; kind < Kinds; kind++) {
             float g = m_gain[kind].next();
@@ -233,7 +256,10 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
                 v += y * g * 0.57f * kLoudest; // two tracks that are partly equal
             }
         }
+        v *= m_punch;
+        if (other > 0.01f) v = m_thin.high(v + m_body.pass(v) * bodyGain + m_chest.pass(v) * chestGain + m_nasal.pass(v) * nasalGain) * voiceLoud;
         exhaust[s] += m_tone.low(v);
+        if (clatter > 1e-4f) bay[s] += m_clatter.pass(m_random.white()) * m_tickEnergy * m_tickEnergy * clatter;
         m_tickEnergy *= 0.985f;
         bay[s] += m_bayLow.low(m_bayHigh.high(v)) * 0.42f + m_tick.pass(m_random.white()) * m_tickEnergy * ticks;
     }
@@ -243,8 +269,9 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     // ---- turbochargers: tone of the blades, a faint tone of the shaft and the rush of the air
     float turbo = lerp(a.turbo, b.turbo, 0.5f), flow = saturate(b.air / 0.42f);
     if (turbo > 0.02f) {
-        float blade = 14800 * std::min(turbo, 1.15f), shaft = 2470 * std::min(turbo, 1.15f);
-        float tone = fromDb(-41) * smoothstep(0.12f, 0.8f, turbo) * (0.35f + 0.65f * saturate(b.boost)), rush = fromDb(-30) * flow * smoothstep(0.1f, 1.0f, turbo);
+        const float wheel_ = voice.big > 0 ? 0.62f : 0.86f + 0.16f / std::max(voice.litres / 3, 0.4f); // a large wheel turns slower
+        float blade = 14800 * wheel_ * std::min(turbo, 1.15f), shaft = 2470 * wheel_ * std::min(turbo, 1.15f);
+        float tone = fromDb(-41 + 10 * voice.big + (voice.openValve ? 3.0f : 0.0f)) * smoothstep(0.12f, 0.8f, turbo) * (0.35f + 0.65f * saturate(b.boost)), rush = fromDb(-30) * flow * smoothstep(0.1f, 1.0f, turbo);
         m_whistle.set(std::min(blade, 16000.0f), 9);
         m_whoosh.set(1300 + 3600 * turbo, 0.9f);
         for (int s = 0; s < n; s++) {
@@ -257,15 +284,27 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
         if (m_shaft > 1e6) m_shaft -= std::floor(m_shaft);
     }
 
+    // ---- supercharger: its lobes push the air in time with the crankshaft
+    if (voice.super > 0.05f && b.running) {
+        const float real = rpm * 6 / float(std::max(voice.cylinders, 1)), hz = real / 60 * 2.35f * 4, g = fromDb(-19.5f) * smoothstep(900, 5200, real) * (0.25f + 0.75f * load);
+        m_belt.set(std::min(hz * 3, 9000.0f), 4);
+        for (int s = 0; s < n; s++) {
+            m_lobes += double(hz / kSoundRate);
+            const float p = float(m_lobes - std::floor(m_lobes)) * 2 * kPi;
+            bay[s] += (std::sin(p) * 0.55f + std::sin(2 * p + 0.6f) * 0.42f + std::sin(3 * p + 1.1f) * 0.22f + m_belt.pass(m_random.white()) * 0.5f) * g;
+        }
+        if (m_lobes > 1e6) m_lobes -= std::floor(m_lobes);
+    }
+
     // ---- the bypass valve lets the pressure back into the intake when the throttle closes
     if (m_valveLevel > 1e-3f) {
         float t = m_valveTime, open2 = smoothstep(0, 0.018f, t);
-        m_valve.set(lerp(2900, 900, saturate(t / 0.32f)), 1.3f);
-        float g = fromDb(-17) * m_valveLevel * open2;
+        m_valve.set(lerp(voice.openValve ? 4200.0f : 2900.0f, voice.openValve ? 1500.0f : 900.0f, saturate(t / 0.32f)), 1.3f);
+        float g = fromDb(voice.openValve ? -8.5f : -17.0f) * m_valveLevel * open2;
         for (int s = 0; s < n; s++) {
             m_valvePhase += 31.0f / kSoundRate;
             if (m_valvePhase > 1) m_valvePhase -= 1;
-            float flutter = 1 - 0.45f * saturate(t * 5) * (0.5f + 0.5f * std::sin(m_valvePhase * 2 * kPi));
+            float flutter = 1 - (voice.big > 0 ? 0.85f : 0.45f) * saturate(t * 5) * (0.5f + 0.5f * std::sin(m_valvePhase * 2 * kPi));
             bay[s] += m_valve.pass(m_random.white()) * g * flutter;
         }
         m_valveTime += seconds;
@@ -280,9 +319,9 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     if (m_lastLoad > 0.5f && b.load < 0.12f && b.pedal < 0.1f && rpm > 2600) m_heat = std::max(m_heat, saturate((rpm - 2200) / 3000));
     m_lastLoad = std::max(b.load, m_lastLoad - seconds * 4);
     if (b.load > 0.2f) m_heat = 0;
-    if (programme > 0 && m_heat > 0.02f && b.running) {
-        float often = (programme == 2 ? 15.0f : 6.0f) * (1 + 0.5f * float(system)) * m_heat;
-        if (m_random.unit() < often * seconds) pop(fromDb(m_random.range(-27, programme == 2 ? -12.0f : -18.0f)), m_random.range(0.7f, 1.35f), m_random.range(1800, 5200));
+    if ((programme > 0 || voice.pops) && !voice.diesel && m_heat > 0.02f && b.running) {
+        float often = ((programme == 2 ? 15.0f : (programme == 1 ? 6.0f : 0.0f)) + 11.0f * float(voice.pops)) * (1 + 0.5f * float(system)) * m_heat;
+        if (m_random.unit() < often * seconds) pop(fromDb(m_random.range(-27, (programme == 2 ? -12.0f : -18.0f) + 2.6f * float(voice.pops))), m_random.range(0.7f, 1.35f), m_random.range(1800, 5200));
     }
     for (Voice& v : m_pops) v.add(exhaust, n);
 

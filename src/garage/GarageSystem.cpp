@@ -232,7 +232,14 @@ void GarageSystem::load(const Ini& f) {
                 const TunePlace& place = tunePlace(Tune(k));
                 if (tuneFits(Tune(k), data, c.id)) c.tuning[Tune(k)] = std::clamp(f.integer(s, place.id, 0), 0, int(place.options.size()) - 1);
             }
+            c.tuning.ecu.load(f.text(s, "ecu_map"));
             m_owned.push_back(c);
+        }
+        m_presets.clear();
+        for (int i = 0; i < 12 && f.has("ecu", "name" + std::to_string(i)); i++) {
+            EcuPreset p{f.text("ecu", "name" + std::to_string(i)), {}};
+            p.map.load(f.text("ecu", "map" + std::to_string(i)));
+            m_presets.push_back(p);
         }
         if (m_mode == Mode::Free) // cars that came with a newer version of the game
             for (const CarOffer& o : m_cars->all())
@@ -284,7 +291,9 @@ void GarageSystem::save(Ini& f) const {
         c.damage.save(f, s);
         for (int k = 0; k < kTunes; k++)
             if (c.tuning[Tune(k)]) f.set(s, tunePlace(Tune(k)).id, c.tuning[Tune(k)]);
+        if (!(c.tuning.ecu == EcuMap())) f.set(s, "ecu_map", c.tuning.ecu.save());
     }
+    for (size_t i = 0; i < m_presets.size(); i++) f.set("ecu", "name" + std::to_string(i), m_presets[i].name), f.set("ecu", "map" + std::to_string(i), m_presets[i].map.save());
     for (size_t i = 0; i < m_bookings.size(); i++) {
         f.set("bookings", "text" + std::to_string(i), m_bookings[i].text);
         f.set("bookings", "amount" + std::to_string(i), format("%.2f", m_bookings[i].amount));

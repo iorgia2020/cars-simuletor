@@ -206,6 +206,7 @@ GBuffer ps(PlacePixel i) {
         s.albedo *= 0.8;
     } else if (m == kSign || m == kScreen) {
         s.albedo = gTex[draw.sign].Sample(sWrap, i.uv).rgb;
+        if (dot(n, fCamera - i.world) < 0) s.albedo = 0.05; // its back
         s.roughness = m == kScreen ? 0.12 : 0.45;
     } else if (m == kLine) {
         s.albedo *= 0.75 + 0.3 * pattern(q, 0.8).g;

@@ -25,6 +25,26 @@ CarSeat Game::seat() const {
     return s;
 }
 
+void Game::mount(const CarOffer& o, const CarTuning& t) { // the car with its parts, and its voice
+    const CarData d = tuned(o.data, t);
+    const int cylinders = d.engine.cylinders ? d.engine.cylinders : o.cylinders;
+    m_vehicle.setCar(d, cylinders);
+    EngineVoice& v = m_voice;
+    v = EngineVoice();
+    v.cylinders = cylinders;
+    v.litres = d.engine.displacement * 1000;
+    v.limit = d.engine.limit;
+    v.recorded = o.id == CarCatalogue::kM4 && !t[Tune::Swap] ? 1.0f : (o.id == CarCatalogue::kM3 || cylinders == 6 ? 0.7f : 0.0f);
+    v.diesel = o.data.engine.limit < 5000 && !t[Tune::Swap];
+    v.super = d.engine.super;
+    v.turbo = d.engine.boost;
+    v.big = t[Tune::Charger] == 2 ? 1.0f : 0.0f;
+    v.openValve = t[Tune::Charger] >= 2;
+    v.pops = d.engine.pops;
+    for (char c : o.id) v.seed = v.seed * 31 + uint32_t(c);
+    if (t[Tune::Swap]) v.seed = uint32_t(t[Tune::Swap]) * 977;
+}
+
 void Game::showCar(const CarLook& look) {
     const CarOffer& o = m_catalogue.get(look.id);
     if (o.id != m_shown.id) {
@@ -35,7 +55,7 @@ void Game::showCar(const CarLook& look) {
         if (!o.model.empty() && model < 0) fatal("The model \"" + o.model + "\" is missing in data/props/traffic.bin. Unpack the whole folder of the game again.");
         m_model = model;
         seatAgain();
-        m_vehicle.setCar(tuned(o.data, look.tuning), o.cylinders);
+        mount(o, look.tuning);
         m_audio.moved();
         m_effects.reset();
         m_otherCar = MovingCar();
@@ -44,8 +64,9 @@ void Game::showCar(const CarLook& look) {
         log::info("car: %s", o.title.c_str());
     } else {
         bool parts = false; // that change the driving
-        for (Tune t : {Tune::Engine, Tune::Exhaust, Tune::Tyres, Tune::Brakes, Tune::Height, Tune::Wheels, Tune::Splitter, Tune::Skirts, Tune::Spoiler, Tune::Diffuser}) parts |= look.tuning[t] != m_shown.tuning[t];
-        if (parts) m_vehicle.setCar(tuned(o.data, look.tuning), o.cylinders);
+        for (Tune t : {Tune::Engine, Tune::Exhaust, Tune::Tyres, Tune::Brakes, Tune::Height, Tune::Wheels, Tune::Splitter, Tune::Skirts, Tune::Spoiler, Tune::Diffuser, Tune::Swap, Tune::Charger, Tune::Cooler, Tune::Ecu, Tune::Gearbox}) parts |= look.tuning[t] != m_shown.tuning[t];
+        parts |= look.tuning[Tune::Ecu] && !(look.tuning.ecu == m_shown.tuning.ecu);
+        if (parts) mount(o, look.tuning);
     }
     if (o.id != m_shown.id || !(look.damage == m_shown.damage)) m_wreck.clear();
     m_shown = {o.id, look.paint, look.leather, look.tuning, look.damage};

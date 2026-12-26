@@ -1,4 +1,6 @@
 #include "garage/CarTuning.h"
+#include "core/Log.h"
+#include <sstream>
 
 namespace gcs {
 
@@ -20,17 +22,23 @@ const TunePlace& tunePlace(Tune t) {
         {"diffuser", "Διαχύτης", "Rear diffuser", true, {{"εργοστασίου", "factory", 0}, {"ανθρακόνημα", "carbon fibre", 1150}}},
         {"tips", "Απολήξεις εξάτμισης", "Exhaust tips", true, {{"ατσάλι", "steel", 0}, {"μαύρες", "black", 240}, {"μπλε τιτάνιο", "blue titanium", 480}}},
         {"ambient", "Φως καμπίνας", "Cabin light", true, {{"μπλε", "blue", 0}, {"λευκό", "white", 160}, {"κόκκινο", "red", 160}, {"πορτοκαλί", "orange", 160}, {"πράσινο", "green", 160}, {"μωβ", "purple", 160}}},
+        {"swap", "Αλλαγή κινητήρα", "Engine swap", false, {{"εργοστασίου", "factory", 0}, {"2.0 Turbo, 4κύλινδρος", "2.0 turbo, 4 cylinders", 9500}, {"3.2 S54, 6 σε σειρά", "3.2 S54, straight six", 15500}, {"3.0 S58 Biturbo, 6 σε σειρά", "3.0 S58 twin turbo, straight six", 27000}, {"5.0 V8 ατμοσφαιρικός", "5.0 V8, no turbo", 21000}, {"4.0 V8 Biturbo", "4.0 V8 twin turbo", 38000}}},
+        {"charger", "Υπερπλήρωση", "Forced induction", false, {{"εργοστασίου", "factory", 0}, {"κομπρέσορας", "supercharger", 6800}, {"μεγάλο turbo", "large single turbo", 7900}, {"διπλά turbo", "twin turbos", 9600}}},
+        {"cooler", "Intercooler", "Intercooler", false, {{"εργοστασίου", "factory", 0}, {"μεγάλο, μπροστά", "large, at the front", 1350}, {"αγωνιστικό με νερό", "racing, water cooled", 2900}}},
+        {"ecu", "Εγκέφαλος (ECU)", "Control unit (ECU)", false, {{"εργοστασίου", "factory", 0}, {"δικό σου πρόγραμμα", "your own programme", 900}}},
+        {"gearbox", "Κιβώτιο", "Gearbox", false, {{"εργοστασίου", "factory", 0}, {"κοντές σχέσεις", "short gears", 2100}, {"γρήγορες αλλαγές", "fast changes", 3200}, {"αγωνιστικό σειριακό", "racing, sequential", 12500}}},
     };
     return list[size_t(t)];
 }
 
 bool tuneFits(Tune t, const CarData& data, const std::string& car) {
     if (tunePlace(t).look) return car == "bmw_m4_competition_2022" || (car == "bmw_m3_e46_2003" && (t == Tune::RimColour || t == Tune::Calipers || t == Tune::Finish || t == Tune::Tint || t == Tune::Tips || t == Tune::Ambient));
-    return t != Tune::Exhaust || !data.engine.electric;
+    return !data.engine.electric || (t != Tune::Exhaust && t != Tune::Swap && t != Tune::Charger && t != Tune::Cooler && t != Tune::Ecu && t != Tune::Gearbox);
 }
 
 namespace {
 double scale(Tune t, const CarData& data) { // parts for a strong and heavy car cost more than those for a small one
+    if (t == Tune::Swap || t == Tune::Ecu) return 1;
     if (tunePlace(t).look) return 1;
     return std::clamp(double(data.engine.power) / 375000, 0.28, 1.0);
 }
@@ -53,7 +61,154 @@ float tunedLower(const CarTuning& t) {
     return lower[t[Tune::Height]];
 }
 
+// ------------------------------------------------ control unit
+float EcuMap::strain() const { return clamp(std::max(boost, 0) / 30.0f * 0.42f + std::max(timing - 1, 0) / 5.0f * 0.34f + std::max(-mixture, 0) / 10.0f * 0.40f + std::max(limit, 0) / 800.0f * 0.10f - std::max(mixture, 0) / 10.0f * 0.16f, 0, 1); }
+
+std::string EcuMap::save() const { return format("%d %d %d %d %d %d %d %d", boost, timing, limit, mixture, response, pops, launch, int(open)); }
+
+void EcuMap::load(const std::string& text) {
+    std::istringstream in(text);
+    int v[8];
+    for (int& k : v)
+        if (!(in >> k)) return;
+    boost = std::clamp(v[0], -20, 30), timing = std::clamp(v[1], -4, 6), limit = std::clamp(v[2], -500, 800), mixture = std::clamp(v[3], -10, 10);
+    response = std::clamp(v[4], -2, 2), pops = std::clamp(v[5], 0, 3), launch = v[6] ? std::clamp(v[6], 2000, 5500) : 0, open = v[7] != 0;
+}
+
+float steadyTorque(const EngineData& e, float rpm) {
+    if (e.electric) return std::min(e.torque, e.power / std::max(rpm * kPi / 30, 10.0f));
+    const auto &x = e.fillingRpm, &y = e.filling;
+    float fill = y.back();
+    if (rpm <= x.front()) fill = y.front();
+    else
+        for (size_t i = 1; i < x.size(); i++)
+            if (rpm < x[i]) {
+                fill = lerp(y[i - 1], y[i], (rpm - x[i - 1]) / (x[i] - x[i - 1]));
+                break;
+            }
+    // The turbochargers need exhaust gas: small ones and large engines have it early
+    const float ready = e.boost > 0.05f ? smoothstep(0.35f, 1.0f, rpm / (1500 + 900 * clamp(e.turbine / (0.0075f * std::max(e.displacement * 1000, 0.5f)), 0.6f, 2.6f))) : 0;
+    const float super = e.superBoost(rpm), gross = (1 + e.boost * ready + super) * e.air * fill;
+    return std::min(gross - e.dragConstant - e.dragPerRpm * rpm - super * gross * 0.06f, std::min(e.torque, e.power / std::max(rpm * kPi / 30, 10.0f)));
+}
+
+// ------------------------------------------------ another engine
+namespace {
+struct Swap {
+    int cylinders;
+    float litres, torque, ps, idle, limit, inertia, drag, dragPerRpm, boost, turboEnergy, turbine, mass; // mass: kg with everything on it
+    std::vector<float> rpm, filling;
+};
+const Swap& swapOf(int k) {
+    static const Swap list[] = {
+        {4, 1.998f, 400, 306, 780, 6800, 0.140f, 15.0f, 0.0062f, 1.45f, 1900, 0.0175f, 138, {600, 1000, 1500, 2000, 3000, 4000, 5000, 6200, 6800}, {0.80f, 0.87f, 0.92f, 0.95f, 0.98f, 1.00f, 0.99f, 0.93f, 0.84f}},
+        {6, 3.246f, 365, 343, 850, 8000, 0.201f, 21.3f, 0.0091f, 0, 3000, 0.0300f, 175, {600, 1000, 1500, 2000, 3000, 4000, 5000, 7900, 8000}, {0.609f, 0.678f, 0.748f, 0.809f, 0.906f, 0.970f, 1.0f, 0.922f, 0.713f}},
+        {6, 2.993f, 650, 510, 700, 7200, 0.190f, 20.0f, 0.0085f, 1.70f, 3500, 0.0385f, 187, {600, 1000, 2000, 3000, 4500, 5500, 6250, 7200}, {0.78f, 0.85f, 0.93f, 0.97f, 1.00f, 0.99f, 0.95f, 0.88f}},
+        {8, 4.951f, 530, 450, 750, 7300, 0.255f, 30.0f, 0.0105f, 0, 3000, 0.0300f, 198, {600, 1000, 1500, 2000, 3000, 4000, 4900, 6500, 7300}, {0.66f, 0.73f, 0.80f, 0.86f, 0.94f, 0.99f, 1.00f, 0.95f, 0.80f}},
+        {8, 3.993f, 800, 625, 720, 7000, 0.240f, 27.0f, 0.0098f, 1.45f, 4300, 0.0480f, 216, {600, 1000, 2000, 3000, 4500, 5500, 6300, 7000}, {0.78f, 0.85f, 0.93f, 0.98f, 1.00f, 0.99f, 0.95f, 0.87f}}};
+    return list[size_t(k - 1)];
+}
+void exchange(CarData& d, int k) {
+    const Swap& s = swapOf(k);
+    EngineData& e = d.engine;
+    const float before = 62 + e.displacement * 1000 * 36 + (e.boost > 0.05f ? 14.0f : 0.0f), more = s.mass - before; // kg
+    d.frontShare = (d.mass * d.frontShare + more * 0.93f) / (d.mass + more);
+    d.mass += more;
+    const float grow = s.torque / e.torque, turns = s.limit / e.limit;
+    e.cylinders = s.cylinders;
+    e.displacement = s.litres * 0.001f;
+    e.torque = s.torque, e.power = s.ps * 735.5f;
+    e.idle = s.idle, e.limit = s.limit, e.inertia = s.inertia;
+    e.dragConstant = s.drag, e.dragPerRpm = s.dragPerRpm;
+    e.boost = s.boost, e.turboEnergy = s.turboEnergy, e.turbine = s.turbine;
+    e.fillingRpm = s.rpm, e.filling = s.filling;
+    // As much air as the largest torque needs, with a little to spare
+    const float peak = s.boost > 0.05f ? 1 + s.boost * 0.97f : 1;
+    e.air = (s.torque + s.drag + s.dragPerRpm * 4500) / peak * 1.012f;
+    d.gearbox.converter *= grow;
+    d.gearbox.final *= clamp(turns, 0.85f, 1.25f) * (grow > 1.6f ? 0.86f : 1.0f); // longer behind an engine with much torque
+    if (d.topSpeed > 60 || s.ps > 300) d.topSpeed = 400 / 3.6f; // the limiter was in the old control unit
+}
+} // namespace
+
 CarData tuned(CarData d, const CarTuning& t) {
+    if (t[Tune::Swap] && !d.engine.electric) exchange(d, t[Tune::Swap]);
+    if (!d.engine.electric) {
+        // Forced induction
+        EngineData& e = d.engine;
+        const float litres = e.displacement * 1000;
+        const bool has = e.boost > 0.05f;
+        auto gain = [&](float torque, float power) { e.torque *= torque, e.power *= power, d.gearbox.converter *= torque; };
+        switch (t[Tune::Charger]) {
+            case 1:
+                e.super = has ? 0.32f : 0.58f;
+                has ? gain(1.07f, 1.06f) : gain(1.42f, 1.44f);
+                if (!has) e.air *= 1.03f;
+                d.mass += 19;
+                break;
+            case 2:
+                if (has) e.boost = (1 + e.boost) * 1.20f - 1, e.turboEnergy *= 1.9f, e.turbine *= 1.40f, gain(1.17f, 1.28f);
+                else e.boost = 0.82f, e.turboEnergy = 980 * litres, e.turbine = 0.0120f * litres, gain(1.52f, 1.62f), e.air *= 1.02f;
+                d.mass += has ? 6 : 26;
+                break;
+            case 3:
+                if (has) e.boost = (1 + e.boost) * 1.12f - 1, e.turboEnergy *= 1.15f, e.turbine *= 1.08f, gain(1.12f, 1.15f);
+                else e.boost = 0.62f, e.turboEnergy = 520 * litres, e.turbine = 0.0080f * litres, gain(1.44f, 1.44f), e.air *= 1.02f;
+                d.mass += has ? 8 : 33;
+                break;
+            default: break;
+        }
+        const bool pressed = e.boost > 0.05f || e.super > 0.05f;
+        const int cooler = t[Tune::Cooler];
+        if (cooler && pressed) { // colder air is denser
+            const float k = cooler == 1 ? 1.030f : 1.055f;
+            gain(k, k), e.air *= k;
+        }
+        d.mass += cooler == 2 ? 11.0f : (cooler == 1 ? 6.0f : 0.0f);
+        // The player's own programme
+        if (t[Tune::Ecu]) {
+            const EcuMap& m = t.ecu;
+            const float more = float(m.boost) * 0.01f;
+            float torque = 1, power = 1;
+            if (pressed) {
+                torque *= 1 + more * 0.62f, power *= 1 + more * 0.66f;
+                e.boost = e.boost > 0.05f ? std::max((1 + e.boost) * (1 + more * 0.62f) - 1, 0.1f) : 0;
+                e.super *= 1 + more;
+            }
+            const float spark = m.timing > 3 ? 0.027f - 0.012f * float(m.timing - 3) : 0.009f * float(m.timing), mix = 0.012f - sqr(float(m.mixture) - 3) * 0.00055f - 0.012f * float(m.mixture == 0);
+            torque *= 1 + spark * 0.9f + mix, power *= 1 + spark * 1.15f + mix;
+            gain(torque, power);
+            e.air *= 1 + spark + std::max(mix, -0.05f);
+            if (m.limit > 0) {
+                e.fillingRpm.push_back(e.limit + float(m.limit)), e.filling.push_back(e.filling.back() * (1 - float(m.limit) * 0.00016f));
+            }
+            e.limit += float(m.limit);
+            e.mixture = float(m.mixture) * 0.01f;
+            e.response = float(m.response) * 0.5f;
+            e.pops = m.pops;
+            e.strain = std::max(m.strain() - 0.16f * float(cooler), 0.0f);
+            e.launch = float(m.launch);
+            if (m.launch) d.launch = true;
+            if (m.open && d.topSpeed > 40) d.topSpeed = 400 / 3.6f;
+        }
+        switch (t[Tune::Gearbox]) {
+            case 1: d.gearbox.final *= 1.13f; break;
+            case 2: d.gearbox.shiftTime *= 0.55f, d.gearbox.efficiency = std::min(d.gearbox.efficiency + 0.008f, 0.97f); break;
+            case 3: { // seven gears close to each other
+                const float first = d.gearbox.gears.front() * 0.80f, last = d.gearbox.gears.back() * 1.02f;
+                d.gearbox.gears.clear();
+                for (int i = 0; i < 7; i++) {
+                    const float u = float(i) / 6;
+                    d.gearbox.gears.push_back(first * std::pow(last / first, u * (1.12f - 0.12f * u)));
+                }
+                d.gearbox.shiftTime = 0.055f;
+                d.gearbox.efficiency = std::min(d.gearbox.efficiency + 0.015f, 0.97f);
+                d.mass -= 14;
+                break;
+            }
+            default: break;
+        }
+    }
     // Engine: turbo engines gain far more than others
     const bool turbo = d.engine.boost > 0.05f && !d.engine.electric;
     static const float strongTurbo[] = {1, 1.14f, 1.26f, 1.42f}, strong[] = {1, 1.04f, 1.08f, 1.15f};

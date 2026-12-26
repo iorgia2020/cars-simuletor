@@ -59,11 +59,11 @@ struct UiContext { // what the pages show and change
 class UIManager {
 public:
     enum class Page { None, Main, Pause, Places, Car, World, Settings, Graphics, View, Sound, Driving, Controls, Keys, Wheel, Credits, Quit,
-                      Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer, Tune, Collection, Map, Workshop };
+                      Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer, Tune, Collection, Map, Workshop, Ecu };
     enum class Side { Free, Front, Flank, Wheel, Rear, Cabin }; // from where the car is seen while its parts are chosen
     enum class Event { Drive, Resume, Place, MainMenu, Reset, Quit, Screen, Graphics, Weather, Moved, Accepted, Back,
                        Career, Free, NewCareer, Traded, Look, Job, CancelJob, Navigate, StopNavigation,
-                       Bought, RepairHere, ToDealer, ToWorkshop, ToFuel };
+                       Bought, RepairHere, ToDealer, ToWorkshop, ToFuel, Saved };
 
     void init(Device& device, GraphicsPipeline& pipelines);
     void destroy() { m_draw.destroy(); }
@@ -115,6 +115,9 @@ private:
     void tunePage(UiContext& c, float x, float y, float w, float bottom);
     void tunePanel(const CarOffer& o, const CarTuning& now, double cost);
     void paintRow(const std::string& id, int& paint);
+    void ecuPage(UiContext& c, float x, float y, float w, float bottom);
+    void curves(const CarOffer& o, const CarTuning& now, const CarTuning& then);
+    int m_ecuName = 0, m_response = 2;
     int m_offer = 0, m_paint = 0, m_own = -1, m_tryPaint = 0, m_tryLeather = 0, m_tryCar = -1;
     CarTuning m_try;
     Side m_side = Side::Free;

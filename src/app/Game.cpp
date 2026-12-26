@@ -323,6 +323,7 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
                 save();
                 if (m_state == State::Shop && m_shopKind == 2) order(2);
                 break;
+            case Event::Saved: save(); break;
             case Event::Bought: bought(); break;
             case Event::RepairHere: order(1); break;
             case Event::ToDealer:
@@ -534,6 +535,7 @@ void Game::sound(float dt) {
     for (int i = 0; i < 4; i++) s.wheel[i] = place(p.wheel[i].centre);
     s.programme = m_settings.driving.programme;
     s.exhaust = m_shown.tuning[Tune::Exhaust];
+    s.voice = m_voice;
     s.horn = m_running && m_controls.held(Action::Horn);
     s.indicator = m_vehicle.indicatorSide() != 0;
     s.indicatorLit = m_vehicle.indicatorLit();

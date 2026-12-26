@@ -214,6 +214,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
         }
         case Page::Tune: tunePage(c, x, y, w, bottom); break;
         case Page::Workshop: workshopPage(c, x, y, w, bottom); break;
+        case Page::Ecu: ecuPage(c, x, y, w, bottom); break;
         case Page::Collection: collection(c, x, y, w, bottom); break;
         case Page::Sell: {
             m_own = std::clamp(m_own, 0, int(g.cars().size()) - 1);
@@ -499,8 +500,17 @@ void UIManager::tunePage(UiContext& c, float x, float y, float w, float bottom) 
     place(Tune::Diffuser, Side::Rear);
     place(Tune::Tips, Side::Rear);
     m_menu.heading(tr("ΕΠΙΔΟΣΕΙΣ", "PERFORMANCE"));
+    place(Tune::Swap, Side::Front);
     place(Tune::Engine, Side::Free);
+    place(Tune::Charger, Side::Front);
+    place(Tune::Cooler, Side::Front);
     place(Tune::Exhaust, Side::Rear);
+    place(Tune::Ecu, Side::Free);
+    if (m_try[Tune::Ecu]) {
+        if (m_menu.button(tr("Γράψε το πρόγραμμα του ECU", "Write the ECU programme"), m_try.ecu == EcuMap() ? tr("όπως του εργοστασίου", "as from the factory") : tr("δικό σου", "your own"))) to(Page::Ecu);
+        seen(Side::Free);
+    }
+    place(Tune::Gearbox, Side::Free);
     place(Tune::Tyres, Side::Wheel);
     place(Tune::Brakes, Side::Wheel);
     place(Tune::Height, Side::Flank);
@@ -519,6 +529,7 @@ void UIManager::tunePage(UiContext& c, float x, float y, float w, float bottom) 
     }
     m_leather = m_side == Side::Cabin;
     look = {q.id, m_tryPaint, m_tryLeather, m_try, q.damage};
+    if (m_side == Side::Free && !o.electric) curves(o, q.tuning, m_try);
     if (!m_leather) tunePanel(o, q.tuning, g.career() && !same() ? cost() : -1);
 }
 
@@ -563,6 +574,105 @@ void UIManager::workshopPage(UiContext& c, float x, float y, float w, float bott
     m_menu.gap(8);
     if (m_menu.button(tr("Φύγε", "Leave"), " ")) send(Event::Resume);
     look = {q.id, q.paint, q.leather, q.tuning, q.damage};
+}
+
+// Torque and power over the engine speed: before and after
+void UIManager::curves(const CarOffer& o, const CarTuning& now, const CarTuning& then) {
+    const float s = m_s, w = 620 * s, h = 400 * s, x = m_w - w - 90 * s, y = 170 * s;
+    const EngineData a = tuned(o.data, now).engine, b = tuned(o.data, then).engine;
+    if (m_w < 1500 * s || a.electric) return;
+    m_draw.noClip();
+    m_draw.box(x, y, w, h, kPanel, 14 * s);
+    const float left = x + 62 * s, right = x + w - 62 * s, top = y + 74 * s, low = y + h - 48 * s, last = std::ceil(std::max(a.limit, b.limit) / 1000) * 1000;
+    float nm = 100, ps = 50;
+    struct Best { float torque = 0, atT = 0, power = 0, atP = 0; } best[2];
+    for (int k = 0; k < 2; k++) {
+        const EngineData& e = k ? b : a;
+        for (float n = 1000; n <= e.limit; n += 50) {
+            const float t = std::max(steadyTorque(e, n), 0.0f), p = t * n * kPi / 30 / 735.5f;
+            if (t > best[k].torque) best[k].torque = t, best[k].atT = n;
+            if (p > best[k].power) best[k].power = p, best[k].atP = n;
+        }
+        nm = std::max(nm, best[k].torque), ps = std::max(ps, best[k].power);
+    }
+    nm = std::ceil(nm * 1.08f / 50) * 50, ps = std::ceil(ps * 1.08f / 50) * 50;
+    for (int i = 0; i <= 4; i++) {
+        const float gy = lerp(low, top, float(i) / 4);
+        m_draw.box(left, gy, right - left, 1 * s, Colour{1, 1, 1, i ? 0.08f : 0.25f});
+        m_draw.text(Font::Text, 15 * s, left - 10 * s, gy - 7 * s, format("%.0f", double(nm * float(i) / 4)), kSoft, Align::Right);
+        m_draw.text(Font::Text, 15 * s, right + 10 * s, gy - 7 * s, format("%.0f", double(ps * float(i) / 4)), kAccent);
+    }
+    for (float n = 1000; n <= last; n += 1000) m_draw.text(Font::Text, 15 * s, lerp(left, right, n / last), low + 12 * s, format("%.0f", double(n / 1000)), kFaint, Align::Centre);
+    m_draw.text(Font::Text, 16 * s, left - 44 * s, y + 24 * s, tr("Ροπή, Nm", "Torque, Nm"), kSoft);
+    m_draw.text(Font::Text, 16 * s, right + 44 * s, y + 24 * s, tr("Ισχύς, PS", "Power, PS"), kAccent, Align::Right);
+    m_draw.text(Font::Text, 15 * s, (left + right) / 2, y + h - 20 * s, tr("στροφές × 1000", "rpm × 1000"), kFaint, Align::Centre);
+    for (int k = 0; k < 2; k++) {
+        const EngineData& e = k ? b : a;
+        Vec2 oldT, oldP;
+        for (float n = 1000; n <= e.limit + 1; n += 100) {
+            const float t = std::max(steadyTorque(e, n), 0.0f), p = t * n * kPi / 30 / 735.5f, px = lerp(left, right, n / last);
+            const Vec2 qt{px, lerp(low, top, t / nm)}, qp{px, lerp(low, top, p / ps)};
+            if (n > 1000) {
+                m_draw.line(oldT.x, oldT.y, qt.x, qt.y, (k ? 3.0f : 2.0f) * s, k ? kWhite : kWhite.fade(0.28f));
+                m_draw.line(oldP.x, oldP.y, qp.x, qp.y, (k ? 3.0f : 2.0f) * s, k ? kAccent : kAccent.fade(0.32f));
+            }
+            oldT = qt, oldP = qp;
+        }
+    }
+    m_draw.text(Font::Strong, 21 * s, (left + right) / 2, y + 22 * s, format("%.0f PS  ·  %.0f Nm", double(best[1].power), double(best[1].torque)), kWhite, Align::Centre);
+    m_draw.text(Font::Text, 15 * s, (left + right) / 2, y + 48 * s, format("%.0f rpm  ·  %.0f rpm", double(best[1].atP), double(best[1].atT)), kFaint, Align::Centre);
+}
+
+void UIManager::ecuPage(UiContext& c, float x, float y, float w, float bottom) {
+    GarageSystem& g = c.garage;
+    m_own = std::clamp(m_own < 0 ? g.activeIndex() : m_own, 0, int(g.cars().size()) - 1);
+    OwnedCar& q = g.cars()[size_t(m_own)];
+    const CarOffer& o = g.catalogue().get(q.id);
+    title(tr("Πρόγραμμα ECU", "ECU programme"));
+    m_menu.area(x, y, w, bottom);
+    EcuMap& m = m_try.ecu;
+    const EngineData e = tuned(o.data, m_try).engine;
+    const bool pressed = e.boost > 0.05f || e.super > 0.05f;
+    auto value = [&](const std::string& name, int& v, int lo, int hi, int step, const std::function<std::string(float)>& text) {
+        float f = float(v);
+        m_menu.slider(name, f, float(lo), float(hi), float(step), text);
+        v = int(std::lround(f));
+    };
+    auto sign = [](const char* unit) { return [unit](float v) { return v == 0 ? std::string("0") : format("%+.0f%s", double(v), unit); }; };
+    m_menu.heading(tr("ΧΑΡΤΗΣ", "MAP"));
+    if (pressed) value(tr("Πίεση υπερπλήρωσης", "Boost pressure"), m.boost, -20, 30, 2, [&](float v) { return format("%+.0f %%   %.2f bar", double(v), double(e.boost + e.super)); });
+    value(tr("Ανάφλεξη", "Ignition timing"), m.timing, -4, 6, 1, sign("°"));
+    value(tr("Μείγμα βενζίνης", "Petrol in the mixture"), m.mixture, -10, 10, 1, [](float v) { return (v == 0 ? std::string("0") : format("%+.0f %%", double(v))) + (v < -2 ? tr("   φτωχό", "   lean") : (v > 5 ? tr("   πλούσιο", "   rich") : "")); });
+    value(tr("Κόφτης στροφών", "Rev limiter"), m.limit, -500, 800, 100, [&](float) { return format("%.0f rpm", double(e.limit)); });
+    m_menu.choice(tr("Απόκριση γκαζιού", "Throttle response"), m_response = m.response + 2, {tr("πολύ απαλή", "very soft"), tr("απαλή", "soft"), tr("εργοστασίου", "factory"), tr("γρήγορη", "quick"), tr("αγωνιστική", "racing")});
+    m.response = m_response - 2;
+    m_menu.choice(tr("Σκασίματα στην εξάτμιση", "Pops and bangs"), m.pops, {tr("χωρίς", "none"), tr("λίγα", "a few"), tr("πολλά", "many"), tr("δυνατά", "loud")});
+    int hold = m.launch ? (m.launch - 2000) / 500 + 1 : 0;
+    m_menu.choice(tr("Launch control", "Launch control"), hold, {tr("εργοστασίου", "factory"), "2000 rpm", "2500 rpm", "3000 rpm", "3500 rpm", "4000 rpm", "4500 rpm", "5000 rpm"});
+    m.launch = hold ? 1500 + hold * 500 : 0;
+    m_menu.toggle(tr("Κόφτης ταχύτητας", "Speed limiter"), m.open, tr("μένει", "stays"), tr("χωρίς", "removed"));
+    const float hot = tuned(o.data, m_try).engine.strain;
+    m_menu.bar(tr("Καταπόνηση κινητήρα", "Strain on the engine"), hot, 0, 1);
+    if (hot > 0.25f) m_menu.note(hot > 0.55f ? tr("Με πατημένο γκάζι ο κινητήρας θα βράσει. Βάλε intercooler ή χαμήλωσε πίεση και ανάφλεξη.", "At full throttle the engine will boil. Fit an intercooler or lower boost and timing.") : tr("Ζεσταίνεται περισσότερο όταν τον πιέζεις για ώρα.", "It gets hotter when you push it for long."));
+    m_menu.heading(tr("ΤΑ ΠΡΟΓΡΑΜΜΑΤΑ ΣΟΥ", "YOUR PROGRAMMES"));
+    static const char* const names[2][8] = {{"Δρόμος", "Πίστα", "Ντριφτ", "Οικονομία", "Βροχή", "Κόντρα", "Βουνό", "Ταξίδι"}, {"Road", "Track", "Drift", "Economy", "Rain", "Drag", "Mountain", "Journey"}};
+    std::vector<std::string> list(std::begin(names[Language::now]), std::end(names[Language::now]));
+    m_menu.choice(tr("Όνομα", "Name"), m_ecuName, list);
+    auto& all = g.presets();
+    const std::string name = list[size_t(m_ecuName)];
+    if (m_menu.button(tr("Αποθήκευσε αυτό το πρόγραμμα", "Save this programme"), name)) {
+        auto at = std::find_if(all.begin(), all.end(), [&](const EcuPreset& p) { return p.name == name; });
+        if (at == all.end()) all.push_back({name, m});
+        else at->map = m;
+        message(tr("Αποθηκεύτηκε: ", "Saved: ") + name, 2);
+        send(Event::Accepted), send(Event::Saved);
+    }
+    for (const EcuPreset& p : all)
+        if (m_menu.button(tr("Φόρτωσε: ", "Load: ") + p.name, p.map == m ? tr("ενεργό", "in use") : format("%+d %%  ·  %+d°", p.map.boost, p.map.timing))) m = p.map;
+    if (m_menu.button(tr("Επαναφορά εργοστασίου", "Back to the factory map"), " ")) m = EcuMap();
+    if (m_menu.button(tr("Τέλος, πίσω στα εξαρτήματα", "Done, back to the parts"), " ")) m_next = Page::None;
+    look = {q.id, m_tryPaint, m_tryLeather, m_try, q.damage};
+    curves(o, q.tuning, m_try);
 }
 
 void UIManager::tunePanel(const CarOffer& o, const CarTuning& now, double cost) { // what the parts change

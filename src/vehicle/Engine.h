@@ -17,6 +17,15 @@ struct EngineData {
     bool electric = false;
     float recovery = 0; // electric: Nm against the movement without the pedal
     float boost = 1.7f, turboEnergy = 5600, turbine = 0.011f;
+    // From the workshop (garage/CarTuning.cpp)
+    int cylinders = 0;        // of another engine; 0: the one from the factory
+    float super = 0;          // bar of a mechanical supercharger at high engine speed; it needs no time, but power
+    float response = 0;       // of the pedal: 1 as quick as possible, -1 soft
+    float mixture = 0;        // share of petrol more or less than usual
+    float strain = 0;         // how much hotter it runs under load than from the factory, 0..1
+    float launch = 0;         // rpm that are held before the start, 0: as the car has it
+    int pops = 0;             // the control unit leaves petrol for the exhaust: 0 no .. 3 much
+    float superBoost(float rpm) const { return super * clamp(rpm / (limit * 0.62f), 0.12f, 1.05f); }
     void read(const Ini& ini);
 };
 
@@ -33,6 +42,7 @@ public:
     float torque() const { return m_torque; } // at the crankshaft, Nm, now
     float demand() const { return m_demand; } // the same without the reduction of a gear change
     float speed = 0;                          // rad/s, moved by the drive train
+    float cold = 0;                           // 1: just started in the morning, idles faster
 
     bool running() const { return m_running; }
     bool cranking() const { return m_cranking; }

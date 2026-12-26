@@ -8,6 +8,17 @@ struct SoundVolumes {
     float master = 1, engine = 1, car = 1, world = 1, menu = 1;
 };
 
+struct EngineVoice { // what makes one engine sound different from another one
+    int cylinders = 6;
+    float litres = 3, limit = 7200;
+    float recorded = 1;  // how much of the recording stays as it is
+    bool diesel = false;
+    float super = 0, turbo = 1.7f, big = 0; // bar of a supercharger, of the turbochargers; big: one large turbocharger
+    bool openValve = false; // the blow-off valve lets the air out into the open
+    int pops = 0;        // from the control unit
+    uint32_t seed = 0;
+};
+
 struct AudioScene {
     bool drives = false;   // the car moves; otherwise its sounds fade out
     bool preview = false;  // the page with the volumes is open: the car stays audible
@@ -18,6 +29,7 @@ struct AudioScene {
     Vec3 front, rear, wheel[4];
     // Car
     int programme = 1;
+    EngineVoice voice;
     int exhaust = 0; // 0 as from the factory, 1 sports, 2 titanium
     bool horn = false, indicator = false, indicatorLit = false;
     // Surroundings

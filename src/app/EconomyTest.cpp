@@ -85,7 +85,7 @@ int testEconomy() {
         check("no parts cost nothing", tunePrice(a, a, m4) == 0);
         for (int k = 0; k < kTunes; k++) all[Tune(k)] = int(tunePlace(Tune(k)).options.size()) - 1;
         double sum = tunePrice(a, all, m4);
-        check("all parts have a price, taking them off is free", sum > 30000 && sum < 60000 && tunePrice(all, a, m4) == 0);
+        check("all parts have a price, taking them off is free", sum > 60000 && sum < 125000 && tunePrice(all, a, m4) == 0);
         check("parts are never worth more than they cost", tuneWorth(all, m4) < sum * 0.5);
         const CarData fast = tuned(m4, all);
         check("a stronger engine, better tyres, lower, pressed down by the air", fast.engine.power > m4.engine.power * 1.4f && fast.axle[0].tyre.gripY > m4.axle[0].tyre.gripY * 1.1f && fast.lower > 0.03f && fast.axle[1].lift < -0.2f);
@@ -99,12 +99,16 @@ int testEconomy() {
         }
         g.active().tuning[Tune::Engine] = 2;
         g.active().tuning[Tune::Height] = 3;
+        g.active().tuning[Tune::Ecu] = 1;
+        g.active().tuning.ecu.boost = 12, g.active().tuning.ecu.timing = 3, g.active().tuning.ecu.pops = 2, g.active().tuning.ecu.launch = 3500;
+        g.presets() = {{"Πίστα", g.active().tuning.ecu}};
         Ini file;
         g.save(file);
         GarageSystem other;
         other.init(cars);
         other.load(file);
         check("parts are saved with the car", other.active().tuning == g.active().tuning);
+        check("the programmes of the control unit are saved", other.presets().size() == 1 && other.presets()[0].name == "Πίστα" && other.presets()[0].map == g.presets()[0].map);
         g.active().tuning = CarTuning();
     }
     // Challenges
