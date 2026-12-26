@@ -130,8 +130,10 @@ struct Lat {
     std::vector<float> deck; /* height of a bridge overhead, else 1e9 */
     std::vector<float> side; // distance to the border of a bridge at the same height, 9: none
     std::vector<int> ne;
-    std::vector<uint8_t> hole, flat;
-    std::vector<std::pair<int, float>> fz;
+    std::vector<uint8_t> hole, flat; // hole: 1 nothing here (inside of a tunnel), 2 under the end of a bridge, 4 mouth of a tunnel
+    std::unordered_map<int, float> lid; // for the mouths: height of the ground above them
+    bool open(int p, int q, int r) const; // no ground between these three points of the grid
+    float top(int k) const { auto i = lid.find(k); return i == lid.end() ? z[k] : i->second; }
     Houses houses;
     std::vector<Lot> lots;
     std::vector<Station> stations;

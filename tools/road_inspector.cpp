@@ -3,6 +3,7 @@
 // low bridges, ground inside of tunnels, missing markings, roads that end nowhere and places where traffic would be trapped.
 //
 //   road_inspector <greece.map> <report folder> [-r x0 z0 x1 z1] [-t threads] [-s] [-v fault]
+//   -d   x z radius: lists the roads there and does nothing else
 //   -r   only this rectangle (metres, as in the game), -s without the squares (network and profiles only)
 //
 // The program has no dependencies on Windows or the engine: see tools/build_inspector.sh
@@ -599,7 +600,8 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
         int steps = std::max(1, int(best / 0.4f));
         for (int s = 0; s <= steps; s++) {
             V3 q = p[a] + (p[b] - p[a]) * (float(s) / float(steps));
-            obstacle(q.x, q.z, y0, y1, t < rails ? RAIL_ON_ROAD : HOUSE_ON_ROAD, 0);
+            const bool slope = std::fabs(n.y) > 0.1f; // of the ground: its height is only that of the point
+            obstacle(q.x, q.z, slope ? q.y : y0, slope ? q.y : y1, t < rails ? RAIL_ON_ROAD : HOUSE_ON_ROAD, 0);
         }
     }
     for (auto& [kind, list] : c.inst) {
@@ -651,8 +653,8 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
                 }
             }
             float h = L.bil(L.z, x, z);
-            int k = (int(z / 2 + 0.5f) + m) * L.N + int(x / 2 + 0.5f) + m;
-            bool open = L.hole[size_t(k)] & 1;
+            const int first = (int(z / 2) + m) * L.N + int(x / 2) + m, across = first + L.N + 1, third = x / 2 - std::floor(x / 2) >= z / 2 - std::floor(z / 2) ? first + 1 : first + L.N;
+            const bool open = L.open(first, across, third) || (L.hole[size_t(first)] | L.hole[size_t(across)] | L.hole[size_t(third)]) & 4; // the mouth of a tunnel is measured with the triangles
             if (!open && h > v.y + 0.30f && h < v.y + (bridge ? 3.0f : 3.3f)) tell(GROUND_IN_THE_WAY, v.edge, x, z, h - v.y, bridge ? 1 : 0);
         }
     }
@@ -798,15 +800,54 @@ int main(int count, char** a) {
     }
     Inspector p;
     bool squares = true;
+    double look[3] = {0, 0, 0};
     for (int i = 3; i < count; i++) {
         std::string s = a[i];
         if (s == "-r" && i + 4 < count) p.x0 = atof(a[i + 1]), p.z0 = atof(a[i + 2]), p.x1 = atof(a[i + 3]), p.z1 = atof(a[i + 4]), i += 4;
         else if (s == "-t" && i + 1 < count) p.threads = atoi(a[++i]);
         else if (s == "-s") squares = false;
+        else if (s == "-d" && i + 3 < count) look[0] = atof(a[i + 1]), look[1] = atof(a[i + 2]), look[2] = atof(a[i + 3]), i += 3;
     }
     if (!p.open(a[1])) {
         fprintf(stderr, "cannot open %s\n", a[1]);
         return 1;
+    }
+    if (look[2] > 0) {
+        std::vector<Edge> E;
+        const float r = float(look[2]);
+        const int ox = int(look[0]), oz = int(look[1]);
+        p.core.edges_in(ox, oz, -r, -r, r, r, E);
+        Terrain ground(&p.core, ox - 400, oz - 400, ox + 400, oz + 400);
+        for (const Edge& e : E) {
+            printf("%u %s class %d%s%s%s%s level %d half %.1f nodes %u %u length %.0f:", e.id, p.name(e.id).c_str(), e.cls, e.fl & F_BRIDGE ? " bridge" : "", e.fl & F_TUNNEL ? " tunnel" : "", e.fl & F_LINK ? " link" : "", e.fl & F_ONEWAY ? " oneway" : "", e.lev, double(e.hw), e.a, e.b, double(e.len_));
+            for (size_t k = 0; k < e.p.size(); k += std::max<size_t>(1, (e.p.size() - 1) / 5)) printf(" (%.0f %.0f %.1f/%.1f)", double(e.p[k].x), double(e.p[k].z), double(e.p[k].y), double(ground.dem(ox + double(e.p[k].x), oz + double(e.p[k].z))));
+            printf("\n");
+        }
+        // The grid along the tunnels: height above the road / distance to the border of a road on the ground / hole
+        Lat L;
+        E.clear();
+        p.core.edges_in(ox - 128, oz - 128, -60, -60, 316, 316, E);
+        L.fill(&p.core, ox - 128, oz - 128, 256, 2, 8, E, true);
+        for (const Edge& e : E) {
+            if (!(e.fl & F_TUNNEL) || e.x0 > 128 + r || e.x1 < 128 - r || e.z0 > 128 + r || e.z1 < 128 - r) continue;
+            printf("%u:\n", e.id);
+            for (float at = 0; at <= e.len_; at += 2) {
+                size_t k = 0;
+                while (k + 2 < e.p.size() && e.s[k + 1] < at) k++;
+                V3 d = e.p[k + 1] - e.p[k], q = e.p[k] + d * ((at - e.s[k]) / std::max(e.s[k + 1] - e.s[k], 1e-3f));
+                float l = std::max(std::hypot(d.x, d.z), 1e-3f);
+                printf("%5.0f m", double(at));
+                for (int w = -2; w <= 2; w++) {
+                    float x = q.x - d.z / l * e.hw * 0.5f * float(w), z = q.z + d.x / l * e.hw * 0.5f * float(w);
+                    int i = int(x / 2 + 8.5f), j = int(z / 2 + 8.5f);
+                    if (i < 0 || j < 0 || i >= L.N || j >= L.N) continue;
+                    size_t c = size_t(j) * size_t(L.N) + size_t(i);
+                    printf("  %5.1f/%5.1f/%d", double(L.z[c] - q.y), double(L.sd[c]), int(L.hole[c]));
+                }
+                printf("\n");
+            }
+        }
+        return 0;
     }
     auto start = std::chrono::steady_clock::now();
     p.profiles();

@@ -247,7 +247,8 @@ void RivalSystem::settle(Rival& r, float dt) {
             const GroundHit h = m_physics->ray({p.x, double(guess) + 1.2, p.z}, {0, -4, 0}, false);
             if (h.hit && h.distance > 0.3f) return guess + 1.2f - h.distance;
         }
-        return float(m_world->surface(p.x, p.z).height);
+        const float ground = float(m_world->surface(p.x, p.z).height);
+        return ground == ground ? ground : guess; // inside of a tunnel there is no ground
     };
     const bool own = r.body == UINT32_MAX; // its own body must not be in the way of the ray
     const float a = height(middle + f * (r.base * 0.5f), r.height + (r.placed ? dot(r.forward, {0, 1, 0}) * r.base * 0.5f : 0), r.placed && own), b = height(middle - f * (r.base * 0.5f), r.height - (r.placed ? dot(r.forward, {0, 1, 0}) * r.base * 0.5f : 0), r.placed && own);

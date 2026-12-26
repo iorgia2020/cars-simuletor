@@ -197,6 +197,16 @@ Surface groundSurface(WorldVertex i) {
                 bump = lerp(bump, float3(0, 0, 1), y * city);
                 roughness = lerp(roughness, 0.84, y);
             }
+            float hold = pavement > 0.01 ? smoothstep(0.24, 0.34, slope) * (1 - smoothstep(pavement + 4, pavement + 9, toRoad)) : 0;
+            if (hold > 0.01) { // a wall of concrete holds the ground beside a street that goes down
+                float2 wall = abs(wn.x) > abs(wn.z) ? float2(q.y, height) : float2(q.x, height), wx = ddx(wall), wy = ddy(wall), panel;
+                float3 a = gTex[tex(T_CONCRETE)].SampleGrad(sWrap, wall / 2.7, wx / 2.7, wy / 2.7).rgb / mean_concrete_a, b = gTex[tex(T_CONCRETE)].SampleGrad(sWrap, wall / 11 + 0.4, wx / 11, wy / 11).rgb / mean_concrete_a;
+                float line_ = joints(wall, float2(2.4, 1.2), 0.015, panel), stain = gTex[tex(T_CONCRETE)].SampleGrad(sWrap, wall * float2(0.45, 0.04), wx * float2(0.45, 0.04), wy * float2(0.45, 0.04)).g / mean_concrete_a.g;
+                float3 c = float3(0.33, 0.32, 0.30) * lerp(a, a * b, 0.6) * lerp(0.72, 1.05, saturate(stain * 0.8)) * lerp(0.93, 1.04, hash21(panel)) * (1 - 0.4 * line_ * close);
+                colour = lerp(colour, c, hold);
+                bump = lerp(bump, float3(0, 0, 1), hold);
+                roughness = lerp(roughness, 0.86, hold);
+            }
         }
     } else { // kilometres away
         colour = lerp(s * (0.80 + 0.40 * middle.r * wide.g + 0.1), lum(s) * float3(1.05, 1.0, 0.92), steep * 0.4);

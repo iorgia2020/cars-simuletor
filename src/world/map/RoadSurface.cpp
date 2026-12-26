@@ -62,7 +62,14 @@ static float smin(float a, float b, float k) {
 
 V3 Lat::normal(int i, int j) const {
     int a = std::max(i - 1, 0), b = std::min(i + 1, N - 1), c = std::max(j - 1, 0), d = std::min(j + 1, N - 1);
-    return norm({(z[j * N + a] - z[j * N + b]) / ((b - a) * st), 1, (z[c * N + i] - z[d * N + i]) / ((d - c) * st)});
+    const int k = j * N + i;
+    auto h = [&](int q) { return ((hole[q] ^ hole[k]) & 4) && std::fabs(z[q] - z[k]) > 2.6f ? z[k] : z[q]; }; // the mouth of a tunnel is no slope
+    return norm({(h(j * N + a) - h(j * N + b)) / ((b - a) * st), 1, (h(c * N + i) - h(d * N + i)) / ((d - c) * st)});
+}
+
+bool Lat::open(int p, int q, int r) const {
+    const int h = (hole[p] & 3 ? 1 : 0) + (hole[q] & 3 ? 1 : 0) + (hole[r] & 3 ? 1 : 0);
+    return h == 3 || (h && sd[p] >= 0 && sd[q] >= 0 && sd[r] >= 0 && (hole[p] | hole[q] | hole[r]) & 1);
 }
 
 float Lat::bil(const std::vector<float>& f, float x, float y) const {
@@ -105,7 +112,7 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
         float z, s, end; // height of its road, distance to its border, distance to the end that joins the ground
         bool past;
     };
-    std::vector<Above> over, under;
+    std::vector<Above> over, under, fz; // fz: the first metres inside of a tunnel
     struct Claim { // one of the roads that want a point of the grid
         int edge;
         float a, lat, along, z, v;
@@ -243,11 +250,11 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
                         bool g0 = q.s < 6 && chk(g.a), g1 = q.s > g.len_ - 6 && chk(g.b);
                         over.push_back({k, e, q.z, s, g0 ? q.s : (g1 ? g.len_ - q.s : 99.f), q.past});
                     }
-                } else if (s < 1.0f && !q.past) {
+                } else if (s < 2.4f && !q.past) {
                     float se = std::min(q.s, g.len_ - q.s);
                     if (se < 4.6f && chk(q.s < g.len_ * .5f ? g.a : g.b))
-                        fz.push_back({k, q.z - .03f});
-                    else
+                        fz.push_back({k, e, q.z, s, se, false});
+                    else if (s < 1.0f)
                         under.push_back({k, e, q.z, s, se, false});
                 }
             }
@@ -445,8 +452,15 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
             for (size_t q = 0; q < js.size(); q++) z[js[q]] = t[q];
         }
     }
-    for (auto& q : fz)
-        if (!(sd[q.first] < 2.9f && z[q.first] - q.second > 2.6f)) z[q.first] = q.second; // the first metres inside a tunnel stay level with the road
+    for (auto& q : fz) {
+        if (q.s > 1.0f && (sd[q.k] < 1.5f && z[q.k] - q.z < 4.5f)) continue; // a street beside the mouth
+        const bool high = z[q.k] - q.z > 2.6f;
+        if (!(sd[q.k] < 2.9f && high) || q.end < 2.9f) { // the first metres inside a tunnel stay level with the road
+            if (high) lid.emplace(q.k, z[q.k]), hole[q.k] |= 4;
+            z[q.k] = q.z - .03f;
+        } // otherwise a road passes right above
+        else if (q.s < 1.0f) under.push_back(q);
+    }
     for (const Above& q : under) {
         float up = z[q.k] - q.z;
         if (up > 7.2f || up < -3.f) continue;
@@ -792,7 +806,7 @@ static void deck(Cell& c, const Core* core, const Lat& L, const std::vector<Edge
         for (int w = -2; w <= 2; w++) {
             V3 q = p + m * (W * .31f * w);
             int k = ((int)std::floor(q.z / L.st + .5f) + L.m) * L.N + (int)std::floor(q.x / L.st + .5f) + L.m;
-            if (k >= 0 && k < L.N * L.N && !(L.hole[k] & 1) && L.z[k] - q.y > 3) r = std::min(r, L.z[k] - q.y - .4f);
+            if (k >= 0 && k < L.N * L.N && !(L.hole[k] & 1) && L.top(k) - q.y > 3) r = std::min(r, L.top(k) - q.y - .4f);
         }
         return std::max(r, 3.3f);
     };
@@ -930,7 +944,11 @@ static void deck(Cell& c, const Core* core, const Lat& L, const std::vector<Edge
                     bool clear = true;
                     for (float o = W + .2f; o <= wide[w] + .3f; o += .4f) {
                         V3 v = p + m * (w ? o : -o);
-                        if (L.bil(L.sd, v.x, v.z) < .2f && L.bil(L.z, v.x, v.z) < p.y + 5.5f) clear = false;
+                        {
+                            const int k = ((int)std::floor(v.z / L.st + .5f) + L.m) * L.N + (int)std::floor(v.x / L.st + .5f) + L.m;
+                            const bool over = k >= 0 && k < L.N * L.N && (L.hole[k] & 4);
+                            if (!over && L.bil(L.sd, v.x, v.z) < .2f && L.bil(L.z, v.x, v.z) < p.y + 5.5f) clear = false;
+                        }
                         for (int g : others) {
                             Near r = closest(E[g], v.x, v.z);
                             if (r.d < E[g].hw + .4f && std::fabs(r.z - p.y) < 5) clear = false;
@@ -938,8 +956,15 @@ static void deck(Cell& c, const Core* core, const Lat& L, const std::vector<Edge
                     }
                     if (clear) break;
                 }
+            auto ground = [&](V3 v) { // above the mouth
+                const int i = (int)(clampf(v.x / L.st + L.m, 0, L.N - 1.001f) + .5f), j = (int)(clampf(v.z / L.st + L.m, 0, L.N - 1.001f) + .5f);
+                return L.top(j * L.N + i);
+            };
             V3 back = l.p[q] - f * 3.f;
-            float O = wide[1], U = wide[0], H = clampf(L.bil(L.z, back.x, back.z) - p.y + 1, roof + .5f, 8.4f);
+            float O = wide[1], U = wide[0], high = -1e9f;
+            for (float w : {-W, 0.f, W})
+                for (float o : {0.f, 2.5f}) high = std::max(high, ground(back + m * w - f * o));
+            float H = clampf(high - p.y + 1, roof + .5f, 8.4f);
             auto P = [&](float x, float y) { return p + m * x + up * y; };
             auto Q = [&](V3 a, V3 b, V3 cc, V3 d) {
                 V3 nn = norm(cross(d - a, b - a));
@@ -1093,11 +1118,45 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
     auto ptc = [&](Mesh& g, int i) { return V3{g.v[i * 3], g.v[i * 3 + 1], g.v[i * 3 + 2]}; };
     auto tri = [&](int p, int q, int r) {
         int v[3] = {p, q, r};
-        int h = 0;
-        for (int k : v) h += (L.hole[k] & 3) ? 1 : 0;
+        if (!lod && ((L.hole[p] | L.hole[q] | L.hole[r]) & 4)) { // at the mouth of a tunnel: the ground above it, or the road that leads into it
+            float low = 1e9f;
+            int mouths = 0;
+            bool above = true;
+            for (int k : v)
+                if (L.hole[k] & 4) low = std::min(low, L.z[k]), mouths++;
+            for (int k : v)
+                if (!(L.hole[k] & 4) && L.z[k] < low + 2.6f) above = false;
+            if (above) {
+                int in = 0;
+                bool room = true; // for the roof of the tunnel under the ground
+                for (int k : v) in += L.sd[k] < 0, room &= L.top(k) > low + 5.6f;
+                if (!in && !room) return;
+                V3 o[3];
+                for (int w = 0; w < 3; w++) {
+                    const int k = v[w], e = L.ne[k];
+                    o[w] = pos(k);
+                    o[w].y = L.top(k);
+                    uint8_t col[4];
+                    if (in >= 2) {
+                        rcol(k, col);
+                        c.road.i.push_back((int)c.road.nv());
+                        vert(c.road, o[w], {0, 1, 0}, L.lat[k], e >= 0 ? E[e].half(L.al[k]) : 3, col, L.sd[k], -1.f - L.al[k]);
+                    } else {
+                        float g[3];
+                        gval(k, g);
+                        col[0] = (uint8_t)(g[2] * 255), col[1] = city, col[2] = 0, col[3] = 255;
+                        c.ground.i.push_back((int)c.ground.nv());
+                        vert(c.ground, o[w], {0, 1, 0}, std::max(g[0], 0.f), g[1], col, L.wsd[k], 0);
+                    }
+                }
+                tri_col(c, o[0], o[1], o[2]);
+                if (mouths < 3) return;
+            }
+            tri_col(c, pos(p), pos(q), pos(r));
+        }
         int in = 0;
         for (int k : v) in += L.sd[k] < 0;
-        if (h == 3 || (h && in == 0 && ((L.hole[p] | L.hole[q] | L.hole[r]) & 1))) return;
+        if (L.open(p, q, r)) return;
         if (in == 3) {
             for (int k : v) c.road.i.push_back(rvert(k));
             return;
@@ -1149,7 +1208,7 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
         for (int i = 0; i < K; i++) {
             int k = (j + m) * N + i + m;
             float h = L.z[k];
-            c.h[j * K + i] = (L.hole[k] & 1) ? NAN : h;
+            c.h[j * K + i] = (L.hole[k] & 5) ? NAN : h; // the mouths of tunnels are triangles
             c.ymin = std::min(c.ymin, h);
             c.ymax = std::max(c.ymax, h);
         }
