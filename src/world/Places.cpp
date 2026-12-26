@@ -10,12 +10,16 @@ void Places::init(Device& device, GraphicsPipeline& pipelines, AssetManager& ass
     m_device = &device, m_pipelines = &pipelines, m_map = &map;
     Bytes list;
     if (files::read(files::data("map/venues.bin"), list)) map.core().set_venues(list);
+    std::erase_if(map.core().venues, [&](const gr::Venue& v) { return !map.covers(v.x, v.z); }); // an edition with a part of Greece
+    map.core().venueSquares.clear();
+    for (size_t i = 0; i < map.core().venues.size(); i++) map.core().venueSquares.emplace(gr::Core::venueKey(map.core().venues[i].x, map.core().venues[i].z), int(i));
     if (map.core().venues.empty()) log::warn("no dealers and workshops: map/venues.bin is missing");
     if (files::read(files::data("map/stations.bin"), list) && list.size() >= 8 && !memcmp(list.data(), "GCPS", 4)) {
         uint32_t n;
         memcpy(&n, list.data() + 4, 4);
         m_stations.resize(std::min(size_t(n), (list.size() - 8) / sizeof(Station)));
         memcpy(m_stations.data(), list.data() + 8, m_stations.size() * sizeof(Station));
+        std::erase_if(m_stations, [&](const Station& s) { return !map.covers(double(s.x), double(s.z)); });
     }
     m_sign = assets.texture("places_a");
     for (int k = 0; k < 2; k++) {

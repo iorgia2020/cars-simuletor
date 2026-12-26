@@ -537,6 +537,25 @@ void Game::sound(float dt) {
     s.exhaust = m_shown.tuning[Tune::Exhaust];
     s.voice = m_voice;
     s.horn = m_running && m_controls.held(Action::Horn);
+    s.steps = m_foot.steps;
+    s.running = m_foot.speed() > 2.4f;
+    s.hall = m_world.places().inside(m_foot.feet()) != nullptr;
+    if (!s.hall && m_foot.outside() && m_vehicle.ready()) {
+        const Ground g = m_vehicle.ground().at(0, m_foot.feet().x, m_foot.feet().z, m_foot.feet().y + 0.6).ground;
+        s.softGround = g == Ground::Dirt || g == Ground::Grass || g == Ground::Soil || g == Ground::Sand;
+    }
+    const CarOpen& open = m_foot.open();
+    const float lids[4] = {open.door[0], open.door[1], open.hood, open.trunk};
+    for (int i = 0; i < 4; i++) { // doors, hood, boot
+        if (lids[i] > 0 && m_lids[i] <= 0) m_opened++;
+        if (lids[i] <= 0.02f && m_lids[i] > 0.02f) m_shut++;
+        m_lids[i] = lids[i];
+    }
+    s.opened = m_opened, s.shut = m_shut;
+    s.pump = m_fuel.who && m_fuel.litres > m_poured;
+    m_poured = m_fuel.litres;
+    s.tools = m_job.stage == 2 || (m_repair.active() && m_foot.busy());
+    s.lift = m_job.stage == 1 || m_job.stage == 3 ? 1.0f : 0.0f;
     s.indicator = m_vehicle.indicatorSide() != 0;
     s.indicatorLit = m_vehicle.indicatorLit();
     const WeatherView& w = m_weather.view();

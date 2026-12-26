@@ -3,7 +3,7 @@
 #define SURFACE_HLSLI
 #include "common.hlsli"
 
-static const float kStandard = 0.25, kFoliage = 0.5, kForward = 0.75; // kinds of surfaces in the picture of the surfaces
+static const float kStandard = 0.25, kFoliage = 0.5, kForward = 0.75, kRoom = 0.30; // kinds of surfaces in the picture of the surfaces
 
 struct Surface {
     float3 albedo;

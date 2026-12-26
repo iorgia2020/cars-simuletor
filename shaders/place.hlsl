@@ -128,6 +128,7 @@ GBuffer ps(PlacePixel i) {
     Surface s = defaultSurface();
     float3 n = normalize(i.normal), a = abs(i.ownNormal);
     uint m = i.material;
+    s.kind = kRoom; // has the light of the room already
     s.albedo = plainColour(m);
     s.normal = n;
     s.roughness = 0.55;

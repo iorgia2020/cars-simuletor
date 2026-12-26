@@ -547,7 +547,7 @@ GlassOutput psGlass(PropVertex i) {
     float inside = sqrt(1 - (1 - nv * nv) / 2.31);
     float3 through = pow(tint, 1 / inside) * (1 - mirrored);
     float shadow = sunShadow(p, n, ditherNoise2(i.position.xy)) * cloudShadow(p);
-    float3 light = environment(reflect(-v, n), 0.02) * mirrored + fSunColour * shadow * sunSpecular(0.05, 0.03, n, v, fSunDir, fSunSize);
+    float3 light = (environment(reflect(-v, n), 0.02) * roomShare(p) + roomMirror(p, reflect(-v, n), 0.02)) * mirrored + fSunColour * shadow * sunSpecular(0.05, 0.03, n, v, fSunDir, fSunSize);
     if (fromCabin) light = skyIrradiance(float3(0, 1, 0)) * 0.012 * mirrored; // the dark cabin is mirrored
     if (i.material >= kCar && i.lamps > 0.5 && carMaterial(i.material - kCar).kind == kCarLens && !fromCabin) { // light behind the glass of a lamp
         uint on = uint(i.lamps + 0.5);

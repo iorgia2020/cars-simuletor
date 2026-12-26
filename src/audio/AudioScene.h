@@ -41,6 +41,10 @@ struct AudioScene {
     float sea = 1e4f;         // distance of the sea, m
     float trees = 0.3f, town = 0;
     float tunnel = 0;
+    // What the player and others do on foot: numbers that grow with every event
+    int steps = 0, opened = 0, shut = 0;
+    bool running = false, softGround = false, hall = false, pump = false, tools = false;
+    float lift = 0; // the car lift moves, 0..1
     // Other cars close by; each keeps its entry as long as it is heard
     static constexpr int kOthers = 4;
     struct Other {

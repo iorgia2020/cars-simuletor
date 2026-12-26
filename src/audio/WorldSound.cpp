@@ -66,6 +66,7 @@ void WorldSound::render(SoundBuses& out, int n, const AudioScene& s) {
         if (m_in > 0.01f)
             for (int i = 0; i < n; i++) o[i] = m_cut[side].low(o[i]) * (1 - 0.12f) + o[i] * 0.12f;
     }
+    m_hands.render(l, r, n, s, s.volume.world * s.quiet * lerp(1.0f, 0.5f, m_in));
     float bang[2][kSoundBlock] = {};
     for (Voice& v : m_thunderVoice) v.add(bang[0], bang[1], n);
     float loud = s.volume.world * s.quiet * lerp(1.0f, fromDb(-6), m_in);

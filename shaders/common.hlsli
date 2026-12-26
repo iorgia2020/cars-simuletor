@@ -99,6 +99,24 @@ float roomShare(float3 p) {
     if (abs(q.x) > fRoom.w || abs(q.y) > fRoomAxis.z || d.y < -0.5 || d.y > 5) return 1;
     return lerp(fRoomAxis.w * 0.35, fRoomAxis.w, smoothstep(-fRoomAxis.z, fRoomAxis.z, q.y));
 }
+// Light that walls, floor and ceiling of this building send to cars and people; nothing outside. n: where it comes from
+float3 roomGlow(float3 p, float3 n) { return roomShare(p) < 0.995 ? float3(1.0, 0.94, 0.86) * (0.62 + 0.55 * max(n.y, 0) + 0.10 * max(-n.y, 0)) : 0; }
+// What a shining surface in this building sees in direction r: walls, and the lines of light below the ceiling
+float3 roomMirror(float3 p, float3 r, float rough) {
+    float share = roomShare(p);
+    if (share > 0.995) return 0;
+    float3 light = float3(1.0, 0.94, 0.86) * (r.y > 0 ? 0.62 + 0.25 * r.y : 0.62 + 0.30 * r.y);
+    if (r.y > 0.05) {
+        float t = max(4.25 - (p.y - fRoom.y), 0.2) / r.y;
+        float3 d = p + r * t - fRoom.xyz;
+        float2 q = float2(d.x * fRoomAxis.y - d.z * fRoomAxis.x, d.x * fRoomAxis.x + d.z * fRoomAxis.y);
+        if (abs(q.x) < fRoom.w && abs(q.y) < fRoomAxis.z) {
+            float wide = 0.05 + t * rough * 0.45, off = abs(frac(q.x / 3.9 + 0.5) - 0.5) * 3.9;
+            light += float3(1.0, 0.95, 0.88) * 13 * (0.05 / wide) * exp(-off * off / (wide * wide));
+        }
+    }
+    return light;
+}
 float2 sq(float2 x) { return x * x; }
 float3 sq(float3 x) { return x * x; }
 float pow5(float x) { float y = x * x; return y * y * x; }

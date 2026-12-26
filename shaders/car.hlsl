@@ -411,6 +411,8 @@ CarOutput ps(CarPixel i) {
     float3 room = cabinLight() + cCabin.rgb * cCabin.w * 0.02;
     float3 irradiance = (cabin ? skyIrradiance(bent) * ao : skyIrradiance(n) * min(ao, 1)) + (cabin ? room * lerp(1, screen, 0.8) : 0);
 
+    irradiance += PI * roomGlow(p, n) * lerp(1, screen, 0.8) * (cabin ? 0.35 : saturate(i.data.x + 0.15));
+
     float3 light = 0;
     // ---- base
     float3 base = f.albedo, f0 = lerp(0.08 * f.specular, base, f.metal), diffuse = base * (1 - f.metal);
@@ -424,7 +426,7 @@ CarOutput ps(CarPixel i) {
     float wide = 0.10 + f.roughness * 0.5;
     float seen = smoothstep(cone - wide, cone + wide * 0.6, dot(r, bent)) * lerp(1, screen, 0.5);
     float3 hidden = cabin ? room / PI : skyIrradiance(-up) / PI * 0.35;
-    float3 mirror = lerp(hidden, environment(r, f.roughness), seen);
+    float3 mirror = lerp(hidden, environment(r, f.roughness), seen) + roomMirror(p, r, f.roughness) * lerp(1, screen, 0.7) * (cabin ? 0.3 : 1);
     float nl = saturate(dot(n, fSunDir));
     float3 h = normalize(v + fSunDir);
     light += irradiance / PI * diffuse * multiBounce(1, diffuse);
@@ -454,7 +456,7 @@ CarOutput ps(CarPixel i) {
         float fresnelCoat = (0.04 + 0.96 * pow5(1 - gv)) * f.coat;
         float3 c = reflect(-v, g);
         float seenCoat = smoothstep(cone - 0.14, cone + 0.08, dot(c, bent)) * lerp(1, screen, 0.35);
-        float3 coat = lerp(hidden, environment(c, f.coatRoughness), seenCoat) * fresnelCoat;
+        float3 coat = (lerp(hidden, environment(c, f.coatRoughness), seenCoat) + roomMirror(p, c, f.coatRoughness) * lerp(1, screen, 0.7) * (cabin ? 0.3 : 1)) * fresnelCoat;
         if (dot(g, fSunDir) > 0) coat += sun * sunSpecular(0.04, f.coatRoughness, g, v, fSunDir, fSunSize) * f.coat;
         light = light * (1 - fresnelCoat) + coat;
     }
@@ -501,7 +503,7 @@ GlassOutput psGlass(CarPixel i) {
     if (i.data.y > 0.5) { // seen from the cabin: only the dark cabin is mirrored
         light = cabinLight() * 0.4 / PI * mirrored;
     } else {
-        light = environment(r, 0.0) * mirrored;
+        light = (environment(r, 0.0) * roomShare(p) + roomMirror(p, r, 0.02)) * mirrored;
         float shadow = sunShadow(p, g, ditherNoise2(i.position.xy)) * cloudShadow(p);
         light += fSunColour * shadow * sunSpecular(0.05, 0.03, g, v, fSunDir, fSunSize);
     }

@@ -2,6 +2,7 @@
 #pragma once
 #include "audio/AudioScene.h"
 #include "audio/Clip.h"
+#include "audio/HandSound.h"
 
 namespace gcs {
 
@@ -18,6 +19,7 @@ private:
     float m_in = 0, m_gust = 0.5f, m_time = 0, m_level[6] = {};
     int m_next = 0;
     bool m_started = false;
+    HandSound m_hands;
     Noise m_random{33};
 };
 

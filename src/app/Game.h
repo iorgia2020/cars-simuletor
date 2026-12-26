@@ -173,7 +173,9 @@ private:
         float heading = 0;
     };
     std::vector<PumpPlace> m_pumps;
-    float m_pumpWait = 0;
+    float m_pumpWait = 0, m_poured = 0;
+    float m_lids[4] = {}; // for the sound
+    int m_opened = 0, m_shut = 0;
     struct Fuel {
         int who = 0, stage = 0; // who: 1 the player, 2 the attendant
         float litres = 0;

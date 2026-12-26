@@ -15,6 +15,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <numeric>
 #include <set>
@@ -881,6 +882,17 @@ int main(int count, char** a) {
         else if (s == "-w") p.waves = true;
         else if (s == "-p" && i + 1 < count) stations = a[++i];
         else if (s == "-d" && i + 3 < count) look[0] = atof(a[i + 1]), look[1] = atof(a[i + 2]), look[2] = atof(a[i + 3]), i += 3;
+    }
+    if (stations.empty() && look[2] <= 0) { // nobody wants to find out after half an hour that the report cannot be written
+        std::error_code e;
+        std::filesystem::create_directories(a[2], e);
+        const std::string test = std::string(a[2]) + "/faults.csv";
+        FILE* f = fopen(test.c_str(), "ab");
+        if (!f) {
+            fprintf(stderr, "cannot write %s\n", test.c_str());
+            return 1;
+        }
+        fclose(f);
     }
     if (!p.open(a[1])) {
         fprintf(stderr, "cannot open %s\n", a[1]);
