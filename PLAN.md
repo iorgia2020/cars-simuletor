@@ -18,5 +18,7 @@ Own C++20 engine, DirectX 12, standalone `GreeceCarSimulator.exe`. Rules: nothin
 | Navigation along the roads, traffic | done; toll bars missing |
 | Damage | done: dents, broken lamps and glass, bent wheels, steam, on all cars; bumpers and mirrors come off only on the M4; the cars of others are not dented |
 | Customisation with live preview: 24 places, engine swaps, forced induction, own ECU programmes | done for the M4 and the M3; the other cars: paint and performance parts |
+| Picture in 4K: always drawn with 3840 x 2160 points when the player wants it, blades of grass up to 72 m, light thrown from surface to surface, eye that adapts to dark streets, real mirrors in both BMWs | done; speed on a real graphics card not measured |
+| Finer physics: heat, pressure and wear of every tyre, side wind, slipstream, weight of the fuel; screen with all forces (F2) | done, 50 checks |
 | New main menu, map of all Greece, collection | done |
 | Final quality control | at the end of every version |

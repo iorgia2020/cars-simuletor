@@ -57,7 +57,7 @@ void UIManager::analysis(UiContext& c, float dt) {
             m_draw.text(Font::Text, 14.5f * s, ax, ry, name, kSoft);
             m_draw.digits(Font::Strong, 15 * s, bx, ry, value, colour, Align::Right);
         };
-        row(0, tr("Πέλμα / σκελετός", "Tread / carcass"), format("%.0f° / %.0f°", double(t.tread), double(t.core)), warmth(t.tread));
+        row(0, tr("Πέλμα / μέσα", "Tread / inside"), format("%.0f° / %.0f°", double(t.tread), double(t.core)), warmth(t.tread));
         row(1, tr("Πίεση", "Pressure"), format("%.2f bar", double(t.pressure())), kWhite);
         row(2, tr("Προφίλ", "Profile"), format("%.1f mm", double(t.depth())), t.wear > 0.95f ? kRed : (t.wear > 0.7f ? kAmber : kWhite));
         row(3, tr("Φορτίο", "Load"), format("%.0f kg", double(q.load / g)), kWhite);

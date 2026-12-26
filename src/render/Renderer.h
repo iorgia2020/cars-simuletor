@@ -61,6 +61,7 @@ struct FrameInput {
     float dt = 1.0f / 60;
     bool cut = false;     // the camera has jumped: forget earlier frames
     bool finished = true; // false for pictures: brightness adapts at once
+    bool cabin = false;   // seen from the driver's seat: the mirrors need their own picture
     bool still = false;   // for test pictures: shadows and surroundings are only drawn once after the camera has jumped
     uint32_t debugView = 0;
     Vec4 room, roomAxis, stands[12]; // see FrameConstants
@@ -87,6 +88,7 @@ private:
     void pyramid();
     void ambientOcclusion();
     void bouncedLight();
+    void mirrors(const FrameInput& in, const SceneCallbacks& scene);
     void reflections();
     void clouds();
     void fog();
@@ -106,7 +108,7 @@ private:
 
     uint32_t m_width = 0, m_height = 0, m_outWidth = 0, m_outHeight = 0;
     Texture m_albedo, m_normal, m_material, m_velocity, m_emission, m_hdr, m_depth, m_depthPyramid;
-    Texture m_ambientRaw, m_ambient, m_mirrorRaw, m_mirror[2], m_bounceRaw, m_bounce[2], m_cloudRaw, m_cloud[2], m_fog, m_history[2], m_glowDown, m_glowUp;
+    Texture m_ambientRaw, m_ambient, m_mirrorRaw, m_mirror[2], m_bounceRaw, m_bounce[2], m_rear, m_rearDepth, m_cloudRaw, m_cloud[2], m_fog, m_history[2], m_glowDown, m_glowUp;
     Buffer m_brightness;
     ReadBuffer m_brightnessRead;
     uint64_t m_brightnessFrames = 0;

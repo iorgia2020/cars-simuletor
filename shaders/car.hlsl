@@ -28,6 +28,7 @@ cbuffer Car : register(b3) {
     float4 cTips;    // exhaust: colour, roughness; below 0: burnt titanium
     float4 cKit;     // wider wings: front, rear, m; hood: 0 factory, 1 carbon fibre, 2 with vents, 3 painted with vents; 1: this is the hood
     float4 cKit2;    // wheels: z front, z rear, height
+    float4 cMirror[3]; // middle of the mirrors on the left, inside, on the right, in the car; w: 1 when there is one
 };
 uint carTexture(int k) { return cTex[k >> 2][k & 3]; }
 
@@ -365,6 +366,26 @@ float3 cabinLight() {
     return (sky * 0.30 + ground * 0.8) * 0.20;
 }
 
+// What the driver sees in a mirror. They are always turned as the driver needs them: the middle of the glass shows the road behind,
+// the outer ones a little to the side, and these are curved, so that they show more
+float3 behind(float3 p, float3 v, float x) {
+    int k = x < -0.5 ? 0 : (x > 0.5 ? 2 : 1);
+    float3 back = fCarAxisZ.xyz, up = fCarAxisY.xyz, right = fCarAxisX.xyz;
+    float3x3 axes = float3x3(right, up, back);
+    float3 glass = mul((float3x3)cWorld, cMirror[k].xyz) + float3(cWorld._m03, cWorld._m13, cWorld._m23);
+    float3 aim = normalize(back + right * (k == 0 ? -0.20 : (k == 2 ? 0.26 : 0)) + up * (k == 1 ? 0.012 : -0.03)), n = normalize(normalize(fCamera - glass) + aim), r = reflect(-v, n);
+    if (k != 1) r = normalize(aim + (r - aim) * 1.7);
+    float3 q = mul(axes, r); // in the car
+    float2 at = float2(-q.x / fMirrorX, q.y / fMirrorY) / max(q.z, 0.05);
+    float4 seen = all(abs(at) < 0.995) && q.z > 0 ? gTex[fTexMirror].SampleLevel(sClamp, at * float2(0.5, -0.5) + 0.5, 0) : 0;
+    float3 light = lerp(environment(r, 0.0), seen.rgb, saturate(seen.a));
+    if (k == 1) { // through the rear window; around it the dark cabin
+        float2 t = q.xy / max(q.z, 0.05) - float2(0, -0.035), e = abs(t) - float2(0.34 - 0.5 * max(t.y, 0), 0.125);
+        light = lerp(light * 0.80, cabinLight() * 0.10, smoothstep(-0.006, 0.006, max(e.x, e.y)));
+    }
+    return light * 0.86;
+}
+
 struct CarOutput {
     float4 light : SV_Target0;
 };
@@ -451,6 +472,7 @@ CarOutput ps(CarPixel i) {
         }
     }
     light += f.emission * (i.material == M_LED_LOW || i.material == M_LED_HIGH ? 4 + 900 * pow(saturate(dot(v, -normalize(mul((float3x3)cWorld, float3(0, 0.02, 1))))), 60) : 1);
+    if (i.material == M_MIRROR && fTexMirror != 0xFFFFFFFF) light = behind(p, v, i.object.x);
     // ---- clear coat
     if (f.coat > 0) {
         float fresnelCoat = (0.04 + 0.96 * pow5(1 - gv)) * f.coat;

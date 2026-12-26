@@ -18,7 +18,7 @@ enum : uint32_t {
 #include "../../shaders/carmaterials.inc"
 #undef CAR_MATERIAL
 };
-constexpr uint32_t kRim = kMaterial_RIM;
+constexpr uint32_t kRim = kMaterial_RIM, kMirror = kMaterial_MIRROR;
 Vec3 least(Vec3 a, Vec3 b) { return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)}; }
 Vec3 normalOf(const Vertex& v) { // see packNormal
     Vec3 n{float(v.normal[0]) / 32767, float(v.normal[1]) / 32767, 0};
@@ -167,6 +167,22 @@ void CarRenderer::extras(const std::string& folder) { // parts that can be mount
             if (s.name.starts_with("rim") && s.name.ends_with(wheels[w] + 5)) p.kind = Kind::Wheel, p.wheel = w, p.place = Tune::Wheels, p.option = s.name[3] - '0';
         if (p.place == Tune::Count) fatal("tuning.gcm has a part that this version does not know: " + s.name);
         m_parts.push_back(p);
+    }
+    // Where the mirrors are: left, inside, right
+    Vec3 low[3], high[3];
+    int found[3] = {};
+    for (const ModelPart& q : m_model.parts)
+        for (uint32_t i = 0; i < q.vertexCount && !q.name.starts_with("wheel"); i++) {
+            const Vertex& v = m_model.vertices[q.firstVertex + i];
+            if (materialOf(v) != kMirror) continue;
+            const Vec3 at{v.position[0], v.position[1], v.position[2]};
+            const int k = at.x < -0.5f ? 0 : (at.x > 0.5f ? 2 : 1);
+            if (!found[k]++) low[k] = high[k] = at;
+            low[k] = {std::min(low[k].x, at.x), std::min(low[k].y, at.y), std::min(low[k].z, at.z)}, high[k] = {std::max(high[k].x, at.x), std::max(high[k].y, at.y), std::max(high[k].z, at.z)};
+        }
+    for (int k = 0; k < 3; k++) {
+        m_mirror[k] = Vec4((low[k] + high[k]) * 0.5f, found[k] ? 1.0f : 0.0f);
+        log::info("%s: mirror %d at %.2f %.2f %.2f, %d corners, size %.2f %.2f %.2f", m_car.c_str(), k, double(m_mirror[k].x), double(m_mirror[k].y), double(m_mirror[k].z), found[k], double(high[k].x - low[k].x), double(high[k].y - low[k].y), double(high[k].z - low[k].z));
     }
 }
 
@@ -537,6 +553,7 @@ void CarRenderer::bind(const Part& p, const Mat4& world, const Mat4& previous) {
     for (size_t i = 0; i < m_textures.size(); i++) c.textures[i] = m_textures[i]->srv;
     c.textures[m_textures.size()] = m_dial;
     c.textures[m_textures.size() + 1] = m_middle;
+    std::copy(std::begin(m_mirror), std::end(m_mirror), c.mirror);
     m_device->setObject(&c, sizeof c);
 }
 

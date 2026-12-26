@@ -79,6 +79,8 @@ cbuffer Frame : register(b1) {
     float4 fDents[24];     // see damage.hlsli
     float4 fRoom, fRoomAxis; // a building that can be entered: middle, half width; sine, cosine, half depth, share of the sky behind its front
     float4 fStands[12];      // what stands on its floor: place; w: heading of a car, 100: a person, -100: nothing
+    uint fTexMirror;         // what lies behind the car, for its mirrors; 0xFFFFFFFF: nothing
+    float fMirrorX, fMirrorY, fMirrorPad; // tan of half the field of view of this picture
 };
 
 cbuffer View : register(b2) {

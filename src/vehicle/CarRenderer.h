@@ -97,10 +97,12 @@ private:
         Vec4 wheel;
         uint32_t textures[16];
         Vec4 rim, rim2, caliper, tips, kit, kit2;
+        Vec4 mirror[3]; // middle of the glass on the left, inside, on the right; in the car
     };
     bool drawn(const Part& p, bool glass) const { return (p.kind == Kind::Glass) == glass && (p.place == Tune::Count || m_tuning[p.place] == p.option) && (!p.inner || m_broken); }
     void drawAll(int pipe, bool glass, DVec3 origin, int level);
     int m_level = 0;
+    Vec4 m_mirror[3];
     void bind(const Part& p, const Mat4& world, const Mat4& previous);
     void extras(const std::string& folder);
     void named(const ModelPart& s); // a model that already comes in pieces

@@ -819,6 +819,7 @@ void Game::frame() {
     m_world.setTime(m_time);
     m_input.dt = dt;
     m_input.cut = m_cut;
+    m_input.cabin = !other() && m_vehicle.ready() && inCabin();
     m_input.finished = m_frames > 4;
     DVec3 origin = m_renderer.originFor(m_input.camera.position);
     m_input.lamps.clear();
@@ -1218,6 +1219,13 @@ void Game::registerCommands() {
         m_weather.edit().rain = Script::number(a, 2);
     });
     m_script.add("season", [this](const Script::Arguments& a) { m_weather.edit().season = {Script::number(a, 0), Script::number(a, 1), Script::number(a, 2), Script::number(a, 3)}; });
+    m_script.add("preset", [this](const Script::Arguments& a) { // quality of the graphics as in the settings
+        m_settings.screen.preset = int(Script::number(a, 0, 2));
+        m_settings.graphics = graphicsPreset(m_settings.screen.preset);
+        m_renderer.setSettings(m_settings.graphics);
+        m_world.setViewDistance(m_settings.graphics.viewDistance);
+        m_world.setPlantDetail(m_settings.graphics.vegetation);
+    });
     m_script.add("analysis", [this](const Script::Arguments& a) { m_settings.view.analysis = Script::number(a, 0, 1) != 0; });
     m_script.add("wear", [this](const Script::Arguments& a) { // percent, of all tyres
         for (int i = 0; i < 4; i++) m_garage.active().tyres[size_t(i)] = float(Script::number(a, 0, 0)) / 100, m_vehicle.physics().setWear(i, float(Script::number(a, 0, 0)) / 100);

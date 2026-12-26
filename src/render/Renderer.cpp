@@ -7,6 +7,7 @@ namespace gcs {
 namespace {
 const D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 const D3D12_RESOURCE_STATES kDepthRead = D3D12_RESOURCE_STATE_DEPTH_READ | kRead;
+constexpr float kRearX = 1.15f; // the picture for the mirrors sees 98 degrees
 constexpr uint32_t kFogWidth = 160, kFogHeight = 90, kFogDepth = 64;
 
 float halton(uint32_t i, uint32_t base) {
@@ -79,7 +80,7 @@ void Renderer::init(Device& device, GraphicsPipeline& p, AssetManager& assets, J
 void Renderer::destroy() {
     m_lighting.destroy();
     m_occlusion.destroy();
-    for (Texture* t : {&m_albedo, &m_normal, &m_material, &m_velocity, &m_emission, &m_hdr, &m_depth, &m_depthPyramid, &m_ambientRaw, &m_ambient, &m_mirrorRaw, &m_mirror[0], &m_mirror[1], &m_bounceRaw, &m_bounce[0], &m_bounce[1],
+    for (Texture* t : {&m_albedo, &m_normal, &m_material, &m_velocity, &m_emission, &m_hdr, &m_depth, &m_depthPyramid, &m_ambientRaw, &m_ambient, &m_mirrorRaw, &m_mirror[0], &m_mirror[1], &m_bounceRaw, &m_bounce[0], &m_bounce[1], &m_rear, &m_rearDepth,
                        &m_cloudRaw, &m_cloud[0], &m_cloud[1], &m_fog, &m_history[0], &m_history[1], &m_glowDown, &m_glowUp})
         *t = Texture();
     m_brightness = Buffer();
@@ -109,7 +110,7 @@ void Renderer::createTargets() {
     const float scale = std::min(m_settings.renderScale, std::max(1.0f, 3840.0f / float(std::max(ow, 1u)))); // never more than 4K, or the points of the screen
     uint32_t w = std::max(64u, uint32_t(float(ow) * scale + 0.5f)), h = std::max(36u, uint32_t(float(oh) * scale + 0.5f));
     if (w == m_width && h == m_height && ow == m_outWidth && oh == m_outHeight) return;
-    for (Texture* t : {&m_albedo, &m_normal, &m_material, &m_velocity, &m_emission, &m_hdr, &m_depth, &m_depthPyramid, &m_ambientRaw, &m_ambient, &m_mirrorRaw, &m_mirror[0], &m_mirror[1], &m_bounceRaw, &m_bounce[0], &m_bounce[1],
+    for (Texture* t : {&m_albedo, &m_normal, &m_material, &m_velocity, &m_emission, &m_hdr, &m_depth, &m_depthPyramid, &m_ambientRaw, &m_ambient, &m_mirrorRaw, &m_mirror[0], &m_mirror[1], &m_bounceRaw, &m_bounce[0], &m_bounce[1], &m_rear, &m_rearDepth,
                        &m_cloudRaw, &m_cloud[0], &m_cloud[1], &m_history[0], &m_history[1], &m_glowDown, &m_glowUp})
         if (*t) m_device->release(*t);
     m_width = w;
@@ -138,6 +139,8 @@ void Renderer::createTargets() {
         m_cloud[i] = make(hw, hh, DXGI_FORMAT_R16G16B16A16_FLOAT, kUnordered, "clouds");
         m_history[i] = make(ow, oh, DXGI_FORMAT_R16G16B16A16_FLOAT, kUnordered | kRenderTarget, "history");
     }
+    m_rear = make(std::clamp(w * 3 / 4, 1280u, 2560u), std::clamp(w * 3 / 4, 1280u, 2560u) * 3 / 8, DXGI_FORMAT_R16G16B16A16_FLOAT, kRenderTarget, "mirrors");
+    m_rearDepth = make(m_rear.desc.width, m_rear.desc.height, DXGI_FORMAT_D32_FLOAT, kDepth, "mirrors depth");
     uint32_t bw = (ow + 1) / 2, bh = (oh + 1) / 2, bl = 1;
     while (bl < 7 && (std::min(bw, bh) >> bl) >= 4) bl++;
     m_glowDown = make(bw, bh, DXGI_FORMAT_R16G16B16A16_FLOAT, kUnordered, "glow down", bl);
@@ -225,6 +228,8 @@ void Renderer::fillFrame(const FrameInput& in) {
     f.texBlueNoise = m_blueNoise->srv;
     f.texCloud = m_cloud[m_which].srv;
     f.debugView = in.debugView;
+    f.texMirror = in.cabin && in.car.present ? m_rear.srv : kNone;
+    f.mirrorX = kRearX, f.mirrorY = kRearX * 3 / 8;
     f.room = in.room, f.roomAxis = in.roomAxis;
     for (int i = 0; i < 12; i++) f.stands[i] = in.stands[i];
     static const uint32_t samples[4] = {2, 6, 10, 15};
@@ -307,6 +312,12 @@ void Renderer::render(const FrameInput& in, const SceneCallbacks& scene) {
             environmentAll);
     }
     m_device->endTimer();
+
+    if (in.cabin && in.car.present && !(keep && !in.cut && m_count > 2)) {
+        m_device->beginTimer("mirrors");
+        mirrors(in, scene);
+        m_device->endTimer();
+    }
 
     m_device->beginTimer("surfaces");
     m_device->setTargets({&m_albedo, &m_normal, &m_material, &m_velocity, &m_emission}, &m_depth);
@@ -413,6 +424,29 @@ void Renderer::ambientOcclusion() {
         // nothing: the lighting is told not to read it
     }
     m_device->transition(m_ambient, kRead);
+}
+
+// The street behind the car, once for all three mirrors: their shader looks up what lies in the direction of the reflected ray
+void Renderer::mirrors(const FrameInput& in, const SceneCallbacks& scene) {
+    const Vec3 forward = in.car.z, up = in.car.y, right = -in.car.x, eye = in.car.centre + up * 0.55f + forward * 0.9f;
+    ViewConstants v{};
+    const float x = 1 / kRearX, y = 1 / (kRearX * 3 / 8);
+    v.viewProj.c[0] = {right.x * x, up.x * y, 0, forward.x};
+    v.viewProj.c[1] = {right.y * x, up.y * y, 0, forward.y};
+    v.viewProj.c[2] = {right.z * x, up.z * y, 0, forward.z};
+    v.viewProj.c[3] = {-dot(right, eye) * x, -dot(up, eye) * y, 0.5f, -dot(forward, eye)};
+    v.prevViewProj = v.viewProj;
+    v.eye = eye;
+    v.lodScale = 2 * kRearX / float(m_rear.desc.width);
+    v.pass = 2;
+    m_device->setTargets({&m_rear}, &m_rearDepth);
+    const float nothing[4] = {}; // there the shader shows the sky
+    m_device->cmd()->ClearRenderTargetView(m_rear.rtv[0], nothing, 0, nullptr);
+    m_device->cmd()->ClearDepthStencilView(m_rearDepth.dsv[0], D3D12_CLEAR_FLAG_DEPTH, 0, 0, 0, nullptr);
+    m_device->setViewConstants(m_device->uploadData(&v, sizeof v).gpu);
+    scene.environment(v, m_origin);
+    m_device->transition(m_rear, kRead);
+    m_device->flushBarriers();
 }
 
 void Renderer::bouncedLight() {
