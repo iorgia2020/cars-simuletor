@@ -130,6 +130,11 @@ void VehicleSystem::indicator(int side) {
     m_turnedBack = 0;
 }
 
+void VehicleSystem::setDamage(const CarDamage& d) {
+    for (size_t i = 0; i < 4; i++) m_physics.bent[i] = d.state().wheel[i];
+    m_engineBroken = d.state().engine;
+}
+
 Collision VehicleSystem::takeCollision() {
     Collision c = m_hit;
     m_hit = Collision();
@@ -190,8 +195,8 @@ void VehicleSystem::drive(const DriverInput& in, const DrivingSettings& settings
     }
 
     const float broken = 1 - condition;
-    c.steering = m_steering + (broken > 0.25f ? (broken - 0.25f) * 0.16f * smoothstep(3, 15, fast) * d.steeringRatio * 0.4f : 0.0f); // bent suspension
-    c.throttle = m_throttle * (1 - 0.65f * smoothstep(0.15f, 1.0f, broken));
+    c.steering = m_steering;
+    c.throttle = m_throttle * (1 - 0.70f * std::max(smoothstep(0.15f, 1.0f, broken), m_engineBroken));
     c.brake = m_hold ? std::max(m_brake, 0.35f) : m_brake;
     c.handBrake = in.handBrake;
     c.manual = !settings.automatic;

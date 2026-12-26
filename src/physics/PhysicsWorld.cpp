@@ -127,7 +127,15 @@ private:
             strongest.speed = std::max(speed, strongest.speed);
             strongest.slide = std::max(slide, strongest.slide);
             strongest.normal = own(n);
-            strongest.place = own(JPH::Vec3(p - body.GetCenterOfMassPosition()));
+            const JPH::uint count = m.mRelativeContactPointsOn1.size();
+            JPH::Vec3 middle = JPH::Vec3::sZero(), farthest = JPH::Vec3::sZero();
+            for (JPH::uint i = 0; i < count; i++) middle += JPH::Vec3(m.GetWorldSpaceContactPointOn1(i) - body.GetCenterOfMassPosition()) / float(count);
+            for (JPH::uint i = 0; i < count; i++) {
+                JPH::Vec3 d = JPH::Vec3(m.GetWorldSpaceContactPointOn1(i) - body.GetCenterOfMassPosition()) - middle;
+                if (d.LengthSq() > farthest.LengthSq()) farthest = d;
+            }
+            strongest.place = own(middle);
+            strongest.across = own(farthest);
         }
     }
 };

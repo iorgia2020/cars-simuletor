@@ -204,6 +204,8 @@ void Renderer::fillFrame(const FrameInput& in) {
     f.carAxisX = Vec4(car.x, car.half.x);
     f.carAxisY = Vec4(car.y, car.half.y);
     f.carAxisZ = Vec4(car.z, car.half.z);
+    f.damage = car.damage;
+    std::copy(std::begin(car.dents), std::end(car.dents), f.dents);
     for (int k = 0; k < 2; k++) {
         f.head[k] = car.head[k];
         f.headDir[k] = car.headDir[k];

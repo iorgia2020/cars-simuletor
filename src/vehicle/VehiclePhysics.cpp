@@ -301,8 +301,10 @@ void VehiclePhysics::part(float h, bool first, Forces& sum) {
                 steer += sign(middle) * lerp(s, isInner ? inner : outer, m_d.ackermann);
             }
         }
+        steer += side * bent[i] * (i == 1 || i == 2 ? 0.045f : 0.075f); // a bent link: the wheel points somewhere else
         w.steer = steer;
         w.camber = -side * (a.camber + a.camberGain * w.travel) * 1.0f; // negative camber leans inwards
+        w.camber += side * bent[i] * 0.15f;
         w.camber += k == 0 ? -steer * 0.10f : 0.0f;                     // caster leans the front wheels into the bend
 
         Vec3 mount{side * a.track * 0.5f, m_hub[k] + w.travel - cg, (k ? 0.5f : -0.5f) * m_d.wheelbase - cz};
@@ -328,7 +330,7 @@ void VehiclePhysics::part(float h, bool first, Forces& sum) {
         Vec3 v = m_body.velocity + cross(m_body.spin, armGround) + Y * w.travelSpeed;
         radius[i] = a.tyre.radius - depth * 0.35f;
         float vx = dot(v, ahead), vy = dot(v, across), tread = w.spin * radius[i];
-        float wet = std::max(m_ground->wetness, saturate(c.water * 300)), grip = g.grip * (1 - g.wet * wet);
+        float wet = std::max(m_ground->wetness, saturate(c.water * 300)), grip = g.grip * (1 - g.wet * wet) * (1 - 0.25f * bent[i]);
         if (c.water > 0.0015f) grip *= 1 - 0.75f * smoothstep(17, 32, std::fabs(vx)) * saturate((c.water - 0.0015f) * 250); // swims on the water
         TyreForces t = m_tyre[i].update(a.tyre, vx, vy, tread, load, grip, -std::asin(clamp(dot(right, n), -1, 1)), h);
         w.forceX = t.x;
@@ -355,7 +357,7 @@ void VehiclePhysics::part(float h, bool first, Forces& sum) {
         T += cross(armGround, plane) + cross(arm, lift) + n * t.aligning;
         alongForce[i] = t.x;
         float quick = std::fabs(vx) / 60;
-        resist[i] = load * (a.tyre.rolling * (1 + 0.6f * quick * quick) + g.rolling + c.water * 2.5f * std::min(std::fabs(vx) * 0.1f, 2.0f)) * radius[i];
+        resist[i] = load * (a.tyre.rolling * (1 + 0.6f * quick * quick) + g.rolling + 0.05f * bent[i] + c.water * 2.5f * std::min(std::fabs(vx) * 0.1f, 2.0f)) * radius[i];
     }
 
     // Air

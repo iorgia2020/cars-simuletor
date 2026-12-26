@@ -8,7 +8,7 @@ namespace gcs {
 
 CarLook Game::activeLook() const {
     const OwnedCar& c = m_garage.active();
-    return {c.id, c.paint, c.leather, c.tuning};
+    return {c.id, c.paint, c.leather, c.tuning, c.damage};
 }
 
 CarSeat Game::seat() const {
@@ -46,8 +46,11 @@ void Game::showCar(const CarLook& look) {
         for (Tune t : {Tune::Engine, Tune::Exhaust, Tune::Tyres, Tune::Brakes, Tune::Height, Tune::Wheels, Tune::Splitter, Tune::Skirts, Tune::Spoiler, Tune::Diffuser}) parts |= look.tuning[t] != m_shown.tuning[t];
         if (parts) m_vehicle.setCar(tuned(o.data, look.tuning), o.cylinders);
     }
-    m_shown = {o.id, look.paint, look.leather, look.tuning};
+    if (o.id != m_shown.id || !(look.damage == m_shown.damage)) m_wreck.clear();
+    m_shown = {o.id, look.paint, look.leather, look.tuning, look.damage};
     if (!other()) m_car.setPaint(look.paint, look.leather), m_car.setTuning(look.tuning);
+    m_car.setDamage(look.damage);
+    m_vehicle.setDamage(look.damage);
 }
 
 void Game::beginMode(int mode, bool again) {
@@ -124,6 +127,36 @@ void Game::fillOtherCar() {
     o.right = std::max(l.right, 0.0f);
 }
 
+CarDamage::Body Game::body() const {
+    const CarData& d = m_vehicle.physics().data();
+    return {d.front, d.rear, d.half.x, d.half.y};
+}
+
+void Game::crash(Vec3 place, Vec3 across, Vec3 way, float speed) {
+    const CarDamage::State before = m_shown.damage.state();
+    CarDamage damage = m_shown.damage;
+    damage.hit(place, across, way, speed, body());
+    const CarDamage::State& now = damage.state();
+    const CarPose& pose = m_vehicle.pose();
+    const Vec3 v = m_vehicle.velocity(), spin = m_vehicle.physics().spin();
+    int glass = 0;
+    for (size_t i = 0; i < now.lamp.size(); i++) glass += now.lamp[i] && !before.lamp[i] ? 35 : 0;
+    for (size_t i = 0; i < now.glass.size(); i++) glass += now.glass[i] == 2 && before.glass[i] < 2 ? 90 : (now.glass[i] > before.glass[i] ? 12 : 0);
+    if (!other())
+        for (int k = 1; k < kPieces; k++) {
+            if (now.piece[size_t(k)] < 2 || before.piece[size_t(k)] == 2) continue;
+            Vec3 middle, half;
+            m_car.size(CarPiece(k), middle, half);
+            const Vec3 off = rotate(pose.rotation, normalize(Vec3{middle.x * 0.8f, 0.5f, middle.z}));
+            m_wreck.add(CarPiece(k), middle, half, pose.position, pose.rotation, v + off * std::min(1.0f + speed * 0.12f, 3.5f), spin + rotate(pose.rotation, {speed * 0.08f, way.x * speed * 0.10f, way.x * 1.5f}));
+        }
+    if (speed > 3) m_effects.splinters(pose.position + rotate(pose.rotation, place), v, rotate(pose.rotation, way) * -1.0f, glass, std::min(int(speed * 2.5f), 45), m_particles);
+    m_shown.damage = damage;
+    m_garage.active().damage = damage;
+    m_car.setDamage(damage);
+    m_vehicle.setDamage(damage);
+}
+
 void Game::career(float dt) {
     m_hitTime -= dt;
     if (!m_vehicle.ready() || !m_running) return;
@@ -157,7 +190,10 @@ void Game::career(float dt) {
         m_hitTime = 0.5f;
         float damage = m_garage.hit(m_struck.speed);
         m_missions.hit(damage);
-        if (m_auto) log::info("hit at %.1f %.1f %.1f: %.1f m/s, from %.1f %.1f %.1f of the car, speed %.0f km/h, %.1f m beside the way", place.x, place.y, place.z, double(m_struck.speed), double(m_struck.place.x), double(m_struck.place.y), double(m_struck.place.z), double(p.speed() * 3.6f), double(m_navigation.beside()));
+        const Quat back = conjugate(p.rotation());
+        const Vec3 centre{0, p.data().gravityHeight, p.data().gravityZ()};
+        crash(centre + rotate(back, m_struck.place), rotate(back, m_struck.across), rotate(back, m_struck.normal) * -1.0f, m_struck.speed);
+        if (m_auto || m_state == State::Test) log::info("hit at %.1f %.1f %.1f: %.1f m/s, from %.1f %.1f %.1f of the car, speed %.0f km/h, %.1f m beside the way", place.x, place.y, place.z, double(m_struck.speed), double(m_struck.place.x), double(m_struck.place.y), double(m_struck.place.z), double(p.speed() * 3.6f), double(m_navigation.beside()));
         m_vehicle.condition = m_garage.active().condition;
         if (damage > 0.01f && m_garage.career()) m_ui.message(tr("Ζημιά! Επισκευή: ", "Damage! Repair: ") + euro(m_garage.repairPrice(m_garage.active())), 3);
     }

@@ -57,6 +57,8 @@ private:
     void showCar(const CarLook& look);      // this car stands in the world now
     void updateGarage(float dt);
     void fillOtherCar();                    // the picture of a car that is not the M4
+    CarDamage::Body body() const;
+    void crash(Vec3 place, Vec3 across, Vec3 way, float speed); // in the car: dents, parts that come off
     void career(float dt);                  // while driving
     bool other() const { return m_model >= 0; }
     CarSeat seat() const;
@@ -87,6 +89,7 @@ private:
     DVec3 m_lastPlace;
     double m_station = 1e9; // m to the next petrol pump
     Collision m_struck;     // in this frame
+    CarWreckage m_wreck;
     ParticleSystem m_particles;
     CarEffects m_effects;
     DVec3 m_lastCamera;

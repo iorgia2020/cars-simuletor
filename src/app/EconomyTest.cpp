@@ -51,6 +51,33 @@ int testEconomy() {
     check("repair", g.repair() && g.active().condition == 1 && std::fabs(before - g.money() - price) < 0.01 && g.repairPrice(g.active()) == 0);
     for (int i = 0; i < 40; i++) g.hit(25);
     check("condition stays between 0 and 1, the car is worth something", g.active().condition >= 0 && g.value(g.active()) >= 150);
+    // Damage that can be seen
+    {
+        const CarDamage::Body body;
+        CarDamage d;
+        d.hit({0, 0.5f, -2.3f}, {}, {0, 0, 1}, 1.8f, body);
+        check("a touch leaves no dent", !d.any());
+        d.hit({0, 0.5f, -2.3f}, {0.8f, 0, 0}, {0, 0, 1}, 6, body);
+        check("a slow hit bends the front", d.any() && d.state().hood > 0.0f && d.state().piece[size_t(CarPiece::FrontBumper)] < 2 && d.state().engine < 0.05f && !d.state().lamp[2]);
+        d.hit({0, 0.5f, -2.3f}, {0.8f, 0, 0}, {0, 0, 1}, 22, body);
+        check("a hard hit takes the bumper off", d.state().piece[size_t(CarPiece::FrontBumper)] == 2 && d.state().piece[size_t(CarPiece::RearBumper)] == 0 && d.state().lamp[0] && d.state().lamp[1] && !d.state().lamp[3] && d.state().radiator > 0.5f);
+        CarDamage side;
+        side.hit({-0.93f, 0.6f, -1.4f}, {}, {1, 0, 0}, 14, body);
+        check("a hit on a wheel bends this wheel", side.state().wheel[0] > 0.2f && side.state().wheel[1] < 0.05f && side.state().wheel[2] < 0.05f);
+        for (int i = 0; i < 60; i++) d.hit({float(i % 7) * 0.3f - 0.9f, 0.6f, float(i % 11) * 0.4f - 2}, {}, {float(i % 3) - 1, 0, float(i % 2) * 2 - 1}, 5 + float(i % 13), body);
+        bool sane = d.dents().size() <= CarDamage::kMost;
+        for (const Dent& q : d.dents()) sane = sane && length(q.push) <= 0.451f && std::fabs(q.place.x) <= body.half + 0.001f;
+        check("many hits stay within bounds", sane);
+        Ini f;
+        d.save(f, "car0");
+        CarDamage back;
+        back.load(f, "car0");
+        check("damage is saved", back.dents().size() == d.dents().size() && back.state().piece == d.state().piece && back.state().lamp == d.state().lamp && back.state().glass == d.state().glass && std::fabs(back.state().hood - d.state().hood) < 0.01f);
+        g.active().damage = d, g.active().condition = 0.5f;
+        g.earn(20000, "x");
+        check("the repair takes the dents away", g.repair() && !g.active().damage.any());
+        g.active().condition = 0;
+    }
     // Parts
     {
         const CarData& m4 = cars.get(CarCatalogue::kM4).data;

@@ -37,6 +37,7 @@ struct CarView { // the player's car as the lighting sees it
     Vec3 x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1};
     Vec3 half{0.9f, 0.45f, 2.3f};
     Vec4 head[2], headDir[2];
+    Vec4 damage, dents[24]; // see shaders/damage.hlsli
 };
 
 struct SceneCallbacks {

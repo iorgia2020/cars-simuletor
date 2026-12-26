@@ -120,4 +120,43 @@ void CarEffects::update(const VehicleSystem& car, const WeatherView& weather, fl
     }
 }
 
+void CarEffects::broken(const VehicleSystem& car, const CarDamage::State& damage, float front, float height, ParticleSystem& out, float dt) {
+    if (damage.radiator < 0.05f || !car.physics().engine().running()) return;
+    Random& r = m_random;
+    const CarPose& pose = car.pose();
+    for (int n = due(m_leak, 6 + 16 * damage.radiator, dt); n > 0; n--) {
+        Particle q;
+        q.position = pose.position + rotate(pose.rotation, {r.range(-0.55f, 0.55f), height + r.range(-0.05f, 0.05f), front + r.range(0.10f, 0.45f)});
+        q.velocity = car.velocity() * 0.75f + Vec3{r.range(-0.3f, 0.3f), r.range(0.8f, 1.7f), r.range(-0.3f, 0.3f)};
+        q.size = r.range(0.07f, 0.13f);
+        q.growth = 0.55f;
+        q.life = r.range(1.0f, 2.2f);
+        q.alpha = 0.03f + 0.09f * damage.radiator;
+        q.colour = {0.88f, 0.88f, 0.90f};
+        q.drag = 1.4f;
+        q.lift = 0.6f;
+        q.turn = r.unit(), q.seed = r.unit();
+        out.add(q);
+    }
+}
+
+void CarEffects::splinters(DVec3 place, Vec3 velocity, Vec3 away, int glass, int plastic, ParticleSystem& out) {
+    Random& r = m_random;
+    for (int i = 0; i < glass + plastic; i++) {
+        const bool clear = i < glass;
+        Particle q;
+        q.position = place + Vec3{r.range(-0.18f, 0.18f), r.range(-0.12f, 0.15f), r.range(-0.18f, 0.18f)};
+        q.velocity = velocity * r.range(0.2f, 0.7f) + away * r.range(-0.5f, 2.6f) + Vec3{r.range(-2.4f, 2.4f), r.range(0.4f, 3.2f), r.range(-2.4f, 2.4f)};
+        q.size = clear ? r.range(0.004f, 0.010f) : r.range(0.006f, 0.018f);
+        q.growth = 0;
+        q.life = r.range(0.45f, 0.75f);
+        q.alpha = 0.95f;
+        q.colour = clear ? Vec3{0.75f, 0.80f, 0.80f} : Vec3{0.03f, 0.03f, 0.03f};
+        q.drag = 0.4f;
+        q.lift = -9.81f;
+        q.turn = r.unit(), q.seed = r.unit();
+        out.add(q);
+    }
+}
+
 } // namespace gcs

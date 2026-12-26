@@ -135,6 +135,7 @@ bool GarageSystem::repair() {
     if (price <= 0 || !can(price)) return false;
     pay(price, tr("Επισκευή", "Repair"));
     active().condition = 1;
+    active().damage.repair();
     return true;
 }
 float GarageSystem::hit(float speed) {
@@ -225,6 +226,7 @@ void GarageSystem::load(const Ini& f) {
             c.bought = real(s, "bought", c.kilometres);
             c.fuel = clamp(f.number(s, "fuel", 1), 0, 1);
             c.condition = clamp(f.number(s, "condition", 1), 0, 1);
+            if (c.condition < 0.999f) c.damage.load(f, s);
             const CarData& data = m_cars->get(c.id).data;
             for (int k = 0; k < kTunes; k++) {
                 const TunePlace& place = tunePlace(Tune(k));
@@ -276,6 +278,7 @@ void GarageSystem::save(Ini& f) const {
         f.set(s, "bought", format("%.3f", c.bought));
         f.set(s, "fuel", c.fuel);
         f.set(s, "condition", c.condition);
+        c.damage.save(f, s);
         for (int k = 0; k < kTunes; k++)
             if (c.tuning[Tune(k)]) f.set(s, tunePlace(Tune(k)).id, c.tuning[Tune(k)]);
     }

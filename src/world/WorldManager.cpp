@@ -118,6 +118,10 @@ void WorldManager::show(int level, int column, int row) {
     if (it != m_slots.end() && it->second.state == 2) {
         it->second.seen = m_turn;
         m_shown.push_back(it->second.cell);
+    } else if (level > 0) { // still being made: the smaller squares that are there already are better than a hole
+        int k = kCellSize[level] / kCellSize[level - 1];
+        for (int a = 0; a < k; a++)
+            for (int b = 0; b < k; b++) show(level - 1, column * k + a, row * k + b);
     }
 }
 

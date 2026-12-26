@@ -391,7 +391,7 @@ void PropSystem::drawMoving(Pass pass, const ViewConstants& view, DVec3 origin, 
             lamps += (c.tail > 0 ? 2.0f : 0.0f) + (c.brake > 0 ? 4.0f : 0.0f) + (c.left > 0 ? 8.0f : 0.0f) + (c.right > 0 ? 16.0f : 0.0f);
             const float m[48] = {c.x.x, c.y.x, c.z.x, p.x, c.x.y, c.y.y, c.z.y, p.y, c.x.z, c.y.z, c.z.z, p.z, c.paint.x, c.paint.y, c.paint.z, c.random,
                                  c.beforeX.x, c.beforeY.x, c.beforeZ.x, q.x, c.beforeX.y, c.beforeY.y, c.beforeZ.y, q.y, c.beforeX.z, c.beforeY.z, c.beforeZ.z, q.z, c.spin, c.steer, lamps, c.steering,
-                                 c.travel[0], c.travel[1], c.travel[2], c.travel[3], model.steer.x, model.steer.y, model.steer.z, 0, model.axis.x, model.axis.y, model.axis.z, 0, 0, 0, 0, 0};
+                                 c.travel[0], c.travel[1], c.travel[2], c.travel[3], model.steer.x, model.steer.y, model.steer.z, 0, model.axis.x, model.axis.y, model.axis.z, 0, car == m_player ? 1.0f : 0.0f, 0, 0, 0};
             all.insert(all.end(), m, m + 48);
         }
         m_movingAt = m_device->write(m_lists, all.data(), all.size() * sizeof(float));

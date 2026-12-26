@@ -4,6 +4,7 @@
 #include "garage/CarTuning.h"
 #include "render/GeometryPool.h"
 #include "render/GraphicsPipeline.h"
+#include "vehicle/CarWreckage.h"
 #include <string>
 
 namespace gcs {
@@ -47,6 +48,9 @@ public:
 
     void setPaint(int paint, int leather);
     void setTuning(const CarTuning& t) { m_tuning = t; }
+    void setDamage(const CarDamage& d) { m_damage = d.state(), m_broken = d.any(); }
+    void setLoose(const std::vector<LoosePart>& parts) { m_loose = &parts; } // stays valid
+    void size(CarPiece piece, Vec3& middle, Vec3& half) const { middle = m_middleOf[int(piece)], half = m_halfOf[int(piece)]; }
     void setScreens(uint32_t dial, uint32_t middle) { m_dial = dial, m_middle = middle; } // numbers of their textures
     void update(const CarPose& pose, const CarLamps& lamps, bool cut);
     void drawSurfaces(DVec3 origin);
@@ -65,7 +69,10 @@ private:
         int wheel = 0;
         Tune place = Tune::Count; // drawn only with this option of this place
         int option = 0;
+        CarPiece piece = CarPiece::Body;
+        bool inner = false;            // the back of the metal, only seen when something is broken
         std::vector<uint32_t> indices; // empty: all of the source
+        std::vector<Vertex> vertices;  // empty: those of the source
         const ModelPart* source = nullptr;
         MeshRange mesh;
         Vec3 pivot;
@@ -79,8 +86,12 @@ private:
         uint32_t textures[16];
         Vec4 rim, rim2, caliper, tips;
     };
-    bool drawn(const Part& p, bool glass) const { return (p.kind == Kind::Glass) == glass && (p.place == Tune::Count || m_tuning[p.place] == p.option); }
-    void bind(const Part& p, DVec3 origin);
+    bool drawn(const Part& p, bool glass) const { return (p.kind == Kind::Glass) == glass && (p.place == Tune::Count || m_tuning[p.place] == p.option) && (!p.inner || m_broken); }
+    void drawAll(int pipe, bool glass, DVec3 origin);
+    void bind(const Part& p, const Mat4& world, const Mat4& previous);
+    void cut(const Part& whole); // the body: into its pieces
+    void frame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) const;
+    Mat4 hanging(CarPiece piece) const;
     Mat4 local(const Part& p, const CarPose& pose) const;
 
     Device* m_device = nullptr;
@@ -88,6 +99,10 @@ private:
     GeometryPool* m_geometry = nullptr;
     Model m_model, m_extra;
     CarTuning m_tuning;
+    CarDamage::State m_damage;
+    bool m_broken = false;
+    const std::vector<LoosePart>* m_loose = nullptr;
+    Vec3 m_middleOf[kPieces], m_halfOf[kPieces];
     std::vector<Part> m_parts;
     Vec3 m_wheelCentre[4], m_axis{0, 0.38f, 0.92f};
     std::vector<const Texture*> m_textures;

@@ -1,5 +1,6 @@
 // Street furniture, signs with names, and the cars of other people
 #include "envlight.hlsli"
+#include "damage.hlsli"
 
 struct PropDraw { // must match struct DrawConstants in src/world/PropSystem.cpp
     uint lists, objects, first, squares; // buffers; places in the lists of this frame
@@ -37,6 +38,7 @@ struct PropVertex {
     float4 before : BEFORE;
     nointerpolation float lamps : LAMPS; // bits: head, tail, brake, left, right
     float side : SIDE;                   // place across the car
+    float4 object : OBJECT;              // place in the model; 1: the player's car, which has dents
     float along : ALONG;                 // metres behind the rear axle; negative: before the front axle; 0 between them
 };
 
@@ -44,6 +46,7 @@ struct Thing {
     float4 r0, r1, r2, own; // rows of the matrix
     float3 place;           // of its square
     float4 b0, b1, b2, state; // moving cars: rows of the last frame; turn of the wheels, steering, lamps, steering wheel
+    float mine;                  // 1: the player's car
     float4 travel, centre, axis; // movement of the wheels against the body; the steering wheel
 };
 Thing loadThing(uint number) {
@@ -56,6 +59,7 @@ Thing loadThing(uint number) {
     t.own = asfloat(all.Load4(at + 48));
     t.place = asfloat(lists.Load3(prop.squares + (e >> 20) * 16));
     t.b0 = t.b1 = t.b2 = t.state = t.travel = t.centre = t.axis = 0;
+    t.mine = 0;
     if (prop.flags & 2) {
         t.b0 = asfloat(all.Load4(at + 64));
         t.b1 = asfloat(all.Load4(at + 80));
@@ -64,6 +68,7 @@ Thing loadThing(uint number) {
         t.travel = asfloat(all.Load4(at + 128));
         t.centre = asfloat(all.Load4(at + 144));
         t.axis = asfloat(all.Load4(at + 160));
+        t.mine = asfloat(all.Load(at + 176));
     }
     return t;
 }
@@ -132,19 +137,26 @@ PropVertex finish(float3 world, float3 normal, VertexIn i, float4 own, float ran
     v.lamps = 0;
     v.side = 0;
     v.along = 0;
+    v.object = 0;
     return v;
 }
+// The cabin gives way less than the metal around it
+float insideShare(float3 p) { return lerp(1, 0.15, smoothstep(0.80, 0.62, abs(p.x)) * smoothstep(prop.wheels.x + 0.55, prop.wheels.x + 0.85, p.z) * smoothstep(prop.wheels.y + 0.35, prop.wheels.y, p.z)); }
+
 PropVertex vs(VertexIn i, uint number : SV_InstanceID) {
     Thing t = loadThing(number);
     float3 p = i.position, n = octDecode(i.normal);
     float random = randomOf(t);
     if (prop.flags & 1) turnWheel(p, n, i.colour.a, random, t);
+    bool dents = t.mine > 0.5 && fDamage.x > 0.5 && i.colour.a < 0.002; // not the wheels
+    if (dents) p += dentPush(p) * insideShare(p);
     if (i.uv1.x > 16.5 && i.uv1.x < 17.5) turnBlades(p, n, random);
     if (i.uv1.x > 17.5 && i.uv1.x < 18.5) turnBar(p, n, t);
     PropVertex v = finish(float3(dot(t.r0, float4(p, 1)), dot(t.r1, float4(p, 1)), dot(t.r2, float4(p, 1))) + t.place, normalize(rotated(t, n)), i, t.own, random, i.position.y);
     if (prop.flags & 2) {
         v.before = mul(vPrevViewProj, float4(dot(t.b0, float4(p, 1)), dot(t.b1, float4(p, 1)), dot(t.b2, float4(p, 1)), 1));
         v.lamps = t.state.z;
+        v.object = float4(i.position, dents ? 1 : 0);
     }
     if (prop.flags & 1) {
         v.side = i.position.x;
@@ -159,6 +171,7 @@ float4 vsShadow(VertexIn i, uint number : SV_InstanceID) : SV_Position {
     float3 q = i.position, n = 0;
     if (i.uv1.x > 16.5 && i.uv1.x < 17.5) turnBlades(q, n, randomOf(t));
     if (i.uv1.x > 17.5 && i.uv1.x < 18.5) turnBar(q, n, t);
+    if (t.mine > 0.5 && fDamage.x > 0.5 && i.colour.a < 0.002) q += dentPush(q) * insideShare(q);
     float4 p = float4(q, 1);
     return mul(vViewProj, float4(float3(dot(t.r0, p), dot(t.r1, p), dot(t.r2, p)) + t.place, 1));
 }
@@ -405,6 +418,18 @@ Surface carSurface(PropVertex i) {
     s.albedo = lerp(s.albedo, float3(0.24, 0.20, 0.155), film * i.colour.r);
     s.metal *= 1 - film;
     s.roughness = lerp(s.roughness, 0.85, film);
+    if (i.object.w > 0.5) {
+        if (m.kind == kCarPaint) {
+            float bare = scratched(i.object.xyz, mul(float3x3(fCarAxisX.xyz, fCarAxisY.xyz, fCarAxisZ.xyz), n)), metal = smoothstep(0.55, 1, bare);
+            s.albedo = lerp(s.albedo, lerp(float3(0.20, 0.20, 0.19), float3(0.42, 0.41, 0.40), metal), bare);
+            s.metal = lerp(s.metal, metal, bare);
+            s.roughness = lerp(s.roughness, 0.55, bare);
+        }
+        if ((i.along < -0.2 && lampBroken(i.side < 0 ? 0 : 1)) || (i.along > 0.3 && lampBroken(i.side < 0 ? 2 : 3))) {
+            s.emission = 0;
+            if (m.kind == kCarLamp) s.albedo *= 0.4;
+        }
+    }
     s.normal = n;
     return s;
 }
@@ -412,6 +437,10 @@ Surface carSurface(PropVertex i) {
 GBuffer ps(PropVertex i, bool front : SV_IsFrontFace) {
     Surface s = defaultSurface();
     if (i.material >= kCar) {
+        if (i.object.w > 0.5) {
+            float3x3 axes = float3x3(fCarAxisX.xyz, fCarAxisY.xyz, fCarAxisZ.xyz);
+            i.normal = mul(dentNormal(i.object.xyz, normalize(mul(axes, i.normal))), axes);
+        }
         if (!front) i.normal = -i.normal;
         s = carSurface(i);
         if (!front && carMaterial(i.material - kCar).kind == kCarPaint) { // the body seen from the cabin: grey lining of the posts and the roof
@@ -502,6 +531,19 @@ GlassOutput psGlass(PropVertex i) {
         if (m.kind == kCarLens) mirrored = single;
         dirt = 0.02 + 0.06 * frac(i.random * 53.7);
     }
+    float crack = 0;
+    if (i.object.w > 0.5) {
+        float3 shape = mul(float3x3(fCarAxisX.xyz, fCarAxisY.xyz, fCarAxisZ.xyz), normalize(i.normal));
+        bool lens = carMaterial(i.material - kCar).kind == kCarLens;
+        if (lens && ((i.along < 0 && lampBroken(i.side < 0 ? 0 : 1)) || (i.along > 0 && lampBroken(i.side < 0 ? 2 : 3)))) {
+            float2 q = i.object.xy * 26 + i.object.z * 9;
+            clip(sin(q.x + sin(q.y * 1.7)) * sin(q.y * 1.3 + sin(q.x * 0.8)) - 0.05);
+        } else if (!lens) {
+            uint pane = abs(shape.x) > 0.75 ? (i.side < 0 ? 2 : 3) : (i.object.z < 0.4 ? 0 : 1), state = glassState(pane);
+            if (state) crack = paneCracks(pane, i.object.xyz);
+            if (state == 2) clip(i.colour.r * 0 - 1);
+        }
+    }
     float inside = sqrt(1 - (1 - nv * nv) / 2.31);
     float3 through = pow(tint, 1 / inside) * (1 - mirrored);
     float shadow = sunShadow(p, n, ditherNoise2(i.position.xy)) * cloudShadow(p);
@@ -518,6 +560,8 @@ GlassOutput psGlass(PropVertex i) {
     float3 lit = (skyIrradiance(n) + fSunColour * shadow * saturate(dot(n, fSunDir))) * float3(0.24, 0.21, 0.17) / PI;
     light = lerp(light, lit, dirt);
     through *= 1 - dirt;
+    light = lerp(light, lit * 2.2, crack * 0.85);
+    through *= 1 - crack * 0.8;
     float4 air = airTo(screen, distance);
     GlassOutput o;
     o.light = float4(min(light * fExposure * air.a, 30000), 1);

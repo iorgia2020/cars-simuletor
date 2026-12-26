@@ -20,8 +20,9 @@ struct GroundHit {
 };
 struct Collision { // of the car with something, strongest one of the step
     float speed = 0; // m/s against the surface
-    Vec3 place, normal;
+    Vec3 place, normal; // from the centre of mass, in the directions of the world; away from the car
     float slide = 0; // m/s along the surface
+    Vec3 across;     // from the middle of the contact to its farthest point
 };
 
 class PhysicsWorld {

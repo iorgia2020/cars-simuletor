@@ -69,6 +69,7 @@ public:
     // On the ground, resting on its springs. position: middle between the axles at the height of the road
     void place(DVec3 position, Quat rotation, float speed = 0);
     void step(); // one step of kStep seconds
+    float bent[4] = {}; // wheels after a hit, 0..1
     CarControls controls;
 
     const CarData& data() const { return m_d; }

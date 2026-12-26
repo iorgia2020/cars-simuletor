@@ -311,9 +311,9 @@ void UIManager::collection(UiContext& c, float x, float y, float w, float bottom
         }
     }
     const CarOffer& o = list[size_t(focus)];
-    look = {o.id, 0, 0, {}};
+    look = {o.id, 0, 0, {}, {}};
     for (const OwnedCar& q : g.cars())
-        if (q.id == o.id) look = {q.id, q.paint, q.leather, q.tuning};
+        if (q.id == o.id) look = {q.id, q.paint, q.leather, q.tuning, q.damage};
     carPanel(o, nullptr);
 }
 

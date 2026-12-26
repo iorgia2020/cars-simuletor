@@ -75,6 +75,8 @@ cbuffer Frame : register(b1) {
     float4 fHaze; // aerosol: density at sea level per metre, scale height, direction dependence, share of light that is absorbed
     float4x4 fCarShadow; // shadow map 4 holds only the player's car
     float4 fCarShadowSize; // width of a texel, depth range, 1 when it is there
+    float4 fDamage;        // of the player's car: number of dents, panes, broken lamps
+    float4 fDents[24];     // see damage.hlsli
 };
 
 cbuffer View : register(b2) {

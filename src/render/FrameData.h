@@ -37,8 +37,9 @@ struct FrameConstants {
     Vec4 pyramid, skyMove, haze;
     Mat4 carShadow;
     Vec4 carShadowSize; // width of a texel, depth range, 1 when it is there
+    Vec4 damage, dents[24];
 };
-static_assert(sizeof(FrameConstants) == 1184, "must match cbuffer Frame");
+static_assert(sizeof(FrameConstants) == 1584, "must match cbuffer Frame");
 
 struct ViewConstants {
     Mat4 viewProj, prevViewProj;

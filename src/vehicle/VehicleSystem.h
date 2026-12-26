@@ -66,6 +66,7 @@ public:
     float fuel = 1; // share of the tank; the engine stops at 0
     float tank() const { return m_physics.data().tank; } // litres or kWh
     float condition = 1; // 1 like new .. 0 wreck: less power, the steering pulls to one side
+    void setDamage(const CarDamage& d);
     int cylinders() const { return m_cylinders; } // 0: electric
     std::vector<CarStep> heard; // steps of the physics since the sound took them
 
@@ -86,6 +87,7 @@ private:
     int m_lights = 0, m_indicator = 0;
     float m_fuelUsed = 0;
     int m_cylinders = 6;
+    float m_engineBroken = 0;
     bool m_high = false, m_flash = false, m_up = false, m_down = false, m_ready = false, m_hold = false;
 };
 

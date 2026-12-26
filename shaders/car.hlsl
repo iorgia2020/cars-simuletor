@@ -1,5 +1,6 @@
 // The player's car: paint, carbon fibre, leather, lamps, glass
 #include "lighting.hlsli"
+#include "damage.hlsli"
 
 enum CarMaterial {
 #define CAR_MATERIAL(name) M_##name,
@@ -48,10 +49,17 @@ struct CarPixel {
     float4 before : BEFORE;
 };
 
+// Dents: the cabin is stiff and gives way much less than the metal around it
+float3 dented(CarVertex v) {
+    if (cPart.x != 0 || fDamage.x < 0.5) return v.position;
+    return v.position + dentPush(v.position) * (v.colour.b > 0.5 ? 0.12 : 1);
+}
+
 CarPixel vs(CarVertex v) {
     CarPixel o;
     o.object = v.position;
-    o.world = mul(cWorld, float4(v.position, 1)).xyz;
+    float3 place = dented(v);
+    o.world = mul(cWorld, float4(place, 1)).xyz;
     o.shape = octDecode(v.normal);
     o.normal = mul((float3x3)cWorld, o.shape);
     o.bent = mul((float3x3)cWorld, octDecode(v.bent));
@@ -64,10 +72,10 @@ CarPixel vs(CarVertex v) {
     o.material = uint(v.colour.g * 255 + 0.5);
     o.position = mul(vViewProj, float4(o.world, 1));
     o.now = mul(fViewProjPlain, float4(o.world, 1));
-    o.before = mul(fPrevViewProj, float4(mul(cPrevWorld, float4(v.position, 1)).xyz, 1));
+    o.before = mul(fPrevViewProj, float4(mul(cPrevWorld, float4(place, 1)).xyz, 1));
     return o;
 }
-float4 vsShadow(CarVertex v) : SV_Position { return mul(vViewProj, mul(cWorld, float4(v.position, 1))); }
+float4 vsShadow(CarVertex v) : SV_Position { return mul(vViewProj, mul(cWorld, float4(dented(v), 1))); }
 
 // Signs lie on the buttons like a print: beside the lines the button shows. Soft edges come from the noise and the anti-aliasing over time
 float4 signOf(CarPixel i) { return gTex[carTexture(C_SYMBOLS)].Sample(sAnisoClamp, i.data.zw); }
@@ -75,8 +83,16 @@ void clipSign(CarPixel i) {
     if (i.material == M_SYMBOL) clip(signOf(i).a - 0.03 - 0.94 * ditherNoise(i.position.xy));
 }
 
+// The normals of the dents come from the pixels: finer than the corners of the model
+void bend(inout CarPixel i) {
+    if (cPart.x != 0 || fDamage.x < 0.5 || i.data.y > 0.5) return;
+    i.shape = dentNormal(i.object, normalize(i.shape));
+    i.normal = mul((float3x3)cWorld, i.shape);
+}
+
 GBuffer psSurface(CarPixel i) {
     clipSign(i);
+    bend(i);
     Surface s = defaultSurface();
     s.normal = normalize(i.normal);
     s.roughness = 0.5;
@@ -319,12 +335,27 @@ struct CarOutput {
 
 CarOutput ps(CarPixel i) {
     clipSign(i);
+    bend(i);
     float2 uv = i.position.xy * fRenderSize.zw;
     float3 p = i.world, toEye = fCamera - p;
     float distance = length(toEye);
     float3 v = toEye / distance, shape = normalize(i.shape), g = normalize(i.normal);
     if (dot(g, v) < 0.0) g = normalize(g - v * (dot(g, v) - 0.01)); // at the silhouette the smooth normal looks away
     Finish f = finishOf(i, shape, distance);
+    if (cPart.x == 0 && fDamage.x > 0.5 && i.data.y < 0.5) {
+        if (i.material == M_PAINT || i.material == M_GLOSS || i.material == M_CARBON) { // the paint is off
+            float bare = scratched(i.object, normalize(i.shape)), metal = smoothstep(0.55, 1, bare) * (i.material == M_PAINT ? 1.0 : 0.0);
+            f.albedo = lerp(f.albedo, lerp(float3(0.20, 0.20, 0.19), float3(0.42, 0.41, 0.40), metal), bare * (i.material == M_PAINT ? 1.0 : 0.35));
+            f.metal = lerp(f.metal, metal, bare);
+            f.roughness = lerp(f.roughness, 0.55, bare);
+            f.flakes *= 1 - bare;
+            f.coat *= 1 - bare;
+        }
+        if ((i.object.z < 0 && i.object.y > 0.55 && lampBroken(i.object.x < 0 ? 0 : 1)) || (i.object.z > 1.5 && lampBroken(i.object.x < 0 ? 2 : 3))) {
+            f.emission = 0;
+            if (i.material == M_LAMP_REAR || i.material == M_LED_DAY) f.albedo *= 0.35, f.roughness = 0.5, f.coat = 0;
+        }
+    }
     float3 n = normalize(mul((float3x3)cWorld, f.normal));
     if (dot(n, v) < 0.02) n = normalize(n + v * (0.02 - dot(n, v)));
     f.roughness = filteredRoughness(n, f.roughness);
@@ -405,9 +436,25 @@ GlassOutput psGlass(CarPixel i) {
     float2 uv = i.position.xy * fRenderSize.zw;
     float3 p = i.world, toEye = fCamera - p;
     float distance = length(toEye);
+    uint m = i.material;
+    float crack = 0;
+    if (fDamage.x > 0.5) {
+        if (m == M_WINDSCREEN || m == M_WINDOW) {
+            uint pane = m == M_WINDSCREEN ? 0 : (abs(i.object.x) < 0.56 && i.object.z > 1.2 ? 1 : (i.object.x < 0 ? 2 : 3)), state = glassState(pane);
+            if (state) crack = paneCracks(pane, i.object);
+            if (state == 2) { // fallen out, a few splinters stick in the frame
+                float edge = 0.5 + 0.5 * sin(i.object.z * 31 + i.object.x * 23) * sin(i.object.z * 13 - i.object.y * 17);
+                clip((pane < 2 ? 0.5 : 0.985) + 0.06 * edge - (pane < 2 ? 1.0 : i.object.y));
+            }
+        } else if ((m == M_HEADGLASS && i.object.z < -1.5 && lampBroken(i.object.x < 0 ? 0 : 1)) || (m == M_REARGLASS && lampBroken(i.object.x < 0 ? 2 : 3))) {
+            float2 q = i.object.xy * 26 + i.object.z * 9;
+            clip(sin(q.x + sin(q.y * 1.7)) * sin(q.y * 1.3 + sin(q.x * 0.8)) - 0.05); // holes in the cover
+            crack = 0.15;
+        }
+        bend(i);
+    }
     float3 v = toEye / distance, g = normalize(i.normal);
     float gv = saturate(dot(g, v)) + 1e-3;
-    uint m = i.material;
     float single = 0.04 + 0.96 * pow5(1 - gv), mirrored = 2 * single / (1 + single); // both faces of the sheet
     float3 tint = m == M_WINDSCREEN ? float3(0.80, 0.87, 0.82) : (m == M_WINDOW ? float3(0.68, 0.75, 0.70) : (m == M_HEADGLASS ? 0.94 : float3(0.30, 0.07, 0.07)));
     if (m == M_WINDOW) tint *= cRim2.w;
@@ -421,6 +468,10 @@ GlassOutput psGlass(CarPixel i) {
         light = environment(r, 0.0) * mirrored;
         float shadow = sunShadow(p, g, ditherNoise2(i.position.xy)) * cloudShadow(p);
         light += fSunColour * shadow * sunSpecular(0.05, 0.03, g, v, fSunDir, fSunSize);
+    }
+    if (crack > 0) { // broken edges scatter the light
+        light = lerp(light, (skyIrradiance(g) + fSunColour * saturate(dot(g, fSunDir)) * 0.6) / PI * 0.55 * (i.data.y > 0.5 ? 0.7 : 1), crack * 0.85);
+        through *= 1 - crack * 0.8;
     }
     float4 air = airTo(uv, distance);
     GlassOutput o;

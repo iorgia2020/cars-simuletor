@@ -79,6 +79,7 @@ void Game::start() {
     m_weather.setDay(m_progress.day);
     m_weather.set(test ? Weather::FewClouds : Weather(m_progress.weather), true);
     m_car.setPaint(m_progress.paint, m_progress.leather);
+    m_car.setLoose(m_wreck.parts());
     if (!test) {
         OwnedCar& first = m_garage.active(); // the M4 of a player who did not choose yet
         first.paint = m_progress.paint, first.leather = m_progress.leather, first.fuel = m_progress.fuel;
@@ -449,6 +450,8 @@ void Game::drive(float dt) {
         m_vehicle.setDarkness(std::max(m_sky.night, m_weather.view().rain > 0.3f || m_weather.view().fog > 0.5f ? 0.3f : 0.0f));
         m_vehicle.update(d, m_settings.driving, dt);
         m_effects.update(m_vehicle, m_weather.view(), m_weather.temperature(m_progress.hour, m_progress.day), m_particles, dt);
+        m_effects.broken(m_vehicle, m_shown.damage.state(), body().front, other() ? body().height * 0.62f : 0.84f, m_particles, dt);
+        m_wreck.update(m_vehicle.world(), dt);
         const VehiclePhysics& p = m_vehicle.physics();
         float slide = 0;
         for (int i = 0; i < 4; i++) slide = std::max(slide, p.wheel(i).slide * smoothstep(500, 3000, p.wheel(i).load));
@@ -539,14 +542,21 @@ CarView Game::carView(DVec3 origin) const {
     c.y = rotate(p.rotation, {0, 1, 0});
     c.z = rotate(p.rotation, {0, 0, 1});
     c.half = {0.93f, 0.62f, 2.38f};
+    const auto& dents = m_shown.damage.dents();
+    const CarDamage::State& broken = m_shown.damage.state();
+    uint32_t panes = 0, lampsOut = 0;
+    for (size_t i = 0; i < broken.glass.size(); i++) panes |= uint32_t(broken.glass[i]) << (i * 2);
+    for (size_t i = 0; i < broken.lamp.size(); i++) lampsOut |= uint32_t(broken.lamp[i]) << i;
+    c.damage = {float(dents.size()), float(panes), float(lampsOut), 0};
+    for (size_t i = 0; i < dents.size() && i < CarDamage::kMost; i++) c.dents[i * 2] = Vec4(dents[i].place, dents[i].radius), c.dents[i * 2 + 1] = Vec4(dents[i].push, 0);
     Vec3 place = p.position - origin;
     c.centre = place + c.y * 0.78f + c.z * 0.107f;
     if (other()) {
         const TrafficModel& t = m_world.carModels()[size_t(m_model)];
         c.half = {(t.hi.x - t.lo.x) * 0.5f, (t.hi.y - 0.15f) * 0.5f, (t.hi.z - t.lo.z) * 0.5f};
         c.centre = place + c.y * (0.15f + c.half.y) + c.z * ((t.hi.z + t.lo.z) * 0.5f);
-        float on = std::max(l.low, l.high);
         for (int k = 0; k < 2; k++) {
+            const float on = broken.lamp[size_t(k)] ? 0 : std::max(l.low, l.high);
             c.head[k] = Vec4(place + rotate(p.rotation, {(k ? 0.70f : -0.70f) * t.hi.x, 0.66f, t.lo.z + 0.02f}), 20.0f * on);
             c.headDir[k] = Vec4(rotate(p.rotation, normalize(Vec3{0, -0.014f, -1})), on > 0.02f ? 1.0f + l.high : 0.0f);
         }
@@ -555,7 +565,7 @@ CarView Game::carView(DVec3 origin) const {
     static const char* const low[2] = {"low_l", "low_r"};
     for (int k = 0; k < 2; k++) {
         Vec3 m = m_car.marker(low[k]) + Vec3{0, 0, -0.06f};
-        float on = std::max(l.low, l.high);
+        const float on = broken.lamp[size_t(k)] ? 0 : std::max(l.low, l.high);
         c.head[k] = Vec4(place + rotate(p.rotation, m), 28.0f * on); // thousand candela
         c.headDir[k] = Vec4(rotate(p.rotation, normalize(Vec3{0, -0.012f, -1})), on > 0.02f ? 1.0f + l.high : 0.0f);
     }
@@ -911,6 +921,7 @@ void Game::registerCommands() {
         const VehiclePhysics& p = m_vehicle.physics();
         DVec3 q = p.position();
         if (m_audio.running()) log::info("sound: %s, mixing takes %.1f %% of the time, %d interruptions", m_audio.heard() ? m_audio.device().c_str() : "no loudspeaker", double(m_audio.load().share * 100), m_audio.load().interruptions);
+        log::info("squares: %d, waiting %d, loaded %.0f %%", m_world.statistics().squares, m_world.statistics().waiting, double(m_world.loaded() * 100));
         const WheelState& rear = p.wheel(2);
         log::info("%d particles, wheel on ground %d, load %.0f N, slides %.1f m/s", m_particles.count(), int(rear.contact.ground), double(rear.load), double(rear.slide));
         log::info("car at %.1f %.2f %.1f, %.1f km/h, gear %d, %.0f rpm, boost %.2f, %d wheels down, %.2f m from the road edge, driven %.0f m, %.2f m off the line, physics %.2f ms", q.x, q.y, q.z, double(p.speed() * 3.6f),
@@ -997,7 +1008,19 @@ void Game::registerCommands() {
     });
     m_script.add("vehicle", [this](const Script::Arguments& a) { // id of a car [paint] [leather]
         if (a.empty() || !m_catalogue.has(a[0])) return log::warn("no such car");
-        showCar({a[0], int(Script::number(a, 1)), int(Script::number(a, 2)), {}});
+        showCar({a[0], int(Script::number(a, 1)), int(Script::number(a, 2)), {}, {}});
+    });
+    m_script.add("dent", [this](const Script::Arguments& a) { // place x y z, way into the car x y z, m/s [half width of the obstacle]
+        if (a.size() < 7) return log::warn("dent x y z  wx wy wz  speed [half width]");
+        const Vec3 way{Script::number(a, 3), Script::number(a, 4), Script::number(a, 5)};
+        crash({Script::number(a, 0), Script::number(a, 1), Script::number(a, 2)}, normalize(Vec3{-way.z, 0, way.x}) * Script::number(a, 7), way, Script::number(a, 6));
+    });
+    m_script.add("repair", [this](const Script::Arguments&) {
+        m_shown.damage.repair();
+        m_garage.active().damage.repair();
+        m_garage.active().condition = m_vehicle.condition = 1;
+        showCar(m_shown);
+        m_wreck.clear();
     });
     m_script.add("tune", [this](const Script::Arguments& a) { // name of a place, number of the option, ...
         CarLook look = m_shown;

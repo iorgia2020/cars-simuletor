@@ -2,6 +2,7 @@
 #include "core/Log.h"
 #include "render/LightingSystem.h"
 #include "render/Renderer.h"
+#include <unordered_map>
 
 namespace gcs {
 
@@ -15,6 +16,26 @@ enum : uint32_t {
 #undef CAR_MATERIAL
 };
 constexpr uint32_t kRim = kMaterial_RIM;
+Vec3 least(Vec3 a, Vec3 b) { return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)}; }
+Vec3 normalOf(const Vertex& v) { // see packNormal
+    Vec3 n{float(v.normal[0]) / 32767, float(v.normal[1]) / 32767, 0};
+    n.z = 1 - std::fabs(n.x) - std::fabs(n.y);
+    if (n.z < 0) {
+        const float x = n.x;
+        n.x = (1 - std::fabs(n.y)) * (x >= 0 ? 1.0f : -1.0f), n.y = (1 - std::fabs(x)) * (n.y >= 0 ? 1.0f : -1.0f);
+    }
+    return normalize(n);
+}
+Vertex between(const Vertex& a, const Vertex& b, float t) {
+    Vertex o = a;
+    for (int k = 0; k < 3; k++) o.position[k] = lerp(a.position[k], b.position[k], t);
+    const Vec3 n = lerp(normalOf(a), normalOf(b), t);
+    packNormal(n.x, n.y, n.z, o.normal);
+    for (int k : {0, 3}) o.colour[k] = uint8_t(lerp(float(a.colour[k]), float(b.colour[k]), t) + 0.5f);
+    for (int k = 0; k < 2; k++) o.uv0[k] = lerp(a.uv0[k], b.uv0[k], t), o.uv1[k] = lerp(a.uv1[k], b.uv1[k], t);
+    return o;
+}
+Vec3 most(Vec3 a, Vec3 b) { return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)}; }
 uint32_t materialOf(const Vertex& v) { return reinterpret_cast<const uint8_t*>(&v)[17]; } // second byte of the colour
 } // namespace
 
@@ -62,6 +83,10 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
                 p.wheel = w;
                 m_wheelCentre[w] = p.pivot;
             }
+        if (s.name == "body" || p.kind == Kind::Glass) {
+            cut(p);
+            continue;
+        }
         if (p.kind != Kind::Wheel) {
             m_parts.push_back(p);
             continue;
@@ -78,14 +103,14 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
         m_parts.push_back(rim);
     }
     m_extra = AssetManager::model(std::string(kFolder) + "tuning"); // made by tools/build_tuning.py
-    static const struct { const char* name; Tune place; int option; } extras[] = {
-        {"splitter", Tune::Splitter, 1}, {"skirts", Tune::Skirts, 1}, {"lip", Tune::Spoiler, 1}, {"wing", Tune::Spoiler, 2}, {"diffuser", Tune::Diffuser, 1}};
+    static const struct { const char* name; Tune place; int option; CarPiece piece; } extras[] = {
+        {"splitter", Tune::Splitter, 1, CarPiece::FrontBumper}, {"skirts", Tune::Skirts, 1, CarPiece::Body}, {"lip", Tune::Spoiler, 1, CarPiece::Trunk}, {"wing", Tune::Spoiler, 2, CarPiece::Trunk}, {"diffuser", Tune::Diffuser, 1, CarPiece::RearBumper}};
     for (const ModelPart& s : m_extra.parts) {
         Part p;
         p.source = &s;
         p.pivot = {s.extra[0], s.extra[1], s.extra[2]};
         for (const auto& e : extras)
-            if (s.name == e.name) p.place = e.place, p.option = e.option;
+            if (s.name == e.name) p.place = e.place, p.option = e.option, p.piece = e.piece;
         for (int w = 0; w < 4; w++)
             if (s.name.starts_with("rim") && s.name.ends_with(wheels[w] + 5)) p.kind = Kind::Wheel, p.wheel = w, p.place = Tune::Wheels, p.option = s.name[3] - '0';
         if (p.place == Tune::Count) fatal("tuning.gcm has a part that this version does not know: " + s.name);
@@ -118,12 +143,199 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
     m_shadowPipe = pipelines.graphics("car shadow", s);
 }
 
+// ------------------------------------------------------------ the pieces of the body
+Mat4 CarRenderer::hanging(CarPiece piece) const {
+    if (!m_broken) return Mat4();
+    auto about = [](Vec3 p, Vec3 axis, float a) { return translation(p) * rotation(axis, a) * translation(p * -1.0f); };
+    const bool loose = m_damage.piece[size_t(piece)] == 1;
+    switch (piece) {
+    case CarPiece::Hood: return about({0, 0.95f, -0.80f}, {1, 0, 0}, m_damage.hood);
+    case CarPiece::Trunk: return about({0, 1.02f, 1.74f}, {1, 0, 0}, -m_damage.trunk);
+    case CarPiece::FrontBumper: return loose ? about({m_damage.leanFront * 0.75f, 0.55f, -1.95f}, {0, 0, 1}, m_damage.leanFront * 0.070f) * translation({0, 0, -0.025f}) : Mat4();
+    case CarPiece::RearBumper: return loose ? about({m_damage.leanRear * 0.75f, 0.60f, 2.10f}, {0, 0, 1}, m_damage.leanRear * 0.080f) * translation({0, 0, 0.03f}) : Mat4();
+    case CarPiece::MirrorLeft: return loose ? about({-0.885f, 0.90f, -0.42f}, {0, 0, 1}, 0.85f) : Mat4();
+    case CarPiece::MirrorRight: return loose ? about({0.885f, 0.90f, -0.42f}, {0, 0, 1}, -0.85f) : Mat4();
+    default: return Mat4();
+    }
+}
+
+void CarRenderer::cut(const Part& whole) {
+    const ModelPart& s = *whole.source;
+    const Vertex* v = &m_model.vertices[s.firstVertex];
+    const uint32_t* index = &m_model.indices[s.firstIndex];
+    auto place = [&](uint32_t i) { return Vec3{v[i].position[0], v[i].position[1], v[i].position[2]}; };
+    // What hangs together: corners at the same place are the same corner
+    std::vector<uint32_t> root(s.vertexCount);
+    std::unordered_map<uint64_t, uint32_t> at;
+    at.reserve(s.vertexCount);
+    for (uint32_t i = 0; i < s.vertexCount; i++) {
+        const Vec3 p = place(i);
+        auto cell = [](float x) { return uint64_t(int64_t(std::lround(x * 10000)) + 100000) & 0x1FFFFF; };
+        root[i] = at.try_emplace(cell(p.x) | cell(p.y) << 21 | cell(p.z) << 42, i).first->second;
+    }
+    auto find = [&](uint32_t i) {
+        while (root[i] != i) i = root[i] = root[root[i]];
+        return i;
+    };
+    for (uint32_t i = 0; i + 2 < s.indexCount; i += 3) {
+        const uint32_t a = find(index[i]);
+        root[find(index[i + 1])] = a;
+        root[find(index[i + 2])] = find(a);
+    }
+    struct Box { Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f}; };
+    std::unordered_map<uint32_t, Box> boxes;
+    for (uint32_t i = 0; i < s.indexCount; i++) {
+        Box& b = boxes[find(index[i])];
+        b.lo = least(b.lo, place(index[i])), b.hi = most(b.hi, place(index[i]));
+    }
+    // Triangles are divided where the edges of the bumpers are
+    struct Triangle { uint32_t corner[3], part; };
+    std::vector<Vertex> all(v, v + s.vertexCount);
+    std::vector<Triangle> list;
+    list.reserve(s.indexCount / 3 + 4000);
+    for (uint32_t i = 0; i + 2 < s.indexCount; i += 3) list.push_back({{index[i], index[i + 1], index[i + 2]}, find(index[i])});
+    auto divide = [&](int axis, float value, float zFrom, float zTo) {
+        const size_t count = list.size();
+        for (size_t i = 0; i < count; i++) {
+            const Triangle t = list[i];
+            const float z = all[t.corner[0]].position[2];
+            if (z < zFrom || z > zTo || all[t.corner[0]].colour[2] > 127) continue;
+            float d[3];
+            int above = 0;
+            for (int k = 0; k < 3; k++) d[k] = all[t.corner[k]].position[axis] - value, above += d[k] > 0;
+            if (above == 0 || above == 3 || std::min({std::fabs(d[0]), std::fabs(d[1]), std::fabs(d[2])}) < 1e-5f) continue;
+            int lone = 0; // the corner that is alone on its side
+            for (int k = 0; k < 3; k++)
+                if ((d[k] > 0) == (above == 1)) lone = k;
+            const uint32_t a = t.corner[lone], b = t.corner[(lone + 1) % 3], c = t.corner[(lone + 2) % 3], ab = uint32_t(all.size()), ac = ab + 1;
+            const float da = d[lone], db = d[(lone + 1) % 3], dc = d[(lone + 2) % 3];
+            const Vertex one = between(all[a], all[b], da / (da - db)), two = between(all[a], all[c], da / (da - dc));
+            all.push_back(one);
+            all.push_back(two);
+            list[i] = {{a, ab, ac}, t.part};
+            list.push_back({{ab, b, c}, t.part});
+            list.push_back({{ab, c, ac}, t.part});
+        }
+    };
+    constexpr float kFront = -1.775f, kFrontTop = 0.70f, kRear = 1.80f, kRearTop = 0.66f, kCornerTop = 0.735f, kCorner = 0.6f;
+    if (whole.kind == Kind::Body) {
+        divide(2, kFront, -2.4f, -1.5f);
+        divide(1, kFrontTop, -2.4f, -1.7f);
+        divide(2, kRear, 1.6f, 2.5f);
+        divide(0, kCorner, 1.7f, 2.5f);
+        divide(0, -kCorner, 1.7f, 2.5f);
+        divide(1, kRearTop, 1.7f, 2.5f);
+        divide(1, kCornerTop, 1.7f, 2.5f);
+    }
+    auto at3 = [&](uint32_t i) { return Vec3{all[i].position[0], all[i].position[1], all[i].position[2]}; };
+    std::vector<Triangle> piece[kPieces];
+    for (const Triangle& t : list) {
+        const Vec3 c = (at3(t.corner[0]) + at3(t.corner[1]) + at3(t.corner[2])) * (1 / 3.0f);
+        const Box& b = boxes[t.part];
+        const Vertex& first = all[t.corner[0]];
+        const uint32_t m = materialOf(first);
+        const bool lamp = (m >= kMaterial_LED_DAY && m <= kMaterial_LAMP_TURN) || m == kMaterial_CHROME || m == kMaterial_HEADGLASS;
+        const Vec3 mid = (b.lo + b.hi) * 0.5f;
+        CarPiece to = CarPiece::Body;
+        if (first.colour[2] > 127) to = CarPiece::Body; // the cabin
+        else if (std::fabs(c.x) > 0.875f && c.y > 0.875f && c.z > -0.68f && c.z < -0.12f) to = c.x < 0 ? CarPiece::MirrorLeft : CarPiece::MirrorRight;
+        else if (b.lo.y > 0.69f && b.hi.z < -0.70f && b.lo.z < -2.05f && std::fabs(mid.x) < 0.1f && !lamp) to = CarPiece::Hood;
+        else if (b.lo.z > 1.65f && b.lo.y > 0.64f && std::fabs(b.lo.x) < 0.63f && std::fabs(b.hi.x) < 0.63f) to = CarPiece::Trunk;
+        else if (lamp || m == kMaterial_EXHAUST || m == kMaterial_CALIPER || (b.lo.z > -2.135f && b.hi.z < -1.9f)) to = CarPiece::Body;
+        else if (m == kMaterial_PLASTIC && b.hi.x - b.lo.x > 1.0f && b.hi.x - b.lo.x < 1.5f) to = CarPiece::Body; // what is behind the bumpers
+        else if (c.z < kFront && c.y < kFrontTop) to = CarPiece::FrontBumper;
+        else if (c.z > kRear && c.y < (std::fabs(c.x) > kCorner ? kCornerTop : kRearTop)) to = CarPiece::RearBumper;
+        piece[int(to)].push_back(t);
+    }
+    for (int k = 0; k < kPieces; k++) {
+        if (piece[k].empty()) continue;
+        Part front = whole, back = whole;
+        front.piece = back.piece = CarPiece(k);
+        back.inner = true;
+        std::unordered_map<uint32_t, uint32_t> number, behind;
+        for (const Triangle& t : piece[k]) {
+            for (uint32_t c : t.corner) {
+                auto [it, fresh] = number.try_emplace(c, uint32_t(front.vertices.size()));
+                if (fresh) front.vertices.push_back(all[c]);
+                front.indices.push_back(it->second);
+            }
+            // The back of the metal, black, 2.5 mm behind it: seen through the gaps of a broken car
+            const Vertex& f = all[t.corner[0]];
+            const uint32_t m = materialOf(f);
+            if (whole.kind != Kind::Body || f.colour[2] > 127 || (m != kMaterial_PAINT && m != kMaterial_GLOSS && m != kMaterial_CARBON && m != kMaterial_PLASTIC)) continue;
+            if (k == 0 && std::fabs(f.position[2]) < 0.9f) continue;
+            for (int c : {0, 2, 1}) {
+                auto [it, fresh] = behind.try_emplace(t.corner[c], uint32_t(back.vertices.size()));
+                if (fresh) {
+                    Vertex w = all[t.corner[c]];
+                    const Vec3 n = normalOf(w);
+                    w.position[0] -= n.x * 0.0025f, w.position[1] -= n.y * 0.0025f, w.position[2] -= n.z * 0.0025f;
+                    packNormal(-n.x, -n.y, -n.z, w.normal);
+                    w.colour[0] /= 2, w.colour[1] = uint8_t(kMaterial_PLASTIC), w.colour[3] /= 2;
+                    back.vertices.push_back(w);
+                }
+                back.indices.push_back(it->second);
+            }
+        }
+        if (whole.kind == Kind::Body) {
+            Box b;
+            for (const Vertex& w : front.vertices) b.lo = least(b.lo, {w.position[0], w.position[1], w.position[2]}), b.hi = most(b.hi, {w.position[0], w.position[1], w.position[2]});
+            m_middleOf[k] = (b.lo + b.hi) * 0.5f, m_halfOf[k] = (b.hi - b.lo) * 0.5f;
+            if (k == 0) frame(back.vertices, back.indices);
+        }
+        m_parts.push_back(std::move(front));
+        if (!back.indices.empty()) m_parts.push_back(std::move(back));
+    }
+}
+
+// What stands behind the bumpers and below the hood: crash beams, coolers, the cover of the engine
+void CarRenderer::frame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) const {
+    auto box = [&](Vec3 lo, Vec3 hi, uint32_t material, int light, float bow = 0) { // bow: how far the middle stands in front of the ends
+        const Vec3 mid = (lo + hi) * 0.5f, half = (hi - lo) * 0.5f;
+        const int across = bow != 0 ? 12 : 1;
+        for (int side = 0; side < 6; side++) {
+            const int axis = side / 2;
+            const float sign = side & 1 ? 1.0f : -1.0f;
+            Vec3 n{axis == 0 ? sign : 0, axis == 1 ? sign : 0, axis == 2 ? sign : 0};
+            const Vec3 u = axis == 0 ? Vec3{0, 0, 1} : Vec3{1, 0, 0}, w = cross(n, u);
+            const int columns = axis == 0 ? 1 : across;
+            const uint32_t base = uint32_t(vertices.size());
+            for (int c = 0; c <= columns; c++)
+                for (int e = -1; e <= 1; e += 2) {
+                    const Vec3 q = n + u * (2 * float(c) / float(columns) - 1) + w * float(e);
+                    Vertex v{};
+                    const float x = mid.x + q.x * half.x;
+                    v.position[0] = x, v.position[1] = mid.y + q.y * half.y, v.position[2] = mid.z + q.z * half.z + bow * (1 - q.x * q.x);
+                    packNormal(n.x, n.y, n.z, v.normal);
+                    v.colour[0] = uint8_t(light), v.colour[1] = uint8_t(material), v.colour[3] = uint8_t(light);
+                    v.uv0[0] = x * 2, v.uv0[1] = v.position[1] * 2;
+                    vertices.push_back(v);
+                }
+            for (int c = 0; c < columns; c++) {
+                const uint32_t a = base + uint32_t(c) * 2;
+                for (uint32_t i : {a, a + 2, a + 3, a, a + 3, a + 1}) indices.push_back(i);
+            }
+        }
+    };
+    box({-0.62f, 0.44f, -2.03f}, {0.62f, 0.545f, -1.95f}, kMaterial_ALU, 170, -0.09f); // front beam and its supports
+    for (float x : {-0.52f, 0.52f}) box({x - 0.05f, 0.42f, -1.98f}, {x + 0.05f, 0.56f, -1.35f}, kMaterial_ALU, 110);
+    box({-0.40f, 0.22f, -1.93f}, {0.40f, 0.67f, -1.89f}, kMaterial_PLASTIC, 70); // cooler
+    for (int i = 0; i < 30; i++) box({-0.38f, 0.232f + 0.0145f * float(i), -1.945f}, {0.38f, 0.237f + 0.0145f * float(i), -1.93f}, kMaterial_ALU, 90);
+    box({-0.74f, 0.60f, -1.92f}, {0.74f, 0.64f, -0.80f}, kMaterial_PLASTIC, 60); // engine room
+    box({-0.24f, 0.64f, -1.66f}, {0.24f, 0.755f, -0.95f}, kMaterial_PLASTIC, 90);
+    box({-0.17f, 0.755f, -1.60f}, {0.17f, 0.768f, -1.02f}, kMaterial_CARBON, 90);
+    for (float x : {-0.56f, 0.56f}) box({x - 0.10f, 0.64f, -1.55f}, {x + 0.10f, 0.72f, -1.30f}, kMaterial_ALU, 70);
+    box({-0.60f, 0.42f, 2.06f}, {0.60f, 0.53f, 2.13f}, kMaterial_ALU, 170, 0.07f); // rear beam, the sheet of the boot behind it
+    box({-0.80f, 0.40f, 1.86f}, {0.80f, 0.72f, 1.88f}, kMaterial_PLASTIC, 80);
+}
+
 void CarRenderer::upload() {
     if (m_uploaded) return;
     for (Part& p : m_parts) {
         const Model& m = p.source >= m_model.parts.data() && p.source < m_model.parts.data() + m_model.parts.size() ? m_model : m_extra;
         const uint32_t* indices = p.indices.empty() ? &m.indices[p.source->firstIndex] : p.indices.data();
-        p.mesh = m_geometry->add(&m.vertices[p.source->firstVertex], p.source->vertexCount, indices, p.indices.empty() ? p.source->indexCount : uint32_t(p.indices.size()));
+        const bool own = !p.vertices.empty();
+        p.mesh = m_geometry->add(own ? p.vertices.data() : &m.vertices[p.source->firstVertex], own ? uint32_t(p.vertices.size()) : p.source->vertexCount, indices, p.indices.empty() ? p.source->indexCount : uint32_t(p.indices.size()));
     }
     m_uploaded = true;
 }
@@ -151,7 +363,7 @@ Mat4 CarRenderer::local(const Part& p, const CarPose& pose) const {
         const CarPose::Wheel& w = pose.wheel[p.wheel];
         return translation(w.centre) * rotation({0, 1, 0}, -w.steer) * rotation({0, 0, 1}, w.camber) * rotation({1, 0, 0}, -w.spin);
     }
-    return Mat4();
+    return hanging(p.piece);
 }
 
 void CarRenderer::update(const CarPose& pose, const CarLamps& lamps, bool cut) {
@@ -165,10 +377,10 @@ void CarRenderer::update(const CarPose& pose, const CarLamps& lamps, bool cut) {
     }
 }
 
-void CarRenderer::bind(const Part& p, DVec3 origin) {
+void CarRenderer::bind(const Part& p, const Mat4& world, const Mat4& previous) {
     Constants c{};
-    c.world = toMatrix(m_pose.rotation, m_pose.position - origin) * p.now;
-    c.previous = toMatrix(m_before.rotation, m_before.position - origin) * p.before;
+    c.world = world;
+    c.previous = previous;
     const CarPaint& paint = carPaints()[size_t(m_paint)];
     c.paint = Vec4(paint.colour, paint.flakes);
     static const float base[3] = {0, 0.10f, 0.16f}, coat[3] = {0.045f, 0.24f, 0.40f}, tint[4] = {1, 0.62f, 0.32f, 0.10f};
@@ -196,41 +408,28 @@ void CarRenderer::bind(const Part& p, DVec3 origin) {
     m_device->setObject(&c, sizeof c);
 }
 
-void CarRenderer::drawSurfaces(DVec3 origin) {
+void CarRenderer::drawAll(int pipe, bool glass, DVec3 origin) {
     m_geometry->bind();
-    m_pipelines->use(m_surfacePipe);
+    m_pipelines->use(pipe);
+    const Mat4 car = toMatrix(m_pose.rotation, m_pose.position - origin), was = toMatrix(m_before.rotation, m_before.position - origin);
     for (const Part& p : m_parts) {
-        if (!drawn(p, false)) continue;
-        bind(p, origin);
-        m_geometry->draw(p.mesh);
+        if (!drawn(p, glass)) continue;
+        if (m_damage.piece[size_t(p.piece)] < 2) {
+            bind(p, car * p.now, was * p.before);
+            m_geometry->draw(p.mesh);
+            continue;
+        }
+        if (m_loose) // it came off: where it lies now
+            for (const LoosePart& l : *m_loose)
+                if (l.piece == p.piece) {
+                    bind(p, toMatrix(l.rotation, l.position - origin) * translation(l.middle * -1.0f), toMatrix(l.turnedBefore, l.before - origin) * translation(l.middle * -1.0f));
+                    m_geometry->draw(p.mesh);
+                }
     }
 }
-void CarRenderer::drawShadow(DVec3 origin) {
-    m_geometry->bind();
-    m_pipelines->use(m_shadowPipe);
-    for (const Part& p : m_parts) {
-        if (!drawn(p, false)) continue;
-        bind(p, origin);
-        m_geometry->draw(p.mesh);
-    }
-}
-void CarRenderer::drawLit(DVec3 origin) {
-    m_geometry->bind();
-    m_pipelines->use(m_litPipe);
-    for (const Part& p : m_parts) {
-        if (!drawn(p, false)) continue;
-        bind(p, origin);
-        m_geometry->draw(p.mesh);
-    }
-}
-void CarRenderer::drawGlass(DVec3 origin) {
-    m_geometry->bind();
-    m_pipelines->use(m_glassPipe);
-    for (const Part& p : m_parts) {
-        if (!drawn(p, true)) continue;
-        bind(p, origin);
-        m_geometry->draw(p.mesh);
-    }
-}
+void CarRenderer::drawSurfaces(DVec3 origin) { drawAll(m_surfacePipe, false, origin); }
+void CarRenderer::drawShadow(DVec3 origin) { drawAll(m_shadowPipe, false, origin); }
+void CarRenderer::drawLit(DVec3 origin) { drawAll(m_litPipe, false, origin); }
+void CarRenderer::drawGlass(DVec3 origin) { drawAll(m_glassPipe, true, origin); }
 
 } // namespace gcs

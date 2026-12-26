@@ -118,7 +118,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                 if (chosen) to(Page::Buy);
             }
             const CarOffer& o = list[size_t(m_offer)];
-            look = {o.id, m_paint, 0, {}};
+            look = {o.id, m_paint, 0, {}, {}};
             carPanel(o, &g.catalogue().get(g.active().id));
             break;
         }
@@ -126,7 +126,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             const CarOffer& o = list[size_t(std::clamp(m_offer, 0, int(list.size()) - 1))];
             title(o.title);
             m_menu.area(x, y, w, bottom);
-            look = {o.id, m_paint, 0, {}};
+            look = {o.id, m_paint, 0, {}, {}};
             paintRow(o.id, m_paint);
             look.paint = m_paint;
             bool enough = g.can(o.price);
@@ -160,7 +160,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                 }
             }
             const OwnedCar& q = cars[size_t(focus)];
-            look = {q.id, q.paint, q.leather, q.tuning};
+            look = {q.id, q.paint, q.leather, q.tuning, q.damage};
             carPanel(g.catalogue().get(q.id), nullptr);
             break;
         }
@@ -199,7 +199,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                 if (g.cars().size() > 1 && m_menu.button(tr("Πώληση", "Sell"), euro(g.value(q)))) to(Page::Sell);
                 m_menu.note(tr("Κατάσταση ", "Condition ") + conditionText(q.condition) + "   ·   " + kilometres(q.kilometres) + "   ·   " + tr("αξία ", "worth ") + euro(g.value(q)));
             }
-            look = {q.id, q.paint, q.leather, q.tuning};
+            look = {q.id, q.paint, q.leather, q.tuning, q.damage};
             carPanel(o, nullptr);
             break;
         }
@@ -211,7 +211,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             const CarOffer& o = g.catalogue().get(q.id);
             title(tr("Πώληση;", "Sell it?"));
             m_menu.area(x, y, w, bottom);
-            look = {q.id, q.paint, q.leather, q.tuning};
+            look = {q.id, q.paint, q.leather, q.tuning, q.damage};
             m_menu.note(o.title + "   ·   " + kilometres(q.kilometres) + "   ·   " + tr("κατάσταση ", "condition ") + conditionText(q.condition));
             if (m_menu.button(tr("Όχι, το κρατάω", "No, I keep it"), " ")) m_next = Page::None;
             if (m_menu.button(tr("Ναι, πούλησέ το", "Yes, sell it"), euro(g.value(q)))) {
@@ -481,7 +481,7 @@ void UIManager::tunePage(UiContext& c, float x, float y, float w, float bottom) 
     }
     if (!g.career() && !same()) apply();
     m_leather = m_side == Side::Cabin;
-    look = {q.id, m_tryPaint, m_tryLeather, m_try};
+    look = {q.id, m_tryPaint, m_tryLeather, m_try, q.damage};
     if (!m_leather) tunePanel(o, q.tuning, g.career() && !same() ? cost() : -1);
 }
 
