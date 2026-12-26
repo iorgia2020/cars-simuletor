@@ -6,7 +6,12 @@
 #include <cstdio>
 #include <mutex>
 
+#ifndef GAME_VERSION
+#define GAME_VERSION "?"
+#endif
+
 namespace gcs {
+std::string format(const char* f, ...);
 namespace {
 
 HANDLE g_file = INVALID_HANDLE_VALUE;
@@ -20,6 +25,9 @@ int64_t ticks() {
     return t.QuadPart;
 }
 
+std::string g_last[8]; // the last lines, for the report of a crash
+int g_lines = 0;
+
 void write(const char* kind, const char* text) {
     double seconds = double(ticks() - g_start) / double(g_frequency);
     char head[64];
@@ -28,6 +36,7 @@ void write(const char* kind, const char* text) {
     line += text;
     line += "\r\n";
     std::lock_guard lock(g_mutex);
+    g_last[g_lines++ % 8] = line;
     if (g_file != INVALID_HANDLE_VALUE) {
         DWORD done = 0;
         WriteFile(g_file, line.data(), DWORD(line.size()), &done, nullptr);
@@ -53,6 +62,19 @@ void show(const std::string& text) {
     if (!g_quiet) MessageBoxW(nullptr, widen(text).c_str(), L"Greece Car Simulator", MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST);
 }
 
+void toClipboard(const std::string& text) {
+    const std::wstring w = widen(text);
+    if (!OpenClipboard(nullptr)) return;
+    EmptyClipboard();
+    if (HGLOBAL m = GlobalAlloc(GMEM_MOVEABLE, (w.size() + 1) * sizeof(wchar_t))) {
+        memcpy(GlobalLock(m), w.c_str(), (w.size() + 1) * sizeof(wchar_t));
+        GlobalUnlock(m);
+        SetClipboardData(CF_UNICODETEXT, m);
+    }
+    CloseClipboard();
+}
+
+// What a photo of the message has to show: where it happened
 LONG WINAPI onCrash(EXCEPTION_POINTERS* info) {
     static LONG once = 0;
     if (InterlockedExchange(&once, 1)) return EXCEPTION_EXECUTE_HANDLER;
@@ -61,8 +83,15 @@ LONG WINAPI onCrash(EXCEPTION_POINTERS* info) {
     void* address = info->ExceptionRecord->ExceptionAddress;
     if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, LPCWSTR(address), &module))
         GetModuleFileNameW(module, name, MAX_PATH);
+    auto shortName = [](const std::string& f) { return f.substr(f.find_last_of("\\/") + 1); };
+    std::string before; // the last thing the game wrote
+    if (g_lines) before = g_last[(g_lines - 1) % 8];
+    std::string where = format("%s  %08lx  %s + 0x%llx", GAME_VERSION, info->ExceptionRecord->ExceptionCode, shortName(narrow(name)).c_str(), (unsigned long long)(uintptr_t(address) - uintptr_t(module)));
     log::error("CRASH: code %08lx at %s + 0x%llx", info->ExceptionRecord->ExceptionCode, narrow(name).c_str(),
                (unsigned long long)(uintptr_t(address) - uintptr_t(module)));
+    if (info->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && info->ExceptionRecord->NumberParameters >= 2)
+        log::error("  %s at 0x%llx", info->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading", (unsigned long long)info->ExceptionRecord->ExceptionInformation[1]);
+    int shown = 0;
 #if defined(_M_X64) || defined(__x86_64__)
     // The callers, as offsets into the modules; tools/crash_lines.py turns them into source lines
     CONTEXT context = *info->ContextRecord;
@@ -73,8 +102,13 @@ LONG WINAPI onCrash(EXCEPTION_POINTERS* info) {
         wchar_t who[MAX_PATH] = L"?";
         if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, LPCWSTR(context.Rip), &m))
             GetModuleFileNameW(m, who, MAX_PATH);
-        std::string file = narrow(who);
-        log::error("  %2d %s + 0x%llx", i, file.substr(file.find_last_of("\\/") + 1).c_str(), (unsigned long long)(context.Rip - uintptr_t(m)));
+        std::string file = shortName(narrow(who));
+        log::error("  %2d %s + 0x%llx", i, file.c_str(), (unsigned long long)(context.Rip - uintptr_t(m)));
+        if (i && shown < 9) { // in the message: only the numbers inside of the game, the names of the others
+            const bool own = file.find("GreeceCar") == 0;
+            where += (shown % 3 ? "   " : "\n") + (own ? std::string() : file + " ") + format("%llx", (unsigned long long)(context.Rip - uintptr_t(m)));
+            shown++;
+        }
         if (!f) {
             if (!context.Rsp) break;
             context.Rip = *reinterpret_cast<DWORD64*>(context.Rsp);
@@ -93,8 +127,13 @@ LONG WINAPI onCrash(EXCEPTION_POINTERS* info) {
         MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), f, MiniDumpNormal, &e, nullptr, nullptr);
         CloseHandle(f);
     }
+    while (!before.empty() && (before.back() == '\n' || before.back() == '\r')) before.pop_back();
     log::close();
-    show("Το παιχνίδι σταμάτησε από ένα απρόσμενο σφάλμα.\nThe game stopped because of an unexpected error.\n\n" + files::saveFolder() + "log.txt\n" + dump);
+    std::string whole = files::readText(files::saveFolder() + "log.txt");
+    if (whole.size() > 6000) whole = whole.substr(0, 1500) + "\r\n...\r\n" + whole.substr(whole.size() - 4400);
+    toClipboard(whole);
+    show("Το παιχνίδι σταμάτησε από ένα απρόσμενο σφάλμα.\nΒγάλε φωτογραφία αυτό το παράθυρο ή κάνε επικόλληση (Ctrl+V) στο chat: η αναφορά είναι έτοιμη.\n\n"
+         "The game stopped because of an unexpected error.\nTake a picture of this window or paste the report (Ctrl+V).\n\n" + where + "\n\n" + before + "\n\n" + files::saveFolder() + "log.txt");
     return EXCEPTION_EXECUTE_HANDLER;
 }
 

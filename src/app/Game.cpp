@@ -317,7 +317,7 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
                 backToRoad();
                 enter(State::Driving);
                 break;
-            case Event::Quit: m_quit = true; break;
+            case Event::Quit: m_quit = m_monkey <= 0; break;
             case Event::Screen:
                 m_window.setFullscreen(m_settings.screen.fullscreen);
                 break;
@@ -720,6 +720,50 @@ CarView Game::carView(DVec3 origin) const {
     return c;
 }
 
+void Game::monkey() {
+    auto dice = [&](int n) { // 0 .. n - 1
+        m_monkeySeed ^= m_monkeySeed << 13, m_monkeySeed ^= m_monkeySeed >> 17, m_monkeySeed ^= m_monkeySeed << 5;
+        return int(m_monkeySeed % uint32_t(n));
+    };
+    if (--m_monkey == 0) {
+        log::info("the monkey is tired: nothing fell");
+        m_quit = true;
+        return;
+    }
+    if (m_monkey % 1000 == 0) {
+        const DVec3 p = m_vehicle.ready() ? m_vehicle.pose().position : DVec3{};
+        log::info("monkey: %d to go, state %d, page %d, %s at %.0f %.0f %.0f, %.0f km/h, %s", m_monkey, int(m_state), m_ui.isOpen() ? int(m_ui.page()) : -1, m_shown.id.c_str(), p.x, p.y, p.z, m_vehicle.ready() ? double(m_vehicle.physics().speed() * 3.6f) : 0.0, m_foot.outside() ? "on foot" : "in the car");
+    }
+    if (m_ui.isOpen()) {
+        if (dice(3)) return;
+        auto& m = m_controls.menu;
+        const int k = dice(20);
+        if (k < 7) m.y = 1;
+        else if (k < 9) m.y = -1;
+        else if (k < 11) m.x = 1;
+        else if (k < 12) m.x = -1;
+        else if (k < 18) m.accept = true;
+        else m.back = true;
+        return;
+    }
+    if (!dice(40)) m_controls.hold(Action::Throttle, dice(5) > 0);
+    if (!dice(60)) m_controls.hold(Action::Brake, dice(6) == 0);
+    if (!dice(25)) m_controls.hold(Action::SteerLeft, dice(4) == 0), m_controls.hold(Action::SteerRight, dice(4) == 0);
+    if (!dice(90)) m_controls.hold(Action::Run, dice(2) == 0);
+    if (!dice(18)) {
+        const Action a = Action(dice(kActions));
+        const bool rare = a == Action::Menu || a == Action::Interact || a == Action::Use || a == Action::Engine || a == Action::Park || a == Action::Neutral || a == Action::Reverse;
+        if (a != Action::Photo && (!rare || !dice(m_foot.outside() ? 2 : 9))) m_controls.press(a);
+        if (!dice(30)) m_controls.press(Action::Drive);
+        if (!dice(400)) { // somewhere else, in another car
+            const CarOffer& o = m_catalogue.all()[size_t(dice(int(m_catalogue.all().size())))];
+            if (!m_foot.outside() && m_garage.mode() != GarageSystem::Mode::Career) showCar({o.id, dice(5), 0, {}, {}});
+            const StartPlace& to = startPlaces()[size_t(dice(int(startPlaces().size())))];
+            if (!m_foot.outside() && !m_missions.active()) go(to.x, to.z, to.heading, true);
+        }
+    }
+}
+
 void Game::frame() {
     m_controls.begin();
     SDL_Event e;
@@ -745,6 +789,7 @@ void Game::frame() {
 
     m_controls.update(dt);
     m_script.step();
+    if (m_monkey > 0) monkey();
     updateGarage(dt);
     if (m_state == State::Driving) {
         actions();
@@ -1109,6 +1154,11 @@ void Game::registerCommands() {
         m_cut = true;
     });
     m_script.add("engine", [this](const Script::Arguments&) { m_vehicle.startEngine(); });
+    m_script.add("monkey", [this](const Script::Arguments& a) { m_monkey = int(Script::number(a, 0, 1000)), m_monkeySeed = uint32_t(Script::number(a, 1, 1)); }); // pictures, number of the sequence: a player who presses whatever comes
+    m_script.add("fall", [](const Script::Arguments&) { // tests: the report of a crash
+        volatile int* nowhere = nullptr;
+        *nowhere = 1;
+    });
     m_script.add("run", [this](const Script::Arguments& a) { m_running = Script::number(a, 0, 1) > 0; }); // the car moves by itself or by the keys
     m_script.add("view", [this](const Script::Arguments& a) { // near far inside bonnet: the views of the game
         static const char* const names[] = {"near", "far", "inside", "bonnet"};

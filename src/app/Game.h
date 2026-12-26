@@ -164,6 +164,9 @@ private:
     MapFile m_map;
     WorldManager m_world;
     Renderer m_renderer;
+    void monkey(); // tests: presses whatever comes, to find what makes the game fall
+    int m_monkey = 0;
+    uint32_t m_monkeySeed = 1;
     CarRenderer m_detailed[2]; // BMW M4 and BMW M3 (E46)
     CarRenderer m_dials;         // instruments of the cars that have no detailed model
     bool m_dialsShown = false;
