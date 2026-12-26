@@ -6,14 +6,17 @@ Own C++20 engine, DirectX 12, standalone `GreeceCarSimulator.exe`. Rules: nothin
 |---|---|
 | Window, camera, terrain, road, light, driving physics, one real car (BMW M4 Competition 2022) | done |
 | Menu, instruments, settings, saved progress, keyboard / gamepad / steering wheel | done, devices to be tested |
-| Sound: engine from a real BMW M3 recording, turbochargers, tyres, wind, horn, nature of Greece, the four nearest other cars with gears, tyres, horn and changing pitch | done; the other petrol cars use the same recording at the pitch of their engine; nobody has listened to it on a real computer yet |
+| Sound: every engine has its own voice (number of cylinders, size, diesel, turbo, supercharger), cold start, blow-off, pops, turbochargers, tyres, wind, horn, steps, doors, pump, tools, nature of Greece, the four nearest other cars with Doppler | done; checked by measuring only: nobody has listened to it on a real computer yet |
 | Roadside: walls, buildings, guard rails, trees, lamps, signs | done, faults left |
 | Rain, spray, tyre smoke, wipers | done |
-| All of Greece from OpenStreetMap | done; every road (2,625,539 roads, 466,016 km) was checked on 26 December: no step or gap at any joint; left (third full run): 5,159 roads with a rail, parapet or wall inside of the edge, 2,071 narrow roads with a small gap in the surface, 1,563 bridges and tunnels where the ground comes in a little, 1,080 low bridges, 1,012 roads touched by a house |
-| 16 real cars with their own engine, gearbox, weight and driven wheels | done; numbers from memory of data sheets; only the M4 has working instruments |
-| Economy, dealership, garage, jobs, races against 3 or 5 drivers, time trials, daily challenges, fuel, repairs, selling | done |
+| All of Greece from OpenStreetMap | done; every road (2,625,539 roads, 466,016 km) was checked again on 26 December (fourth full run): no step or gap at any joint; left: 8,983 roads with a rough place (18,474 before), 5,226 with a rail, parapet or wall inside of the edge, 1,433 bridges and tunnels where the ground comes in a little, 895 low bridges, 1,025 roads touched by a house, 386 narrow roads with a gap in the surface (2,071 before), 11 places where two squares of the map differ by 3 to 18 cm |
+| 17 real cars with their own engine, gearbox, weight and driven wheels | done; numbers from memory of data sheets; the BMW M4 and the BMW M3 (E46, 990,000 triangles, three levels of detail) have working instruments and doors, hood and boot that open; the other 15 have simpler models whose doors do not open |
+| Economy, garage, jobs, races against 3 or 5 drivers, time trials, daily challenges, fuel, repairs, selling | done |
+| Places in the world: car dealers and workshops that can be entered, petrol stations with nozzle and hose or attendant | done; not in the main menu any more |
+| On foot: getting out and in, walking, running, menu with Y, repairs beside the road | done; gamepad not tested |
+| Athens to Thessaloniki in ten minutes | done: long ways are driven in parts at real speed, 7.1 minutes of driving in the test; can be switched off |
 | Navigation along the roads, traffic | done; toll bars missing |
 | Damage | done: dents, broken lamps and glass, bent wheels, steam, on all cars; bumpers and mirrors come off only on the M4; the cars of others are not dented |
-| Customisation with live preview | done for the M4 (16 places); the other cars: paint and performance parts |
+| Customisation with live preview: 24 places, engine swaps, forced induction, own ECU programmes | done for the M4 and the M3; the other cars: paint and performance parts |
 | New main menu, map of all Greece, collection | done |
 | Final quality control | at the end of every version |

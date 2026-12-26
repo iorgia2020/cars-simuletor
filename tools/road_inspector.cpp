@@ -908,6 +908,66 @@ int main(int count, char** a) {
         p.core.set_venues(b);
         printf("%zu dealers and workshops\n", p.core.venues.size());
     }
+    if (stations == "venues") { // is every lot of a dealer or workshop free and level, and can a car drive in from the road?
+        std::atomic<size_t> next{0};
+        std::mutex lock;
+        std::vector<std::thread> pool;
+        int blocked = 0, uneven = 0, inside = 0, noRoad = 0;
+        const auto& V = p.core.venues;
+        for (int i = 0; i < p.threads; i++)
+            pool.emplace_back([&] {
+                for (size_t k; (k = next++) < V.size();) {
+                    const Venue& v = V[k];
+                    const float s = std::sin(v.yaw), c = std::cos(v.yaw);
+                    int walls = 0, things = 0;
+                    float lowest = 1e9f, highest = -1e9f, step = 0;
+                    std::set<std::pair<int, int>> cells;
+                    for (float a : {-1.f, 1.f})
+                        for (float b : {-.5f, 1.f}) {
+                            const float lx = a * v.half(), lz = b > 0 ? v.deep() * .5f + v.yard() + 3 : -v.deep() * .5f;
+                            cells.insert({(int)std::floor((v.x + lx * c + lz * s) / 256), (int)std::floor((v.z + lz * c - lx * s) / 256)});
+                        }
+                    float old[3] = {NAN, NAN, NAN};
+                    std::vector<std::shared_ptr<Cell>> list;
+                    for (auto [a, b] : cells) list.push_back(p.core.build(0, a, b, 7));
+                    for (auto& cell : list) {
+                        for (size_t t = 0; t + 8 < cell->col.size(); t += 9) {
+                            float x = 0, y = 0, z = 0;
+                            for (int q = 0; q < 3; q++) x += cell->col[t + q * 3] / 3, y += cell->col[t + q * 3 + 1] / 3, z += cell->col[t + q * 3 + 2] / 3;
+                            const float d = v.distance(cell->ox + (double)x, cell->oz + (double)z, 1.6f);
+                            if (d < -.4f && y > v.y - 1 && y < v.y + 5) walls++;
+                        }
+                        for (auto& [kind, group] : cell->inst)
+                            for (size_t t = 0; t + 15 < group.t.size(); t += 16)
+                                if (v.distance(cell->ox + (double)group.t[t + 3], cell->oz + (double)group.t[t + 11], .4f) < -.2f && std::fabs(group.t[t + 7] - v.y) < 4) things++;
+                    }
+                    bool road = false;
+                    for (float lz = -v.deep() * .5f; lz < v.deep() * .5f + v.yard() + 4; lz += .5f) // from the back of the building onto the road
+                        for (int w = 0; w < 3; w++) {
+                            const float lx = float(w - 1) * v.half() * .6f;
+                            const double x = v.x + lx * c + lz * s, z = v.z + lz * c - lx * s;
+                            for (auto& q : list) {
+                                const Cell2& cell = *std::static_pointer_cast<Cell2>(q);
+                                if (x < cell.ox || z < cell.oz || x >= cell.ox + 256 || z >= cell.oz + 256) continue;
+                                const int i2 = (int)((x - cell.ox) / cell.st + cell.latm + .5f), j2 = (int)((z - cell.oz) / cell.st + cell.latm + .5f);
+                                const float h = cell.z[(size_t)j2 * cell.latn + i2];
+                                if (lz < v.deep() * .5f) lowest = std::min(lowest, h - v.y), highest = std::max(highest, h - v.y);
+                                if (old[w] == old[w]) step = std::max(step, std::fabs(h - old[w]));
+                                old[w] = h;
+                                if (lz > v.deep() * .5f + v.yard() + 2 && cell.sd[(size_t)j2 * cell.latn + i2] < 0) road = true;
+                            }
+                        }
+                    std::lock_guard g(lock);
+                    blocked += walls > 0, inside += things > 0, noRoad += !road;
+                    const bool bad = highest > .02f || lowest < -.4f || step > .20f;
+                    uneven += bad;
+                    if (walls || things || bad || !road) printf("%s at %.0f %.0f: %d triangles of walls, %d things, ground %.2f..%.2f, largest step %.2f%s\n", v.kind == 1 ? "dealer" : "workshop", v.x, v.z, walls, things, lowest, highest, step, road ? "" : ", no road before it");
+                }
+            });
+        for (std::thread& t : pool) t.join();
+        printf("%zu buildings: %d with walls or rails on the lot, %d with things on it, %d uneven, %d without a road\n", V.size(), blocked, inside, uneven, noRoad);
+        return 0;
+    }
     if (!stations.empty()) { // where the petrol stations have room for pumps: x, z, height, direction of each
         std::vector<std::pair<int, int>> cells;
         for (int t : p.tiles()) {
