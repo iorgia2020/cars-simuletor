@@ -3,6 +3,7 @@
 // Turbochargers, blow-off valve, injectors and the crackling of the exhaust are calculated from the simulated engine.
 #pragma once
 #include "audio/Clip.h"
+#include <memory>
 
 namespace gcs {
 
@@ -43,7 +44,7 @@ private:
     void choose(Track& t, int kind, float rpm, int avoid);
     float read(int cycle, float phase) const;
 
-    std::vector<float> m_x;
+    std::shared_ptr<const std::vector<float>> m_x; // shared by all engines
     std::vector<Cycle> m_cycles;
     std::vector<Part> m_parts;
     float m_lowest[Kinds] = {}, m_highest[Kinds] = {};

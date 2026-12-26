@@ -16,6 +16,8 @@ public:
     void scrape(float speed) { m_scraping = std::max(m_scraping, speed); }
     void reset(); // the car was put to another place
 
+    const EngineSound& engine() const { return m_engine; }
+
 private:
     CarStep at(double place) const;
     void body(SoundBuses& out, int n, const AudioScene& s, const CarStep& c);

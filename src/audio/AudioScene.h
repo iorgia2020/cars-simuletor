@@ -29,13 +29,23 @@ struct AudioScene {
     float sea = 1e4f;         // distance of the sea, m
     float trees = 0.3f, town = 0;
     float tunnel = 0;
+    // Other cars close by; each keeps its entry as long as it is heard
+    static constexpr int kOthers = 4;
+    struct Other {
+        uint32_t number = 0;     // of the car, 0: none
+        Vec3 place;              // relative to the listener
+        float speed = 0, closing = 0; // m/s; how fast it comes nearer
+        float top = 50;          // m/s
+        int cylinders = 4;       // 0: electric
+        bool hard = false, horn = false; // hard: in a race
+    } other[kOthers];
     SoundVolumes volume;
 };
 
 constexpr int kSoundBlock = 480; // samples that are made at once, 10 ms
 
-struct SoundBuses { // what goes to the loudspeakers: six places in the world and three pairs
-    float front[kSoundBlock], rear[kSoundBlock], wheel[4][kSoundBlock];
+struct SoundBuses { // what goes to the loudspeakers: places in the world and three pairs
+    float front[kSoundBlock], rear[kSoundBlock], wheel[4][kSoundBlock], other[AudioScene::kOthers][kSoundBlock];
     float cabin[2][kSoundBlock], world[2][kSoundBlock], menu[2][kSoundBlock];
 };
 

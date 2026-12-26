@@ -84,6 +84,7 @@ private:
     MissionSystem m_missions;
     RivalSystem m_rivals;
     std::vector<MovingCar> m_moving; // all cars that move, for the picture
+    uint32_t m_heardCars[AudioScene::kOthers] = {}; // which other car has which place in the sound
     float m_rivalsLeft = 0;          // s since the race is over
     CarLook m_shown{CarCatalogue::kM4, 0, 0};
     int m_model = -1;      // of the traffic models; -1: the M4

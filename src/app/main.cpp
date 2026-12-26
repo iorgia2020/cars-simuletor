@@ -23,7 +23,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     installCrashHandler();
     log::info("Greece Car Simulator %s", GAME_VERSION);
     if (options.test) {
-        int failed = testEconomy() + testPhysics() + testCars();
+        int failed = testEconomy() + testSound() + testPhysics() + testCars();
         log::close();
         return failed;
     }

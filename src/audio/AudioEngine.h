@@ -2,6 +2,7 @@
 // and the tyres to their places around the listener (two loudspeakers, headphones or surround) and adds the echo of tunnels.
 #pragma once
 #include "audio/CarSound.h"
+#include "audio/OtherSound.h"
 #include "audio/WorldSound.h"
 #include <atomic>
 #include <mutex>
@@ -37,7 +38,7 @@ public:
     Load load() const { return {m_share, m_interruptions}; }
 
 private:
-    static constexpr int kStreams = 9, kMostQueued = 5; // front, rear, four wheels, cabin, surroundings, menu
+    static constexpr int kPlaces = 6 + AudioScene::kOthers, kStreams = kPlaces + 3, kMostQueued = 5; // front, rear, four wheels, other cars, cabin, surroundings, menu
     struct Event {
         enum Kind { Play, Hit, Scrape, Thunder, Moved } kind;
         float value = 0;
@@ -82,6 +83,8 @@ private:
     SoundBuses m_buses{};
     CarSound m_car;
     WorldSound m_world;
+    OtherSound::Clips m_otherClips;
+    OtherSound m_other[AudioScene::kOthers];
     Clip m_cue[3];
     Voice m_cueVoice[3];
     int m_nextCue = 0;

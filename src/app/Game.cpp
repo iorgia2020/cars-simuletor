@@ -520,6 +520,40 @@ void Game::sound(float dt) {
     s.trees = m_around.trees;
     s.town = m_around.town;
     s.tunnel = m_around.tunnel;
+    { // the nearest other cars; a car keeps its place while it is among them
+        std::vector<std::pair<float, AudioScene::Other>> near;
+        const Vec3 own = m_cameraOnCar ? m_vehicle.velocity() : Vec3{};
+        auto add = [&](DVec3 position, Vec3 velocity, AudioScene::Other o, float weight) {
+            const Vec3 d = position - c.position;
+            const float far = std::max(length(d), 0.5f);
+            if (far > 110) return;
+            o.place = d + Vec3{0, 0.5f, 0};
+            o.closing = dot(own - velocity, d) / far;
+            for (uint32_t n : m_heardCars)
+                if (n == o.number) weight *= 0.8f;
+            near.push_back({far * weight, o});
+        };
+        for (const TrafficSystem::Heard& h : m_traffic.heard(c.position, 110)) {
+            AudioScene::Other o;
+            o.number = h.number + 16, o.speed = h.speed, o.horn = h.horn;
+            add(h.position, h.velocity, o, h.horn ? 0.3f : (h.speed < 1 ? 1.6f : 1.0f));
+        }
+        uint32_t number = 1;
+        for (const RivalSystem::Heard& h : m_rivals.heard()) {
+            AudioScene::Other o;
+            o.number = number++, o.speed = h.speed, o.top = h.top, o.cylinders = h.cylinders, o.hard = m_missions.closedRoad();
+            add(h.position, h.velocity, o, 0.8f);
+        }
+        std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        if (near.size() > size_t(AudioScene::kOthers)) near.resize(size_t(AudioScene::kOthers));
+        for (int k = 0; k < AudioScene::kOthers; k++) {
+            auto at = std::find_if(near.begin(), near.end(), [&](const auto& q) { return q.second.number == m_heardCars[k]; });
+            if (at != near.end()) s.other[k] = at->second, near.erase(at);
+            else m_heardCars[k] = 0;
+        }
+        for (int k = 0; k < AudioScene::kOthers && !near.empty(); k++)
+            if (!m_heardCars[k]) s.other[k] = near.front().second, m_heardCars[k] = s.other[k].number, near.erase(near.begin());
+    }
     const SoundSettings& v = m_settings.sound;
     s.volume = {v.master, v.engine, v.car, v.world, v.menu};
     m_audio.update(s);

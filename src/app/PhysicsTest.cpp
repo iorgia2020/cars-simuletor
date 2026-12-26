@@ -441,3 +441,61 @@ int testCars() {
 }
 
 } // namespace gcs
+
+#include "audio/OtherSound.h"
+
+namespace gcs {
+
+// The sound of other cars: a car speeds up and passes; it must have every gear, stay within the range of an engine and be heard only while it is there
+int testSound() {
+    std::string error;
+    EngineSound engine;
+    OtherSound::Clips clips;
+    if (!engine.load(files::data("sounds/"), error) || !clips.load(files::data("sounds/"), error)) return log::error("%s", error.c_str()), 1;
+    int failed = 0;
+    auto check = [&](const char* name, bool good, double value) {
+        failed += !good;
+        log::info("%s %-44s %.4g", good ? "ok  " : "BAD ", name, value);
+    };
+    for (bool hard : {false, true}) {
+        OtherSound sound;
+        sound.init(engine, clips, 0);
+        AudioScene s;
+        s.drives = true;
+        AudioScene::Other o;
+        o.number = 5, o.hard = hard, o.top = 55;
+        float block[kSoundBlock], least = 1e9f, most = 0, peak = 0;
+        double nearLoud = 0, farLoud = 0;
+        int gear = 0, changes = 0, last = 1;
+        bool finite = true;
+        const float end = hard ? 50.0f : 30.0f;
+        for (int k = 0; k < 2500; k++) { // 25 s
+            const float t = float(k) * 0.01f;
+            o.speed = std::min(t * (hard ? 3.5f : 1.8f), end);
+            o.place = {3, 0, -40 + t * 4};
+            o.closing = t < 10 ? o.speed : -o.speed;
+            sound.render(block, kSoundBlock, s, o);
+            double sum = 0;
+            for (float v : block) sum += double(v) * double(v), peak = std::max(peak, std::fabs(v)), finite &= v == v;
+            (t < 2 ? farLoud : nearLoud) += sum;
+            if (k > 20) least = std::min(least, sound.rpm()), most = std::max(most, sound.rpm());
+            gear = std::max(gear, sound.gear());
+            changes += sound.gear() != last, last = sound.gear();
+        }
+        check(hard ? "race: highest gear" : "street: highest gear", gear >= 5, gear);
+        check("gear changes, no hunting", changes >= 4 && changes <= 7, changes);
+        check("lowest engine speed", least > 650, double(least));
+        check("highest engine speed", most < 6700 && most > (hard ? 5800 : 2300), double(most));
+        check("no nonsense, loudest sample", finite && peak > 0.02f && peak < 1.5f, double(peak));
+        check("louder when it drives fast", nearLoud / 23 > farLoud / 2 * 1.5, nearLoud / 23 / std::max(farLoud / 2, 1e-9));
+        o.number = 0;
+        for (int k = 0; k < 10; k++) sound.render(block, kSoundBlock, s, o);
+        float rest = 0;
+        for (float v : block) rest = std::max(rest, std::fabs(v));
+        check("silent when it is gone", rest == 0, double(rest));
+    }
+    log::info("sound: %d checks, %d failed", 14, failed);
+    return failed;
+}
+
+} // namespace gcs

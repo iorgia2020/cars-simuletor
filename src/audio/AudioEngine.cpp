@@ -37,6 +37,8 @@ static void ALC_APIENTRY deviceEvent(ALCenum type, ALCenum kind, ALCdevice*, ALC
 bool AudioEngine::start(const std::string& folder, bool film, std::string& error) {
     if (!m_car.load(folder, error) || !m_world.load(folder, error) || !m_cue[0].load(folder + "menu_move.wav", error) || !m_cue[1].load(folder + "menu_accept.wav", error) || !m_cue[2].load(folder + "menu_back.wav", error))
         return false;
+    if (!m_otherClips.load(folder, error)) return false;
+    for (int k = 0; k < AudioScene::kOthers; k++) m_other[k].init(m_car.engine(), m_otherClips, k);
     m_filming = film;
     m_queued = film ? 2 : 4;
     bool good = open(error);
@@ -62,7 +64,7 @@ bool AudioEngine::start(const std::string& folder, bool film, std::string& error
 bool AudioEngine::open(std::string& error) {
     m_functions = new Functions;
     Functions& f = *m_functions;
-    ALCint wanted[] = {ALC_FREQUENCY, int(kSoundRate), ALC_MONO_SOURCES, 16, ALC_STEREO_SOURCES, 4, ALC_MAX_AUXILIARY_SENDS, 1, 0, 0, 0, 0, 0, 0, 0};
+    ALCint wanted[] = {ALC_FREQUENCY, int(kSoundRate), ALC_MONO_SOURCES, 24, ALC_STEREO_SOURCES, 4, ALC_MAX_AUXILIARY_SENDS, 1, 0, 0, 0, 0, 0, 0, 0};
     if (m_filming) {
         LPALCLOOPBACKOPENDEVICESOFT loopback = nullptr;
         find(nullptr, loopback, "alcLoopbackOpenDeviceSOFT");
@@ -105,10 +107,10 @@ bool AudioEngine::open(std::string& error) {
     bool wide = alIsExtensionPresent("AL_EXT_SOURCE_RADIUS");
     for (int s = 0; s < kStreams; s++) {
         ALuint q = m_source[s];
-        if (s < 6) {
+        if (s < kPlaces) {
             alSourcef(q, AL_REFERENCE_DISTANCE, 5);
             alSourcef(q, AL_ROLLOFF_FACTOR, 1);
-            if (wide) alSourcef(q, AL_SOURCE_RADIUS, s < 2 ? 1.2f : 0.7f);
+            if (wide) alSourcef(q, AL_SOURCE_RADIUS, s < 2 || s > 5 ? 1.2f : 0.7f);
             if (m_slot) alSource3i(q, AL_AUXILIARY_SEND_FILTER, int(m_slot), 0, AL_FILTER_NULL);
         } else {
             alSourcei(q, AL_SOURCE_RELATIVE, AL_TRUE);
@@ -224,12 +226,14 @@ void AudioEngine::mix() {
     m_steps.clear();
     m_car.render(m_buses, kSoundBlock, m_scene, m_filming);
     m_world.render(m_buses, kSoundBlock, m_scene);
+    for (int k = 0; k < AudioScene::kOthers; k++) m_other[k].render(m_buses.other[k], kSoundBlock, m_scene, m_scene.other[k]);
     float bell[kSoundBlock] = {};
     for (Voice& q : m_cueVoice) q.add(bell, kSoundBlock);
     for (int i = 0; i < kSoundBlock; i++) m_buses.menu[0][i] = m_buses.menu[1][i] = bell[i] * v.menu;
     // The master volume, without a step
     float step = (v.master - m_volume) / float(kSoundBlock), all = m_volume;
-    float* lines[12] = {m_buses.front, m_buses.rear, m_buses.wheel[0], m_buses.wheel[1], m_buses.wheel[2], m_buses.wheel[3], m_buses.cabin[0], m_buses.cabin[1], m_buses.world[0], m_buses.world[1], m_buses.menu[0], m_buses.menu[1]};
+    float* lines[12 + AudioScene::kOthers] = {m_buses.front, m_buses.rear, m_buses.wheel[0], m_buses.wheel[1], m_buses.wheel[2], m_buses.wheel[3], m_buses.cabin[0], m_buses.cabin[1], m_buses.world[0], m_buses.world[1], m_buses.menu[0], m_buses.menu[1]};
+    for (int k = 0; k < AudioScene::kOthers; k++) lines[12 + k] = m_buses.other[k];
     for (int i = 0; i < kSoundBlock; i++) {
         all += step;
         for (float* l : lines) l[i] *= all;
@@ -239,15 +243,16 @@ void AudioEngine::mix() {
 
 void AudioEngine::queue(unsigned slot) {
     mix();
-    const float* mono[6] = {m_buses.front, m_buses.rear, m_buses.wheel[0], m_buses.wheel[1], m_buses.wheel[2], m_buses.wheel[3]};
+    const float* mono[kPlaces] = {m_buses.front, m_buses.rear, m_buses.wheel[0], m_buses.wheel[1], m_buses.wheel[2], m_buses.wheel[3]};
+    for (int k = 0; k < AudioScene::kOthers; k++) mono[6 + k] = m_buses.other[k];
     float (*pairs[3])[kSoundBlock] = {m_buses.cabin, m_buses.world, m_buses.menu};
     float f[kSoundBlock * 2];
     int16_t h[kSoundBlock * 2];
     for (int s = 0; s < kStreams; s++) {
-        int channels = s < 6 ? 1 : 2, n = kSoundBlock * channels;
+        int channels = s < kPlaces ? 1 : 2, n = kSoundBlock * channels;
         if (channels == 1) std::memcpy(f, mono[s], sizeof(float) * kSoundBlock);
         else
-            for (int i = 0; i < kSoundBlock; i++) f[i * 2] = pairs[s - 6][0][i], f[i * 2 + 1] = pairs[s - 6][1][i];
+            for (int i = 0; i < kSoundBlock; i++) f[i * 2] = pairs[s - kPlaces][0][i], f[i * 2 + 1] = pairs[s - kPlaces][1][i];
         for (int i = 0; i < n; i++)
             if (!(std::fabs(f[i]) < 8)) f[i] = 0; // never send nonsense to the loudspeakers
         if (m_floats) {
@@ -267,6 +272,10 @@ void AudioEngine::places() {
     alListenerfv(AL_ORIENTATION, face);
     const Vec3 place[6] = {s.front, s.rear, s.wheel[0], s.wheel[1], s.wheel[2], s.wheel[3]};
     for (int i = 0; i < 6; i++) alSource3f(m_source[i], AL_POSITION, place[i].x, place[i].y, place[i].z);
+    for (int k = 0; k < AudioScene::kOthers; k++) {
+        const Vec3 p = m_other[k].place();
+        alSource3f(m_source[6 + k], AL_POSITION, p.x, p.y, p.z);
+    }
     echo();
 }
 

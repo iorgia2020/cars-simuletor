@@ -38,13 +38,14 @@ bool EngineSound::load(const std::string& folder, std::string& error) {
         c.gain = 1 / std::max(v[1], 1e-5f);
         if (!(c.begin >= 0 && c.end > c.begin && c.end < double(h.samples) - 3)) return error = path + " is damaged", false;
     }
-    m_x.resize(h.samples);
-    for (float& v : m_x) {
+    auto samples = std::make_shared<std::vector<float>>(h.samples);
+    for (float& v : *samples) {
         int16_t i;
         std::memcpy(&i, q, 2);
         q += 2;
         v = float(i) / 32768.0f;
     }
+    m_x = samples;
     for (int k = 0; k < Kinds; k++) m_lowest[k] = 1e9f, m_highest[k] = 0;
     for (Part& p : m_parts) {
         p.lo = 1e9f, p.hi = 0;
@@ -69,7 +70,7 @@ inline float EngineSound::read(int cycle, float phase) const {
     double at = c.begin + (c.end - c.begin) * double(phase);
     int i = int(at);
     float t = float(at - i);
-    const float* x = &m_x[size_t(std::max(i - 1, 0))];
+    const float* x = &(*m_x)[size_t(std::max(i - 1, 0))];
     return (x[1] + 0.5f * t * (x[2] - x[0] + t * (2 * x[0] - 5 * x[1] + 4 * x[2] - x[3] + t * (3 * (x[1] - x[2]) + x[3] - x[0])))) * c.gain;
 }
 

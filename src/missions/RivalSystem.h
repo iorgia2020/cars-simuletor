@@ -25,6 +25,13 @@ public:
     float gap(int place) const;          // m in front of the player, negative behind
     const std::vector<MovingCar>& cars() const { return m_drawn; }
     std::vector<DVec3> positions() const;
+    struct Heard { // for the sound
+        DVec3 position;
+        Vec3 velocity;
+        float speed, top;
+        int cylinders;
+    };
+    std::vector<Heard> heard() const; // always in the same order
     std::string report() const;          // for tests
 
 private:
@@ -36,7 +43,7 @@ private:
     };
     struct Rival {
         std::string name, car;
-        int model = 0;
+        int model = 0, cylinders = 4;
         Vec3 paint;
         float power = 5, pull = 6, top = 60;        // of the car: a = power / v, at most pull; m/s
         float courage = 8, brakes = 7;              // m/s2

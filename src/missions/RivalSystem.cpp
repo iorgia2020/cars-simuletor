@@ -114,6 +114,7 @@ void RivalSystem::line(const MapFile& map, const Route& way, int count, const st
         const auto& name = kNames[(first + uint32_t(i) * 5) % std::size(kNames)];
         r.name = tr(name[0], name[1]);
         r.car = o.title;
+        r.cylinders = o.electric ? 0 : o.cylinders;
         bool known = false;
         for (size_t k = 0; k < models.size(); k++)
             if (models[k].name == o.model) r.model = int(k), known = true;
@@ -382,6 +383,11 @@ std::vector<DVec3> RivalSystem::positions() const {
     std::vector<DVec3> p;
     for (const Rival& r : m_rivals) p.push_back(r.position);
     return p;
+}
+std::vector<RivalSystem::Heard> RivalSystem::heard() const {
+    std::vector<Heard> h;
+    for (const Rival& r : m_rivals) h.push_back({r.position, r.forward * r.v, std::fabs(r.v), r.top, r.cylinders});
+    return h;
 }
 std::string RivalSystem::report() const {
     std::string t = format("race %.1f s, player at %.0f of %.0f m, place %d;", double(m_clock), double(m_player), double(m_length), place());
