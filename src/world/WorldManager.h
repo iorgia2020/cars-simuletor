@@ -5,6 +5,7 @@
 #include "render/GeometryPool.h"
 #include "render/LightingSystem.h"
 #include "world/BuildingSystem.h"
+#include "world/GrassSystem.h"
 #include "world/MapFile.h"
 #include "world/Places.h"
 #include "world/PropSystem.h"
@@ -45,7 +46,7 @@ public:
     void init(Device& device, GraphicsPipeline& pipelines, AssetManager& assets, Jobs& jobs, MapFile& map);
     void destroy();
     void setViewDistance(float quality); // 0.3 .. 2
-    void setPlantDetail(float quality) { m_plants.setQuality(quality); }
+    void setPlantDetail(float quality) { m_plants.setQuality(quality), m_grass.setQuality(quality); }
     void setPropDetail(float quality) { m_props.setQuality(quality); }
 
     // Every frame: which squares are needed around the point. budget: bytes that may be sent to the graphics card
@@ -58,8 +59,8 @@ public:
     // For tests: objects of the given kinds (100 * variant + kind, + 500: as its picture for far away) in a row on the ground, wherever they are planted on the map
     void exhibit(DVec3 first, Vec3 step, const std::vector<int>& kinds);
     void showOnlyExhibits(bool on) { m_onlyExhibits = on; }
-    void hideLayers(uint32_t bits) { m_hiddenLayers = bits; } // bit: number of the layer; kFarHouses: the boxes far away, kPlants: all plants, kProps: lamps, signs, cars ...
-    enum : uint32_t { kFarHouses = 16, kPlants = 17, kProps = 18 };
+    void hideLayers(uint32_t bits) { m_hiddenLayers = bits; } // bit: number of the layer; kFarHouses: the boxes far away, kPlants: all plants, kProps: lamps, signs, cars ..., kGrass
+    enum : uint32_t { kFarHouses = 16, kPlants = 17, kProps = 18, kGrass = 19 };
 
     void drawWater(const ViewConstants& view, DVec3 origin, float wind); // after the light
     void setMoving(const std::vector<MovingCar>* cars) { m_props.setMoving(cars); } // the traffic
@@ -118,6 +119,7 @@ private:
     RoadSystem m_roads;
     WaterSystem m_water;
     VegetationSystem m_plants;
+    GrassSystem m_grass;
     BuildingSystem m_buildings;
     PropSystem m_props;
     Places m_places;

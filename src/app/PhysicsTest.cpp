@@ -49,6 +49,9 @@ public:
         car.engine().reset(true);
         car.gearbox().reset();
         car.place({0, 0, 0}, axisAngle({1, 0, 0}, std::atan(ground.slope)), speed);
+        car.warm(40); // as the data sheets are measured
+        car.air = Air();
+        for (int i = 0; i < 4; i++) car.setWear(i, 0);
         if (drive) car.gearbox().select(Selector::Drive, 0);
         time = 0;
         (void)up;
@@ -358,6 +361,74 @@ int testPhysics() {
         simulated += b.time;
     }
 
+    { // tyres: warm up on the motorway, get hot in a slide, cold ones hold less, heavy smoke wears them down
+        b.fresh(120 / 3.6f);
+        c.warm(20);
+        const float cold = c.wheel(0).tyre.grip(), low = c.wheel(0).tyre.pressure();
+        b.run(900, [&] {
+            c.controls.throttle = clamp((120 - b.kmh()) * 0.2f + 0.10f, 0, 1);
+            return true;
+        });
+        const TyreState& t = c.wheel(0).tyre;
+        b.check("tyre after 15 minutes at 120 km/h", double(t.core), 34, 60, "degrees");
+        b.check("its pressure rises", double(t.pressure() - low), 0.12, 0.50, "bar");
+        b.check("grip of a cold tyre", double(cold), 0.93, 0.98, "");
+        b.check("wear of 1000 km on the motorway", double(t.wear) / (900 * 120 / 3.6 / 1000) * 1000, 0.002, 0.06, "");
+        simulated += b.time;
+        b.fresh();
+        c.controls.stability = Stability::Off;
+        c.controls.steering = 5, c.controls.throttle = 1, c.controls.manual = true; // round and round with spinning rear wheels, first gear
+        b.run(12, [&] {
+            if (int(b.time * 240 + 0.5) % 480 == 0) log::info("spinning: %.0f km/h, wheels %.0f and %.0f km/h, %.0f kW, tread %.0f, core %.0f, clutch %.0f, %.0f rpm", double(b.kmh()), double(c.wheel(0).spin * 1.2f), double(c.wheel(2).spin * 1.25f), double(c.wheel(2).rubbed / 1000), double(c.wheel(2).tyre.tread), double(c.wheel(2).tyre.core), double(c.gearbox().clutch()), double(c.engine().rpm()));
+            return true;
+        });
+        b.check("spinning wheels: rear tread", double(c.wheel(2).tyre.tread), 110, 330, "degrees");
+        b.check("spinning wheels: rear hotter than front", double(c.wheel(2).tyre.tread - c.wheel(1).tyre.tread), 30, 280, "degrees");
+        b.check("spinning wheels: wear in 12 s", double(c.wheel(2).tyre.wear), 0.005, 0.15, "");
+        simulated += b.time;
+    }
+    { // worn tyres on a wet road
+        double way[2];
+        for (int k = 0; k < 2; k++) {
+            b.ground.wetness = 1;
+            b.fresh(100 / 3.6f);
+            for (int i = 0; i < 4; i++) c.setWear(i, float(k));
+            b.run(0.3f);
+            c.controls.brake = 1;
+            DVec3 p = c.position();
+            float v0 = c.speed();
+            b.run(12, [&] { return c.speed() > 0.05f; });
+            way[k] = double(length(c.position() - p)) * sqr(100 / 3.6f / v0);
+            simulated += b.time;
+        }
+        b.ground.wetness = 0;
+        b.check("longer way to stop with worn tyres, wet", way[1] / way[0], 1.10, 1.50, "times");
+    }
+    { // a gust of 15 m/s from the left at 130 km/h with the steering wheel held still, then the slipstream and the weight of the fuel
+        b.fresh(130 / 3.6f);
+        b.run(1, [&] { return c.controls.throttle = 0.25f, true; });
+        const DVec3 p = c.position();
+        c.air.wind = {15, 0, 0};
+        b.run(1);
+        b.check("side wind 54 km/h: pushed aside in 1 s", double(c.position().x - p.x), 0.10, 1.6, "m");
+        b.check("side wind: force", double(c.airForces().side), 600, 1900, "N");
+        c.air.wind = {};
+        c.air.shelter = 0;
+        b.run(0.1f);
+        const float open = c.airForces().drag;
+        c.air.shelter = 0.3f;
+        b.run(0.1f);
+        b.check("drag in the slipstream", double(c.airForces().drag / open), 0.65, 0.75, "times");
+        b.fresh();
+        c.setLoad(-40);
+        b.run(4);
+        float load = 0;
+        for (int i = 0; i < 4; i++) load += c.wheel(i).load;
+        b.check("empty tank: weight on the wheels", load / 9.81f, 1755, 1765, "kg");
+        c.setLoad(0);
+        simulated += b.time * 2;
+    }
+
     double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
     b.check("computing time per second of driving", seconds / simulated * 1000, 0, 60, "ms");
     int failed = 0;
@@ -375,7 +446,7 @@ int testPhysics() {
     return failed;
 }
 
-int testCars() {
+int testCars(int part) { // 1: as from the factory and with parts, 2: other engines, chargers, gearboxes
     Ini list;
     if (!list.load(files::data("cars/cars.ini"))) return log::error("data/cars/cars.ini is missing"), 1;
     std::vector<std::string> names;
@@ -387,7 +458,7 @@ int testCars() {
     int failed = 0;
     std::string json = "[\n";
     double t100Before = 0, stopBefore = 0;
-    for (size_t k = 0; k < names.size() * 2; k++) { // as from the factory, then with the strongest parts
+    for (size_t k = 0; k < names.size() * 2 && part == 1; k++) { // as from the factory, then with the strongest parts
         const std::string& name = names[k / 2];
         const bool parts = k & 1;
         CarTuning tuning;
@@ -486,6 +557,13 @@ int testCars() {
         log::info("%s %-22s %-24s idle %.0f  %3.0f PS (%.0f)  %3.0f Nm (%.0f)  boost %.2f  0-100 %.2f s  top %.0f  mass %.0f", good ? "ok  " : "BAD ", name.c_str(), what.c_str(), double(idle), double(ps), double(sheetPs), double(nm), double(sheetNm), double(boost), t100, double(most), double(c.data().mass));
         return float(t100);
     };
+    if (part == 1) {
+        json.resize(json.size() - 2);
+        json += "\n]\n";
+        files::writeSafely(files::saveFolder() + "cars.json", json.data(), json.size());
+        log::info("%d cars, each with and without parts, %d failed", int(names.size()), failed);
+        return failed;
+    }
     for (const char* name : {"bmw_m3_e46_2003", "mini_cooper_s_2021"}) {
         const float base = drive(name, {}, "factory", 0);
         for (Tune t : {Tune::Swap, Tune::Charger, Tune::Cooler, Tune::Gearbox})
@@ -511,10 +589,7 @@ int testCars() {
         if (Bench(name).car.data().engine.electric) continue;
         drive(name, q, format("mixture %d%d%d%d", q[Tune::Swap], q[Tune::Charger], q[Tune::Cooler], q[Tune::Gearbox]), 0);
     }
-    json.resize(json.size() - 2);
-    json += "\n]\n";
-    files::writeSafely(files::saveFolder() + "cars.json", json.data(), json.size());
-    log::info("%d cars, each with and without parts, %d failed", int(names.size()), failed);
+    log::info("other engines, chargers, gearboxes and programmes: %d failed", failed);
     return failed;
 }
 

@@ -18,7 +18,7 @@ struct SoundSettings {
 };
 struct ViewSettings {
     int instruments = 1; // on the picture: 0 never, 1 outside the car, 2 always
-    bool map = true, counter = false, miles = false;
+    bool map = true, counter = false, miles = false, analysis = false;
     float fov = 60, headMovement = 1;
     int camera = 0;
 };
@@ -30,7 +30,7 @@ struct Settings {
     DrivingSettings driving;
     ViewSettings view;
 };
-GraphicsSettings graphicsPreset(int preset); // 0 .. 3
+GraphicsSettings graphicsPreset(int preset); // 0 .. 3; 5: 4K. 4 stands for the player's own choice
 
 struct Progress {
     bool saved = false;

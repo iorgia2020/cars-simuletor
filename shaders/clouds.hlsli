@@ -6,7 +6,7 @@ static const float kCloudBottom = 1350;
 float cloudThickness() { return lerp(900, 2300, fCloud.x * fCloud.x); } // flat fair-weather clouds, high ones when it rains
 
 // height: 0 at the bottom, 1 at the top. map: 0 beside a cloud, 1 in its middle. The noise repeats a whole number of times on 32768 m
-float cloudDensity(float3 p, float height, float map, bool detail) {
+float cloudDensity(float3 p, float height, float map, bool detail, float away = 0) {
     float3 q = float3(p.x + fSkyMove.x, p.y, p.z + fSkyMove.y);
     float large = gTexVolume[fTexCloudShape].SampleLevel(sLinearWrap, q / 2730.6667, 0).r, small = gTexVolume[fTexCloudShape].SampleLevel(sLinearWrap, q.zyx / 1024.0, 0).r;
     // A hill over a nearly flat base, pushed in and out by the noise
@@ -15,7 +15,8 @@ float cloudDensity(float3 p, float height, float map, bool detail) {
     float d = saturate((map * 0.86 - height) * 2.1 + bulge * 2.3) * saturate(height * 16) * saturate(map * 9);
     if (detail && d > 0) { // round bumps on top, torn threads below
         float f = gTexVolume[fTexCloudDetail].SampleLevel(sLinearWrap, q / 390.09524, 0).r;
-        d = saturate(remap(d, lerp(f, 1 - f, saturate(height * 5)) * 0.55, 1, 0, 1));
+        f = lerp(f, 0.42, saturate(away / 16000)); // far away the threads are smaller than a point of the picture
+        d = saturate(remap(d, lerp(f, 1 - f, saturate(height * 5)) * 0.48, 1, 0, 1));
     }
     return d * fCloud.y;
 }

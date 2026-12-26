@@ -17,6 +17,7 @@ void VehicleSystem::init(WorldManager& map) {
 
 void VehicleSystem::setCar(const CarData& data, int cylinders) {
     m_physics.init(data, *m_world, m_ground);
+    m_physics.warm(m_physics.air.temperature); // it has been standing
     m_cylinders = cylinders;
     m_fuelUsed = m_physics.engine().fuelUsed;
     if (!m_ready) return;
@@ -277,6 +278,7 @@ void VehicleSystem::update(const DriverInput& input, const DrivingSettings& sett
         }
         m_hold = true;
     }
+    m_physics.setLoad(m_physics.data().engine.electric ? 0 : (fuel - 0.9f) * tank() * m_physics.data().density); // the data sheets weigh a car with nine tenths of its petrol
     m_rest += dt;
     int steps = 0;
     const float h = VehiclePhysics::kStep;

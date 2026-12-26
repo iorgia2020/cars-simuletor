@@ -236,7 +236,10 @@ void UIManager::page(UiContext& c, float dt) {
             if (m_menu.choice(tr("Όριο εικόνων / δευτερόλεπτο", "Frame limit"), k, {tr("Κανένα", "None"), "30", "60", "90", "120", "144"})) t.screen.limit = limits[k];
             GraphicsSettings& g = t.graphics;
             const GraphicsSettings old = g;
-            if (m_menu.choice(tr("Ποιότητα", "Quality"), t.screen.preset, {four[0], four[1], four[2], four[3], tr("Δική μου", "My own")}) && t.screen.preset < 4) {
+            int look = t.screen.preset == 5 ? 4 : (t.screen.preset == 4 ? 5 : t.screen.preset); // 4 stands for the player's own choice in the saved settings
+            const bool chosen = m_menu.choice(tr("Ποιότητα", "Quality"), look, {four[0], four[1], four[2], four[3], tr("4K μέγιστα", "4K maximum"), tr("Δική μου", "My own")});
+            t.screen.preset = look == 4 ? 5 : (look == 5 ? 4 : look);
+            if (chosen && t.screen.preset != 4) {
                 float blur = g.motionBlur, bloom = g.bloom, sharp = g.sharpness, bright = g.brightness; // taste, not speed
                 g = graphicsPreset(t.screen.preset);
                 g.motionBlur = blur, g.bloom = bloom, g.sharpness = sharp, g.brightness = bright;
@@ -245,13 +248,17 @@ void UIManager::page(UiContext& c, float dt) {
             m_menu.heading(tr("ΛΕΠΤΟΜΕΡΕΙΕΣ", "DETAILS"));
             uint32_t dw = c.device.width(), dh = c.device.height();
             bool own = false;
-            own |= m_menu.slider(tr("Ανάλυση εικόνας", "Render resolution"), g.renderScale, 0.5f, 1, 0.05f, [&](float v) { return format("%d × %d", int(float(dw) * v + 0.5f), int(float(dh) * v + 0.5f)); });
+            own |= m_menu.slider(tr("Ανάλυση εικόνας", "Render resolution"), g.renderScale, 0.5f, 2, 0.05f, [&](float v) {
+                v = std::min(v, std::max(1.0f, 3840.0f / float(std::max(dw, 1u)))); // see Renderer::createTargets
+                return format("%d × %d", int(float(dw) * v + 0.5f), int(float(dh) * v + 0.5f));
+            });
             own |= m_menu.choice(tr("Σκιές", "Shadows"), g.shadows, four);
             own |= m_menu.choice(tr("Αντανακλάσεις", "Reflections"), g.reflections, {tr("Απλές", "Simple"), tr("Μεσαίες", "Medium"), tr("Υψηλές", "High"), tr("Πολύ υψηλές", "Very high")});
             own |= m_menu.choice(tr("Σκίαση γωνιών (AO)", "Ambient occlusion"), g.ambientOcclusion, {off, four[1], four[2], four[3]});
+            own |= m_menu.choice(tr("Φως που αναπηδά", "Bounced light"), g.bounce, {off, four[1], four[2]});
             own |= m_menu.choice(tr("Σύννεφα", "Clouds"), g.clouds, four);
             own |= m_menu.slider(tr("Απόσταση θέασης", "View distance"), g.viewDistance, 0.4f, 2, 0.1f, percent);
-            own |= m_menu.slider(tr("Λεπτομέρεια δέντρων", "Detail of trees"), g.vegetation, 0.3f, 2, 0.1f, percent);
+            own |= m_menu.slider(tr("Δέντρα και χορτάρι", "Trees and grass"), g.vegetation, 0.3f, 2, 0.1f, percent);
             if (own) t.screen.preset = 4;
             m_menu.heading(tr("ΕΙΚΟΝΑ", "PICTURE"));
             m_menu.slider(tr("Θόλωμα κίνησης", "Motion blur"), g.motionBlur, 0, 1, 0.05f, percent);
@@ -268,6 +275,7 @@ void UIManager::page(UiContext& c, float dt) {
             m_menu.choice(tr("Όργανα στην εικόνα", "Instruments on the picture"), v.instruments, {tr("Ποτέ", "Never"), tr("Έξω από το αυτοκίνητο", "Outside the car"), tr("Πάντα", "Always")});
             m_menu.toggle(tr("Χάρτης στη γωνία", "Map in the corner"), v.map, off, on);
             m_menu.toggle(tr("Εικόνες ανά δευτερόλεπτο", "Frames per second"), v.counter, off, on);
+            m_menu.toggle(tr("Ανάλυση φυσικής", "Physics analysis"), v.analysis, off, on);
             int miles = v.miles;
             if (m_menu.choice(tr("Μονάδες", "Units"), miles, {"km/h", "mph"})) v.miles = miles == 1;
             m_menu.heading(tr("ΜΕΣΑ ΣΤΟ ΑΥΤΟΚΙΝΗΤΟ", "INSIDE THE CAR"));
@@ -544,7 +552,7 @@ void UIManager::frame(UiContext& c, float dt) {
     float s = m_s;
 
     if (m_page == Page::None) {
-        if (!c.foot.outside) instruments(c, dt);
+        if (!c.foot.outside) instruments(c, dt), analysis(c, dt);
         foot(c);
     } else {
         m_open = approach(m_open, 1, dt * 5);

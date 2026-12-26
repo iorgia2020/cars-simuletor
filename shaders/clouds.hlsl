@@ -43,7 +43,7 @@ float4 trace(float3 dir, float dither) { // light, transmittance
         for (uint i = 0; i < push.steps * 2 && t < a1 && through > 0.01; i++) {
             float3 p = fCamera + dir * t;
             float height = saturate((p.y + dot(p.xz - fCamera.xz, p.xz - fCamera.xz) / (2 * R) - kCloudBottom) / thickness);
-            float map = cloudAmount(p.xz), d = map > 0.001 ? cloudDensity(p, height, map, true) : 0;
+            float map = cloudAmount(p.xz), d = map > 0.001 ? cloudDensity(p, height, map, true, t) : 0;
             if (d > 0.001) {
                 if (empty > 4) { // just entered: go back a little and begin with small steps
                     t = max(t - coarse + fine, a0);

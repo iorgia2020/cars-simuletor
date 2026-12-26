@@ -11,11 +11,12 @@
 namespace gcs {
 
 struct GraphicsSettings {
-    float renderScale = 1.0f; // share of the width and height that is drawn; the rest is rebuilt from earlier frames
+    float renderScale = 1.0f; // share of the width and height that is drawn; less: the rest is rebuilt from earlier frames, more: a sharper picture than the screen has points
     int shadows = 2;          // 0 low .. 3 very high
     int reflections = 2;      // 0 off, 1 surroundings only, 2 + screen, 3 high
     int ambientOcclusion = 2; // 0 off .. 3
     int clouds = 2;           // 0 flat .. 3
+    int bounce = 1;           // light thrown from one surface to the next: 0 off .. 2
     float viewDistance = 1.0f;
     float vegetation = 1.0f;
     float motionBlur = 0.5f;
@@ -85,6 +86,7 @@ private:
     void fillFrame(const FrameInput& in);
     void pyramid();
     void ambientOcclusion();
+    void bouncedLight();
     void reflections();
     void clouds();
     void fog();
@@ -104,7 +106,7 @@ private:
 
     uint32_t m_width = 0, m_height = 0, m_outWidth = 0, m_outHeight = 0;
     Texture m_albedo, m_normal, m_material, m_velocity, m_emission, m_hdr, m_depth, m_depthPyramid;
-    Texture m_ambientRaw, m_ambient, m_mirrorRaw, m_mirror[2], m_cloudRaw, m_cloud[2], m_fog, m_history[2], m_glowDown, m_glowUp;
+    Texture m_ambientRaw, m_ambient, m_mirrorRaw, m_mirror[2], m_bounceRaw, m_bounce[2], m_cloudRaw, m_cloud[2], m_fog, m_history[2], m_glowDown, m_glowUp;
     Buffer m_brightness;
     ReadBuffer m_brightnessRead;
     uint64_t m_brightnessFrames = 0;
@@ -119,7 +121,7 @@ private:
     bool m_first = true, m_haveOrigin = false;
     int m_which = 0;
 
-    int m_pyramidCs = 0, m_ambientCs = 0, m_ambientFilterCs = 0, m_reflectCs = 0, m_reflectFilterCs = 0, m_cloudCs = 0, m_cloudMergeCs = 0, m_fogCs = 0, m_lightingCs = 0, m_taaCs = 0;
+    int m_pyramidCs = 0, m_ambientCs = 0, m_ambientFilterCs = 0, m_reflectCs = 0, m_reflectFilterCs = 0, m_bounceCs = 0, m_bounceFilterCs = 0, m_cloudCs = 0, m_cloudMergeCs = 0, m_fogCs = 0, m_lightingCs = 0, m_taaCs = 0;
     int m_downCs = 0, m_upCs = 0, m_measureCs = 0, m_skyPipe = 0, m_finalPipe = 0;
 };
 

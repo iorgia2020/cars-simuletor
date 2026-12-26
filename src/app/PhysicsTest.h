@@ -4,7 +4,7 @@
 namespace gcs {
 // Writes <save folder>/physics.json, returns the number of failed checks
 int testPhysics();
-int testCars();    // every car of the dealership: starts, drives, brakes, turns, reaches its published figures
+int testCars(int part);    // every car of the dealership: starts, drives, brakes, turns, reaches its published figures
 int testEconomy(); // buying, selling, fuel, repairs, challenges, saving
 int testSound();   // the sound of other cars
 } // namespace gcs

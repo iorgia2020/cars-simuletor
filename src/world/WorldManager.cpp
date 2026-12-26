@@ -51,6 +51,7 @@ void WorldManager::init(Device& device, GraphicsPipeline& pipelines, AssetManage
     m_roads.init(device, pipelines, map);
     m_water.init(device, pipelines, assets);
     m_plants.init(device, pipelines, assets);
+    m_grass.init(device, pipelines);
     m_buildings.init(device, pipelines);
     m_props.init(device, pipelines, assets);
     m_places.init(device, pipelines, assets, map);
@@ -65,6 +66,7 @@ void WorldManager::destroy() {
     m_slots.clear();
     m_terrain.destroy();
     m_plants.destroy();
+    m_grass.destroy();
     m_props.destroy();
     m_geometry.destroy();
     m_instances.destroy();
@@ -390,6 +392,8 @@ void WorldManager::draw(Pass pass, const ViewConstants& view, DVec3 origin, cons
         each(Layer::Mark, [&](const SquareInView& i) { m_roads.draw(m_geometry, *i.cell, Layer::Mark, i.offset); });
     }
     if (shown(kPlants)) m_plants.draw(pass, view, items, m_geometry, m_instances, hidden, m_statistics);
+    if (pass == Pass::Main && shown(kPlants) && shown(kGrass) && !m_onlyExhibits)
+        m_grass.draw(view, origin, [&](int a, int b) { return nearCell(a, b).get(); }, m_statistics);
     if (pass == Pass::Main) {
         m_geometry.bind();
         m_props.beginSigns(pass, Layer::Letter);

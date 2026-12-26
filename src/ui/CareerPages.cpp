@@ -562,6 +562,15 @@ void UIManager::workshopPage(UiContext& c, float x, float y, float w, float bott
                        "The car goes on the lift and the mechanic makes it like new. Or mend simple things yourself: stand beside the damage and press Y."));
     } else m_menu.note(tr("Το αυτοκίνητο δεν έχει ζημιές.", "The car has no damage."));
     m_menu.gap(8);
+    if (q.tyreWear() > 0.08f) {
+        const double price = g.tyrePrice(q);
+        if (m_menu.button(tr("Καινούρια λάστιχα", "New tyres"), g.career() ? euro(price) : " ")) {
+            if (!g.career()) q.tyres = {}, send(Event::TyresHere);
+            else if (g.changeTyres()) send(Event::TyresHere);
+            else message(tr("Δεν φτάνουν τα χρήματα", "Not enough money"));
+        }
+        m_menu.gap(8);
+    }
     if (m_menu.button(tr("Μετατροπές και βάψιμο", "Tuning and paint"), CarCatalogue::detailed(q.id) ? tr("εμφάνιση, επιδόσεις, καμπίνα", "looks, performance, cabin") : tr("χρώμα και επιδόσεις", "paint and performance"))) {
         m_own = m_tryCar = -1;
         to(Page::Tune);
@@ -574,6 +583,11 @@ void UIManager::workshopPage(UiContext& c, float x, float y, float w, float bott
     static const char* const names[2][4] = {{"Μπροστά αριστερή ρόδα", "Μπροστά δεξιά ρόδα", "Πίσω αριστερή ρόδα", "Πίσω δεξιά ρόδα"}, {"Front left wheel", "Front right wheel", "Rear left wheel", "Rear right wheel"}};
     for (size_t i = 0; i < 4; i++) line(names[Language::now][i], d.wheel[i]);
     line(tr("Αμάξωμα", "Body"), 1 - q.condition);
+    for (int a = 0; a < 2; a++) {
+        TyreState worst;
+        worst.wear = std::max(q.tyres[size_t(a * 2)], q.tyres[size_t(a * 2 + 1)]);
+        m_menu.line(a ? tr("Προφίλ πίσω λάστιχων", "Profile of the rear tyres") : tr("Προφίλ μπροστινών λάστιχων", "Profile of the front tyres"), format("%.1f mm", double(worst.depth())), worst.wear < 0.7f ? kGreen : (worst.wear < 0.95f ? kAmber : kRed));
+    }
     m_menu.gap(8);
     if (m_menu.button(tr("Φύγε", "Leave"), " ")) send(Event::Resume);
     look = {q.id, q.paint, q.leather, q.tuning, q.damage};

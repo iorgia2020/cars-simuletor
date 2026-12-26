@@ -15,6 +15,8 @@ struct OwnedCar {
     float fuel = 1, condition = 1;     // share of the tank; 1 like new .. 0 wreck
     CarTuning tuning;
     CarDamage damage; // what can be seen of it
+    std::array<float, 4> tyres{}; // wear, see TyreState
+    float tyreWear() const { return std::max({tyres[0], tyres[1], tyres[2], tyres[3]}); }
 };
 
 struct CarLook { // a car to be seen
@@ -74,6 +76,8 @@ public:
     double fillPrice(const OwnedCar& c, bool delivered) const;  // to a full tank
     bool fill(bool delivered);                                  // as much as the money is enough for
     double repairPrice(const OwnedCar& c) const;
+    double tyrePrice(const OwnedCar& c) const; // of new ones, for every worn axle; 0: all of them are still good
+    bool changeTyres();
     bool repair();
     static constexpr double kPaintPrice = 650, kLeatherPrice = 2400, kDelivery = 25;
     float hit(float speed); // m/s: damages the active car, returns how much

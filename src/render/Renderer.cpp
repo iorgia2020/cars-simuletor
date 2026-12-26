@@ -40,6 +40,8 @@ void Renderer::init(Device& device, GraphicsPipeline& p, AssetManager& assets, J
     m_ambientFilterCs = p.compute("ambientfilter_cs");
     m_reflectCs = p.compute("reflect_cs");
     m_reflectFilterCs = p.compute("reflectfilter_cs");
+    m_bounceCs = p.compute("bounce_cs");
+    m_bounceFilterCs = p.compute("bouncefilter_cs");
     m_cloudCs = p.compute("clouds_cs");
     m_cloudMergeCs = p.compute("cloudsmerge_cs");
     m_fogCs = p.compute("fog_cs");
@@ -77,7 +79,7 @@ void Renderer::init(Device& device, GraphicsPipeline& p, AssetManager& assets, J
 void Renderer::destroy() {
     m_lighting.destroy();
     m_occlusion.destroy();
-    for (Texture* t : {&m_albedo, &m_normal, &m_material, &m_velocity, &m_emission, &m_hdr, &m_depth, &m_depthPyramid, &m_ambientRaw, &m_ambient, &m_mirrorRaw, &m_mirror[0], &m_mirror[1],
+    for (Texture* t : {&m_albedo, &m_normal, &m_material, &m_velocity, &m_emission, &m_hdr, &m_depth, &m_depthPyramid, &m_ambientRaw, &m_ambient, &m_mirrorRaw, &m_mirror[0], &m_mirror[1], &m_bounceRaw, &m_bounce[0], &m_bounce[1],
                        &m_cloudRaw, &m_cloud[0], &m_cloud[1], &m_fog, &m_history[0], &m_history[1], &m_glowDown, &m_glowUp})
         *t = Texture();
     m_brightness = Buffer();
@@ -104,9 +106,10 @@ Texture Renderer::make(uint32_t w, uint32_t h, DXGI_FORMAT f, uint32_t use, cons
 
 void Renderer::createTargets() {
     uint32_t ow = m_device->width(), oh = m_device->height();
-    uint32_t w = std::max(64u, uint32_t(float(ow) * m_settings.renderScale + 0.5f)), h = std::max(36u, uint32_t(float(oh) * m_settings.renderScale + 0.5f));
+    const float scale = std::min(m_settings.renderScale, std::max(1.0f, 3840.0f / float(std::max(ow, 1u)))); // never more than 4K, or the points of the screen
+    uint32_t w = std::max(64u, uint32_t(float(ow) * scale + 0.5f)), h = std::max(36u, uint32_t(float(oh) * scale + 0.5f));
     if (w == m_width && h == m_height && ow == m_outWidth && oh == m_outHeight) return;
-    for (Texture* t : {&m_albedo, &m_normal, &m_material, &m_velocity, &m_emission, &m_hdr, &m_depth, &m_depthPyramid, &m_ambientRaw, &m_ambient, &m_mirrorRaw, &m_mirror[0], &m_mirror[1],
+    for (Texture* t : {&m_albedo, &m_normal, &m_material, &m_velocity, &m_emission, &m_hdr, &m_depth, &m_depthPyramid, &m_ambientRaw, &m_ambient, &m_mirrorRaw, &m_mirror[0], &m_mirror[1], &m_bounceRaw, &m_bounce[0], &m_bounce[1],
                        &m_cloudRaw, &m_cloud[0], &m_cloud[1], &m_history[0], &m_history[1], &m_glowDown, &m_glowUp})
         if (*t) m_device->release(*t);
     m_width = w;
@@ -127,8 +130,10 @@ void Renderer::createTargets() {
     m_ambientRaw = make(hw, hh, DXGI_FORMAT_R16G16_FLOAT, kUnordered, "ambient occlusion");
     m_ambient = make(w, h, DXGI_FORMAT_R8_UNORM, kUnordered, "ambient occlusion filtered");
     m_mirrorRaw = make(hw, hh, DXGI_FORMAT_R16G16B16A16_FLOAT, kUnordered, "reflections");
+    m_bounceRaw = make(hw, hh, DXGI_FORMAT_R16G16B16A16_FLOAT, kUnordered, "bounced light");
     m_cloudRaw = make((hw + 1) / 2, (hh + 1) / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, kUnordered, "cloud rays");
     for (int i = 0; i < 2; i++) {
+        m_bounce[i] = make(hw, hh, DXGI_FORMAT_R16G16B16A16_FLOAT, kUnordered, "bounced light filtered");
         m_mirror[i] = make(hw, hh, DXGI_FORMAT_R16G16B16A16_FLOAT, kUnordered, "reflections filtered");
         m_cloud[i] = make(hw, hh, DXGI_FORMAT_R16G16B16A16_FLOAT, kUnordered, "clouds");
         m_history[i] = make(ow, oh, DXGI_FORMAT_R16G16B16A16_FLOAT, kUnordered | kRenderTarget, "history");
@@ -330,6 +335,7 @@ void Renderer::render(const FrameInput& in, const SceneCallbacks& scene) {
     m_device->endTimer();
     m_device->beginTimer("reflections");
     m_first = first;
+    bouncedLight();
     reflections();
     m_device->endTimer();
     m_device->beginTimer("clouds and fog");
@@ -409,6 +415,42 @@ void Renderer::ambientOcclusion() {
     m_device->transition(m_ambient, kRead);
 }
 
+void Renderer::bouncedLight() {
+    if (m_settings.bounce < 1) return;
+    struct {
+        uint32_t normal, target, source, history, velocity, steps;
+        float size[2];
+        uint32_t reset, slices;
+        float radius;
+    } p{};
+    const TextureDesc& d = m_bounceRaw.desc;
+    if (m_first) m_device->transition(m_glowDown, kRead); // nothing to look at yet
+    p.normal = m_normal.srv;
+    p.velocity = m_velocity.srv;
+    p.size[0] = float(d.width), p.size[1] = float(d.height);
+    p.reset = m_first ? 1 : 0;
+    p.steps = m_settings.bounce > 1 ? 10 : 7;
+    p.slices = m_settings.bounce > 1 ? 2 : 1;
+    p.radius = 14;
+    p.target = m_bounceRaw.uav[0];
+    m_device->transition(m_bounceRaw, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    m_device->flushBarriers();
+    m_pipelines->use(m_bounceCs);
+    m_device->push(&p, sizeof p);
+    m_device->dispatch(groups(d.width), groups(d.height), 1);
+    m_device->transition(m_bounceRaw, kRead);
+    m_device->transition(m_bounce[m_which ^ 1], kRead);
+    m_device->transition(m_bounce[m_which], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    m_device->flushBarriers();
+    p.source = m_bounceRaw.srv;
+    p.history = m_bounce[m_which ^ 1].srv;
+    p.target = m_bounce[m_which].uav[0];
+    m_pipelines->use(m_bounceFilterCs);
+    m_device->push(&p, sizeof p);
+    m_device->dispatch(groups(d.width), groups(d.height), 1);
+    m_device->transition(m_bounce[m_which], kRead);
+}
+
 void Renderer::reflections() {
     if (m_settings.reflections < 2) return;
     struct {
@@ -484,12 +526,12 @@ void Renderer::fog() {
 
 void Renderer::lightingPass() {
     struct {
-        uint32_t albedo, normal, material, emission, depth, target, ambient, mirror, debug;
+        uint32_t albedo, normal, material, emission, depth, target, ambient, mirror, debug, bounce;
     } p;
     m_device->transition(m_hdr, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     m_device->flushBarriers();
     p = {m_albedo.srv, m_normal.srv, m_material.srv, m_emission.srv, m_depth.srv, m_hdr.uav[0], m_settings.ambientOcclusion > 0 ? m_ambient.srv : kNone,
-         m_settings.reflections >= 2 ? m_mirror[m_which].srv : kNone, m_frame.debugView};
+         m_settings.reflections >= 2 ? m_mirror[m_which].srv : kNone, m_frame.debugView, m_settings.bounce > 0 ? m_bounce[m_which].srv : kNone};
     m_pipelines->use(m_lightingCs);
     m_device->push(&p, sizeof p);
     m_device->dispatch(groups(m_width), groups(m_height), 1);
@@ -581,7 +623,7 @@ void Renderer::finalPicture(const SceneCallbacks& scene) {
         float size[2];
         uint32_t first;
         float strength, sharpness, vignette, grain, motion;
-        uint32_t velocity, hdr;
+        uint32_t velocity, around;
         float contrast, saturation;
     } p{};
     static_assert(sizeof p == 64);
@@ -595,6 +637,7 @@ void Renderer::finalPicture(const SceneCallbacks& scene) {
     p.grain = 0.004f;
     p.motion = m_first ? 0 : m_settings.motionBlur;
     p.velocity = m_velocity.srv;
+    p.around = m_glowDown.srv;
     p.contrast = 1.40f;
     p.saturation = 1.24f;
     m_device->push(&p, sizeof p);

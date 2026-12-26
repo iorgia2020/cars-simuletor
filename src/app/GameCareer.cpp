@@ -112,7 +112,9 @@ void Game::updateGarage(float dt) {
         c.fuel = m_vehicle.fuel;
         c.kilometres = m_vehicle.odometer;
         m_vehicle.condition = c.condition;
+        for (int i = 0; i < 4; i++) c.tyres[size_t(i)] = m_vehicle.physics().wheel(i).tyre.wear;
     } else {
+        for (int i = 0; i < 4; i++) m_vehicle.physics().setWear(i, c.tyres[size_t(i)]);
         m_vehicle.fuel = c.fuel;
         m_vehicle.odometer = c.kilometres;
         m_vehicle.condition = c.condition;
@@ -226,6 +228,7 @@ void Game::travel() {
     const float use = d.engine.electric ? 0.17f * d.mass / 1800 : (0.043f + d.mass * 0.000014f + d.engine.power * 6.0e-8f); // per kilometre
     m_vehicle.fuel = std::max(m_vehicle.fuel - use * skipped / 1000 / m_vehicle.tank(), std::min(m_vehicle.fuel, 0.09f));
     m_vehicle.odometer += double(skipped / 1000);
+    for (int i = 0; i < 4; i++) m_vehicle.physics().setWear(i, std::min(m_vehicle.physics().wheel(i).tyre.wear + skipped / 1000 * 2.6e-5f, 1.25f));
     m_garage.active().fuel = m_vehicle.fuel, m_garage.active().kilometres = m_vehicle.odometer;
     m_rivals.clear();
     m_traffic.clear();
@@ -351,6 +354,7 @@ void Game::bought() { // the new car stands before the dealer
         m_vehicle.physics().engine().reset(false);
     }
     m_vehicle.fuel = m_garage.active().fuel, m_vehicle.odometer = m_garage.active().kilometres, m_vehicle.condition = m_garage.active().condition;
+    for (int i = 0; i < 4; i++) m_vehicle.physics().setWear(i, m_garage.active().tyres[size_t(i)]);
     if (foot) m_foot.put(m_vehicle, me, heading);
     save();
     enter(State::Driving);

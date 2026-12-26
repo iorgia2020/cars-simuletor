@@ -36,6 +36,8 @@ Options Options::parse() {
             o.quiet = true;
         else if (a[i] == "--test")
             o.test = true;
+        else if (a[i] == "--part")
+            o.testPart = next();
         else if (a[i] == "--play")
             o.play = true;
         else if (a[i] == "--loading")

@@ -262,6 +262,7 @@ void Game::actions() {
     if (on(Action::Neutral)) m_vehicle.select(Selector::Neutral);
     if (on(Action::Drive)) m_vehicle.select(Selector::Drive);
     if (on(Action::Display)) m_screens.next();
+    if (on(Action::Analysis)) m_settings.view.analysis = !m_settings.view.analysis;
     if (on(Action::Reset)) backToRoad();
 }
 
@@ -327,6 +328,7 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
             case Event::Saved: save(); break;
             case Event::Bought: bought(); break;
             case Event::RepairHere: order(1); break;
+            case Event::TyresHere: order(1); break; // the car goes on the lift as well
             case Event::ToDealer:
             case Event::ToWorkshop:
                 if (const gr::Venue* v = m_world.places().nearest(e == Event::ToDealer ? VenueKind::Dealer : VenueKind::Workshop, m_vehicle.pose().position)) {
@@ -485,6 +487,24 @@ void Game::drive(float dt) {
         DriverInput d = m_testDriver.active() ? m_testDriver.drive(m_vehicle, dt) : m_controls.driver();
         if (m_foot.outside() || m_footMenu) d = DriverInput(), d.handBrake = 1; // nobody at the pedals
         m_vehicle.setDarkness(std::max(m_sky.night, m_weather.view().rain > 0.3f || m_weather.view().fog > 0.5f ? 0.3f : 0.0f));
+        { // the air around the car: wind (between houses less of it), temperature of air and asphalt, the slipstream of the car ahead
+            const WeatherView& w = m_weather.view();
+            Air& air = m_vehicle.physics().air;
+            const float gust = 1 + 0.45f * w.gust + 0.22f * std::sin(float(std::fmod(m_time * 0.9, 1e4))) * std::sin(float(std::fmod(m_time * 0.37, 1e4)) + 1.3f);
+            const float strength = w.wind * 0.62f * std::max(gust, 0.0f) * (1 - 0.65f * saturate(m_around.town));
+            air.wind = {w.windX * strength, 0, w.windZ * strength};
+            air.temperature = m_weather.temperature(m_progress.hour, m_progress.day);
+            air.road = air.temperature + 24 * saturate(m_sky.sunDir.y) * (1 - 0.75f * saturate(w.cloudCover)) * (1 - w.wetness);
+            const CarPose& own = m_vehicle.pose();
+            const Vec3 ahead = rotate(own.rotation, {0, 0, -1}), right = rotate(own.rotation, {1, 0, 0});
+            float shelter = 0;
+            for (const MovingCar& q : m_moving) {
+                const Vec3 way = q.position - own.position;
+                const float gap = dot(way, ahead) - 4.6f, off = std::fabs(dot(way, right));
+                if (gap > -1 && gap < 60 && off < 3 && std::fabs(way.y) < 3) shelter = std::max(shelter, 0.42f * std::exp(-std::max(gap, 0.0f) / 17) * (1 - smoothstep(0.7f, 2.2f, off)));
+            }
+            air.shelter = damp(air.shelter, shelter, 0.25f, dt);
+        }
         m_vehicle.update(d, m_settings.driving, dt);
         m_effects.update(m_vehicle, m_weather.view(), m_weather.temperature(m_progress.hour, m_progress.day), m_particles, dt);
         m_effects.broken(m_vehicle, m_shown.damage.state(), body().front, other() ? body().height * 0.62f : 0.84f, m_particles, dt);
@@ -1198,6 +1218,10 @@ void Game::registerCommands() {
         m_weather.edit().rain = Script::number(a, 2);
     });
     m_script.add("season", [this](const Script::Arguments& a) { m_weather.edit().season = {Script::number(a, 0), Script::number(a, 1), Script::number(a, 2), Script::number(a, 3)}; });
+    m_script.add("analysis", [this](const Script::Arguments& a) { m_settings.view.analysis = Script::number(a, 0, 1) != 0; });
+    m_script.add("wear", [this](const Script::Arguments& a) { // percent, of all tyres
+        for (int i = 0; i < 4; i++) m_garage.active().tyres[size_t(i)] = float(Script::number(a, 0, 0)) / 100, m_vehicle.physics().setWear(i, float(Script::number(a, 0, 0)) / 100);
+    });
     m_script.add("debug", [this](const Script::Arguments& a) { m_input.debugView = uint32_t(Script::number(a, 0)); });
     m_script.add("wait", [this](const Script::Arguments& a) { m_script.waitFrames(int(Script::number(a, 0, 1))); });
     m_script.add("shot", [this](const Script::Arguments& a) {

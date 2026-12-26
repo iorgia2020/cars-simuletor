@@ -138,6 +138,22 @@ bool GarageSystem::repair() {
     active().damage.repair();
     return true;
 }
+double GarageSystem::tyrePrice(const OwnedCar& c) const {
+    const CarData& d = m_cars->get(c.id).data;
+    double sum = 0;
+    for (int a = 0; a < 2; a++)
+        if (std::max(c.tyres[size_t(a * 2)], c.tyres[size_t(a * 2 + 1)]) > 0.08f) // wide and sticky ones cost more
+            sum += 2 * std::ceil((40 + 1100 * double(sqr(d.axle[a].tyre.width)) * (d.axle[a].tyre.radius > 0.33f ? 1.5 : 1.0) * (1 + 0.6 * double(c.tuning[Tune::Tyres]))) / 5) * 5;
+    return sum;
+}
+bool GarageSystem::changeTyres() {
+    const double price = tyrePrice(active());
+    if (price <= 0 || !can(price)) return false;
+    pay(price, tr("Καινούρια λάστιχα", "New tyres"));
+    for (int a = 0; a < 2; a++)
+        if (std::max(active().tyres[size_t(a * 2)], active().tyres[size_t(a * 2 + 1)]) > 0.08f) active().tyres[size_t(a * 2)] = active().tyres[size_t(a * 2 + 1)] = 0;
+    return true;
+}
 float GarageSystem::hit(float speed) {
     if (speed < 2.2f || m_owned.empty()) return 0;
     float damage = std::min(sqr(speed - 1.2f) * 0.0021f, 0.75f);
@@ -227,6 +243,7 @@ void GarageSystem::load(const Ini& f) {
             c.fuel = clamp(f.number(s, "fuel", 1), 0, 1);
             c.condition = clamp(f.number(s, "condition", 1), 0, 1);
             if (c.condition < 0.999f) c.damage.load(f, s);
+            for (int k = 0; k < 4; k++) c.tyres[size_t(k)] = clamp(f.number(s, "tyre" + std::to_string(k), 0), 0, 1.25f);
             const CarData& data = m_cars->get(c.id).data;
             for (int k = 0; k < kTunes; k++) {
                 const TunePlace& place = tunePlace(Tune(k));
@@ -289,6 +306,7 @@ void GarageSystem::save(Ini& f) const {
         f.set(s, "fuel", c.fuel);
         f.set(s, "condition", c.condition);
         c.damage.save(f, s);
+        for (int k = 0; k < 4; k++) f.set(s, "tyre" + std::to_string(k), c.tyres[size_t(k)]);
         for (int k = 0; k < kTunes; k++)
             if (c.tuning[Tune(k)]) f.set(s, tunePlace(Tune(k)).id, c.tuning[Tune(k)]);
         if (!(c.tuning.ecu == EcuMap())) f.set(s, "ecu_map", c.tuning.ecu.save());

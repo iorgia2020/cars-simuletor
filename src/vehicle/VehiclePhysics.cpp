@@ -98,6 +98,7 @@ void VehiclePhysics::init(const CarData& data, PhysicsWorld& world, GroundSurfac
     m_ground = &ground;
     m_engine.init(m_d.engine);
     m_gearbox.init(m_d.gearbox);
+    m_mass = m_d.mass;
     m_sprungMass = m_d.mass - 2 * (m_d.axle[0].unsprung + m_d.axle[1].unsprung);
     for (int a = 0; a < 2; a++) {
         const CarData::Axle& x = m_d.axle[a];
@@ -120,6 +121,17 @@ void VehiclePhysics::init(const CarData& data, PhysicsWorld& world, GroundSurfac
     world.createCar({lower, upper}, m_sprungMass, m_d.inertia);
 }
 
+void VehiclePhysics::setLoad(float kilograms) {
+    const float mass = m_d.mass + kilograms;
+    if (std::fabs(mass - m_mass) < 0.05f) return;
+    m_sprungMass += mass - m_mass;
+    m_mass = mass;
+    m_world->setCarMass(m_sprungMass);
+}
+void VehiclePhysics::warm(float degrees) {
+    for (WheelState& w : m_wheel) w.tyre.tread = w.tyre.core = degrees;
+}
+
 DVec3 VehiclePhysics::position() const { return m_body.position - rotate(m_body.rotation, {0, m_d.gravityHeight, m_d.gravityZ()}); }
 float VehiclePhysics::wheelHeight(int i) const { return m_hub[i / 2] + m_wheel[i].travel; }
 int VehiclePhysics::wheelsOnGround() const {
@@ -137,8 +149,10 @@ void VehiclePhysics::place(DVec3 position, Quat rotation, float speed) {
     for (int i = 0; i < 4; i++) {
         const CarData::Axle& a = m_d.axle[i / 2];
         float heat = m_wheel[i].discHeat;
+        const TyreState tyre = m_wheel[i].tyre;
         m_wheel[i] = WheelState();
         m_wheel[i].discHeat = heat;
+        m_wheel[i].tyre = tyre;
         m_wheel[i].spin = speed / (a.tyre.radius * 0.985f);
         m_tyre[i].reset();
         m_lastDepth[i] = a.tyre.radius - (m_hub[i / 2] - m_d.lower);
@@ -159,9 +173,9 @@ void VehiclePhysics::place(DVec3 position, Quat rotation, float speed) {
     }
 }
 
-float VehiclePhysics::suspension(int w, float& bar) const {
+float VehiclePhysics::suspension(int w, float& bar) {
     const CarData::Axle& a = m_d.axle[w / 2];
-    const WheelState& s = m_wheel[w];
+    WheelState& s = m_wheel[w];
     float t = s.travel, v = s.travelSpeed;
     float f = m_rest[w / 2] + a.spring * t;
     float in = t - m_d.bumpStop;
@@ -170,8 +184,9 @@ float VehiclePhysics::suspension(int w, float& bar) const {
     if (t < -a.travelOut) f += 260000 * (t + a.travelOut);
     float c = v > 0 ? a.bump : a.rebound, k = std::fabs(v);
     float d = k < m_d.knee ? c * k : c * (m_d.knee + (k - m_d.knee) * m_d.open);
-    f += v > 0 ? d : -d;
-    bar = a.bar * (t - m_wheel[w ^ 1].travel);
+    s.spring = f, s.damper = v > 0 ? d : -d;
+    f += s.damper;
+    s.bar = bar = a.bar * (t - m_wheel[w ^ 1].travel);
     return f + bar;
 }
 
@@ -322,7 +337,7 @@ void VehiclePhysics::part(float h, bool first, Forces& sum) {
         m_lastDepth[i] = depth;
         if (depth > 0) {
             float stop = (a.tyre.radius - a.tyre.rim) * 0.62f;
-            load = clamp(a.tyre.spring * depth + a.tyre.damping * rate + std::max(depth - stop, 0.0f) * 1.2e6f, 0, 70000);
+            load = clamp(a.tyre.spring * w.tyre.stiffness() * depth + a.tyre.damping * rate + std::max(depth - stop, 0.0f) * 1.2e6f, 0, 70000);
         }
         w.load = load;
 
@@ -330,8 +345,8 @@ void VehiclePhysics::part(float h, bool first, Forces& sum) {
         Vec3 v = m_body.velocity + cross(m_body.spin, armGround) + Y * w.travelSpeed;
         radius[i] = a.tyre.radius - depth * 0.35f;
         float vx = dot(v, ahead), vy = dot(v, across), tread = w.spin * radius[i];
-        float wet = std::max(m_ground->wetness, saturate(c.water * 300)), grip = g.grip * (1 - g.wet * wet) * (1 - 0.25f * bent[i]);
-        if (c.water > 0.0015f) grip *= 1 - 0.75f * smoothstep(17, 32, std::fabs(vx)) * saturate((c.water - 0.0015f) * 250); // swims on the water
+        float wet = std::max(m_ground->wetness, saturate(c.water * 300)), grip = g.grip * (1 - std::min(g.wet * wet * w.tyre.wetLoss(), 0.75f)) * (1 - 0.25f * bent[i]) * w.tyre.grip();
+        if (c.water > 0.0015f) grip *= 1 - 0.75f * smoothstep(17 * w.tyre.swims(), 32 * w.tyre.swims(), std::fabs(vx)) * saturate((c.water - 0.0015f) * 250); // swims on the water
         TyreForces t = m_tyre[i].update(a.tyre, vx, vy, tread, load, grip, -std::asin(clamp(dot(right, n), -1, 1)), h);
         w.forceX = t.x;
         w.forceY = t.y;
@@ -340,6 +355,10 @@ void VehiclePhysics::part(float h, bool first, Forces& sum) {
         w.use = t.use;
         w.grip = t.grip;
         w.slide = load > 1 ? std::sqrt(sqr(vx - tread) + vy * vy) * smoothstep(0.75f, 1.25f, t.use) : 0;
+        const float share = 1.0f / float(kParts);
+        if (first) w.rubbed = w.bent = 0;
+        w.rubbed += (std::fabs(t.x * (vx - tread)) + std::fabs(t.y * vy)) * share;
+        w.bent += load * a.tyre.rolling * std::fabs(tread) * share;
         if (k == 0) m_feel += t.aligning + t.y * m_d.steeringTrail * cs;
 
         Vec3 total = n * load + ahead * t.x + across * t.y;
@@ -353,18 +372,32 @@ void VehiclePhysics::part(float h, bool first, Forces& sum) {
         float bar, spring = suspension(i, bar);
         wheelLift[i] = (up - spring - link) / a.unsprung - kGravity * Y.y;
         Vec3 lift = Y * (spring + link);
-        F += plane * (m_sprungMass / m_d.mass) + lift;
+        F += plane * (m_sprungMass / m_mass) + lift;
         T += cross(armGround, plane) + cross(arm, lift) + n * t.aligning;
         alongForce[i] = t.x;
         float quick = std::fabs(vx) / 60;
         resist[i] = load * (a.tyre.rolling * (1 + 0.6f * quick * quick) + g.rolling + 0.05f * bent[i] + c.water * 2.5f * std::min(std::fabs(vx) * 0.1f, 2.0f)) * radius[i];
     }
 
-    // Air
-    Vec3 vel = m_body.velocity;
-    float speed = length(vel), press = 0.5f * kAir * speed;
-    F -= vel * (press * m_d.dragArea);
-    float flow = 0.5f * kAir * sqr(dot(vel, Z));
+    // Air: what counts is the movement against the wind. From the side a car is a poor wing: it is pushed away, and because the
+    // force attacks in front of the middle, the nose turns away from the wind
+    const Vec3 vel = m_body.velocity - air.wind;
+    const float speed = length(vel), along = -dot(vel, Z), aside = dot(vel, X), density = kAir * 293.15f / (273.15f + air.temperature);
+    const float slant = speed > 0.5f ? std::fabs(aside) / speed : 0, press = 0.5f * density * speed, free = 1 - air.shelter;
+    const float dragArea = m_d.dragArea * (1 + 2.0f * slant * slant) * free;
+    F -= vel * (press * dragArea);
+    if (speed > 1) {
+        const float area = m_d.half.x * 2 * m_d.half.y * 0.84f, push = -press * area * 2.1f * aside * std::fabs(along) / speed * free;
+        const Vec3 sideways = X * push;
+        F += sideways;
+        T += cross(Z * (-0.17f * m_d.wheelbase - cz) + Y * 0.06f, sideways);
+        m_air.side = push;
+    } else {
+        m_air.side = 0;
+    }
+    float flow = 0.5f * density * sqr(along) * free;
+    m_air.drag = press * dragArea * speed, m_air.front = flow * m_d.axle[0].lift, m_air.rear = flow * m_d.axle[1].lift;
+    m_air.angle = speed > 0.5f ? std::atan2(aside, along) : 0, m_air.speed = speed;
     for (int k = 0; k < 2; k++) {
         Vec3 lift = Y * (flow * m_d.axle[k].lift);
         F += lift;
@@ -488,6 +521,7 @@ void VehiclePhysics::step() {
     Vec3 before = m_body.velocity;
     Forces sum;
     for (int i = 0; i < kParts; i++) part(h, i == 0, sum);
+    for (WheelState& w : m_wheel) w.tyre.update(w.rubbed, w.bent, std::fabs(m_speed), w.load, air.temperature, air.road, std::max(m_ground->wetness, saturate(w.contact.water * 300)), dt);
     m_world->push(sum.force / float(kParts), sum.torque / float(kParts));
     m_world->step(dt);
     m_body = m_world->car();

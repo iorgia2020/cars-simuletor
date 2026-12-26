@@ -90,3 +90,7 @@ placeshadow_vs    place.hlsl        vsShadow         vs_6_0
 place_ps          place.hlsl        ps               ps_6_0
 envplace_ps       place.hlsl        psLit            ps_6_0
 placeglass_ps     place.hlsl        psGlass          ps_6_0
+grass_vs          grass.hlsl        vs               vs_6_0
+grass_ps          grass.hlsl        ps               ps_6_0
+bounce_cs         bounce.hlsl       csTrace          cs_6_0
+bouncefilter_cs   bounce.hlsl       csFilter         cs_6_0

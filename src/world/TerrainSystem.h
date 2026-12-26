@@ -12,6 +12,8 @@ struct GroundPicture { // colours (and kinds of land) of one square, shared by a
     std::vector<uint8_t> colour; // rgba, first size
     std::vector<uint8_t> land;   // 128 x 128, near squares only
     uint32_t size = 0;           // pixels
+    static constexpr int kTint = 128;
+    std::vector<uint8_t> tint;   // near squares: the same colours for the processor, 128 x 128 x rgb, for the grass
     bool nearby = false;
     uint32_t colourSlice = kNone, landSlice = kNone;
 };

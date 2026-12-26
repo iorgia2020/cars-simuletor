@@ -63,7 +63,7 @@ public:
     enum class Side { Free, Front, Flank, Wheel, Rear, Cabin }; // from where the car is seen while its parts are chosen
     enum class Event { Drive, Resume, Place, MainMenu, Reset, Quit, Screen, Graphics, Weather, Moved, Accepted, Back,
                        Career, Free, NewCareer, Traded, Look, Job, CancelJob, Navigate, StopNavigation,
-                       Bought, RepairHere, ToDealer, ToWorkshop, ToFuel, Saved };
+                       Bought, RepairHere, TyresHere, ToDealer, ToWorkshop, ToFuel, Saved };
 
     void init(Device& device, GraphicsPipeline& pipelines);
     void destroy() { m_draw.destroy(); }
@@ -95,6 +95,10 @@ public:
 
 private:
     void instruments(UiContext& c, float dt);
+    void analysis(UiContext& c, float dt); // PhysicsPage.cpp
+    struct Sample { float speed, throttle, brake, steer, side, ahead; }; // km/h, 0..1, 0..1, -1..1, g to the right, g forwards
+    std::deque<Sample> m_samples; // of the last ten seconds
+    float m_sampleWait = 0;
     void foot(UiContext& c); // FootPage.cpp
     void mainPage(UiContext& c, float dt);
     void pausePage(UiContext& c);

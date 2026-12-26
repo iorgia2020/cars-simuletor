@@ -29,6 +29,12 @@ int testEconomy() {
     double value = g.value(g.cars()[0]);
     check("selling the other car", g.sell(0) && g.cars().size() == 1 && g.active().id == "citroen_c3_2005" && std::fabs(g.money() - before - value) < 0.01);
     // Fuel
+    g.active().tyres = {0.5f, 0.4f, 0, 0.02f};
+    {
+        const double cost = g.tyrePrice(g.active()), had = g.money();
+        check("new tyres for the worn axle only", cost > 100 && cost < 1200 && g.changeTyres() && std::fabs(had - g.money() - cost) < 0.01 && g.active().tyres[0] == 0 && g.active().tyres[3] == 0.02f && g.tyrePrice(g.active()) == 0 && !g.changeTyres());
+        g.active().tyres = {};
+    }
     g.active().fuel = 0.5f;
     before = g.money();
     double price = g.fillPrice(g.active(), false);

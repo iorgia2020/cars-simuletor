@@ -359,6 +359,10 @@ void PhysicsWorld::removeVehicle(uint32_t body) {
     std::erase(m->listener.hit, body);
 }
 
+void PhysicsWorld::setCarMass(float mass) {
+    JPH::BodyLockWrite lock(m->system.GetBodyLockInterfaceNoLock(), m->car);
+    if (lock.Succeeded()) lock.GetBody().GetMotionProperties()->SetInverseMass(1 / mass);
+}
 void PhysicsWorld::push(Vec3 force, Vec3 torque) { m->system.GetBodyInterfaceNoLock().AddForceAndTorque(m->car, jph(force), jph(torque)); }
 
 void PhysicsWorld::placeWalker(DVec3 p) {

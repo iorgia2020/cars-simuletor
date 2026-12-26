@@ -56,6 +56,7 @@ public:
     Motion vehicle(uint32_t body) const;
     Vec3 vehicleCentre(uint32_t body) const; // of mass, in the model
     void removeVehicle(uint32_t body);
+    void setCarMass(float mass); // of the body without the wheels
     void push(Vec3 force, Vec3 torque); // for the next step, about the centre of mass
     void step(float dt);
     // A person who walks: goes up steps and slopes, is stopped by walls and cars

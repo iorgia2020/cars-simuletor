@@ -7,10 +7,11 @@ namespace gcs {
 GraphicsSettings graphicsPreset(int preset) {
     GraphicsSettings g;
     switch (preset) {
-        case 0: g.renderScale = 0.59f, g.shadows = 0, g.reflections = 1, g.ambientOcclusion = 1, g.clouds = 0, g.viewDistance = 0.5f, g.vegetation = 0.4f; break;
-        case 1: g.renderScale = 0.77f, g.shadows = 1, g.reflections = 2, g.ambientOcclusion = 1, g.clouds = 1, g.viewDistance = 0.8f, g.vegetation = 0.7f; break;
-        case 2: g.renderScale = 1.0f, g.shadows = 2, g.reflections = 2, g.ambientOcclusion = 2, g.clouds = 2, g.viewDistance = 1.0f, g.vegetation = 1.0f; break;
-        default: g.renderScale = 1.0f, g.shadows = 3, g.reflections = 3, g.ambientOcclusion = 3, g.clouds = 3, g.viewDistance = 1.6f, g.vegetation = 1.4f; break;
+        case 0: g.renderScale = 0.59f, g.shadows = 0, g.reflections = 1, g.ambientOcclusion = 1, g.clouds = 0, g.viewDistance = 0.5f, g.vegetation = 0.4f, g.bounce = 0; break;
+        case 1: g.renderScale = 0.77f, g.shadows = 1, g.reflections = 2, g.ambientOcclusion = 1, g.clouds = 1, g.viewDistance = 0.8f, g.vegetation = 0.7f, g.bounce = 0; break;
+        case 2: g.renderScale = 1.0f, g.shadows = 2, g.reflections = 2, g.ambientOcclusion = 2, g.clouds = 2, g.viewDistance = 1.0f, g.vegetation = 1.0f, g.bounce = 1; break;
+        case 5: g.renderScale = 2.0f, g.shadows = 3, g.reflections = 3, g.ambientOcclusion = 3, g.clouds = 3, g.viewDistance = 2.0f, g.vegetation = 1.8f, g.bounce = 2; break; // 3840 x 2160 on every screen
+        default: g.renderScale = 1.0f, g.shadows = 3, g.reflections = 3, g.ambientOcclusion = 3, g.clouds = 3, g.viewDistance = 1.6f, g.vegetation = 1.4f, g.bounce = 2; break;
     }
     return g;
 }
@@ -18,11 +19,12 @@ GraphicsSettings graphicsPreset(int preset) {
 namespace {
 // The same list for reading and writing, so nothing can be forgotten on one side
 template <class F> void graphicsFields(GraphicsSettings& g, F&& f) {
-    f("render_scale", g.renderScale, 0.4f, 1.0f);
+    f("render_scale", g.renderScale, 0.4f, 2.0f);
     f("shadows", g.shadows, 0, 3);
     f("reflections", g.reflections, 0, 3);
     f("ambient_occlusion", g.ambientOcclusion, 0, 3);
     f("clouds", g.clouds, 0, 3);
+    f("bounce", g.bounce, 0, 2);
     f("view_distance", g.viewDistance, 0.3f, 2.0f);
     f("vegetation", g.vegetation, 0.3f, 2.0f);
     f("motion_blur", g.motionBlur, 0.0f, 1.0f);
@@ -35,7 +37,7 @@ template <class F> void otherFields(Settings& s, F&& f) {
     f("screen", "fullscreen", s.screen.fullscreen, false, true);
     f("screen", "vsync", s.screen.vsync, false, true);
     f("screen", "limit", s.screen.limit, 0, 500);
-    f("screen", "preset", s.screen.preset, 0, 4);
+    f("screen", "preset", s.screen.preset, 0, 5);
     f("sound", "master", s.sound.master, 0.0f, 1.0f);
     f("sound", "engine", s.sound.engine, 0.0f, 1.0f);
     f("sound", "car", s.sound.car, 0.0f, 1.0f);
@@ -51,6 +53,7 @@ template <class F> void otherFields(Settings& s, F&& f) {
     f("view", "instruments", s.view.instruments, 0, 2);
     f("view", "map", s.view.map, false, true);
     f("view", "counter", s.view.counter, false, true);
+    f("view", "analysis", s.view.analysis, false, true);
     f("view", "miles", s.view.miles, false, true);
     f("view", "fov", s.view.fov, 40.0f, 90.0f);
     f("view", "head_movement", s.view.headMovement, 0.0f, 1.5f);
@@ -78,7 +81,7 @@ bool SaveSystem::loadSettings(Settings& s, InputManager& input) {
     Reader r{m_settings, "graphics"};
     if (found) {
         otherFields(s, r);
-        if (s.screen.preset < 4) s.graphics = graphicsPreset(s.screen.preset);
+        if (s.screen.preset != 4) s.graphics = graphicsPreset(s.screen.preset);
         graphicsFields(s.graphics, r);
         s.driving.stability = Stability(std::clamp(m_settings.integer("driving", "stability", 2), 0, 2));
     }

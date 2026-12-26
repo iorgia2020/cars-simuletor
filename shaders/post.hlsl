@@ -7,7 +7,7 @@ struct Push {
     float2 size; // of the target
     uint first;
     float strength, sharpness, vignette, grain, motion;
-    uint velocity, hdr;
+    uint velocity, around;
     float contrast, saturation;
 };
 ConstantBuffer<Push> push : register(b0);
@@ -91,6 +91,25 @@ float3 film(float3 c) {
 
 float3 load(float2 uv) { return gTex[push.source].SampleLevel(sClamp, uv, 0).rgb; }
 
+// The eye sees more in a dark street beside a sunny square than one exposure can show. The brightness of the neighbourhood is
+// taken from a coarse picture, only from parts that are about as bright as this point: no glowing edges
+float3 adapted(float3 c, float2 uv) {
+    static const float2 ring[12] = {float2(1, 0), float2(0.5, 0.87), float2(-0.5, 0.87), float2(-1, 0), float2(-0.5, -0.87), float2(0.5, -0.87),
+                                    float2(1.73, 1), float2(0, 2), float2(-1.73, 1), float2(-1.73, -1), float2(0, -2), float2(1.73, -1)};
+    float own = log2(max(luminance(gTex[push.around].SampleLevel(sClamp, uv, 2).rgb) , 1e-5)), sum = own, weight = 1;
+    float2 step_ = float2(fOutputSize.y / fOutputSize.x, 1) * 0.028;
+    for (int i = 0; i < 12; i++) {
+        float l = log2(max(luminance(gTex[push.around].SampleLevel(sClamp, uv + ring[i] * step_, i < 6 ? 3 : 4).rgb), 1e-5));
+        float w = exp(-0.5 * sq((l - own) / 1.3)) * (i < 6 ? 0.8 : 0.5);
+        sum += l * w;
+        weight += w;
+    }
+    const float middle = log2(0.16);
+    float away = middle - sum / weight; // stops below the middle
+    float change = away > 0 ? 0.36 * away * (1 - 0.75 * fNight) : 0.07 * away;
+    return c * exp2(clamp(change, -0.6, 1.9));
+}
+
 float4 psFinal(Screen s) : SV_Target {
     float2 t = fOutputSize.zw;
     float3 c = load(s.uv);
@@ -124,6 +143,7 @@ float4 psFinal(Screen s) : SV_Target {
     c = lerp(c, glow, push.strength);
     float2 q = (s.uv - 0.5) * float2(fOutputSize.x * fOutputSize.w, 1);
     c *= 1 - push.vignette * smoothstep(0.35, 1.3, length(q));
+    c = adapted(c, s.uv);
     c = film(c);
     c += (gTex[fTexBlueNoise].Load(int3(uint2(s.position.xy) & 127, 0)).z - 0.5) * (1.0 / 255 + push.grain);
     return float4(c, 1);

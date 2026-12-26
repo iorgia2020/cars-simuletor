@@ -117,6 +117,12 @@ std::shared_ptr<GroundPicture> TerrainSystem::makePicture(int level, int column,
         }
         store(kNearSize);
         g->land = m_map->landUse(c, r);
+        g->tint.resize(size_t(GroundPicture::kTint) * GroundPicture::kTint * 3);
+        for (int y = 0; y < GroundPicture::kTint; y++)
+            for (int x = 0; x < GroundPicture::kTint; x++) {
+                const int a = 2 + (x * 2 + 1) * 192 / (GroundPicture::kTint * 2), b = 2 + (y * 2 + 1) * 192 / (GroundPicture::kTint * 2);
+                memcpy(&g->tint[(size_t(y) * GroundPicture::kTint + size_t(x)) * 3], &g->colour[(size_t(b) * kNearSize + size_t(a)) * 4], 3);
+            }
     } else if (level == 3) { // four squares side by side
         rgb.resize(size_t(kFarSize) * kFarSize * 3);
         for (int a = 0; a < 2; a++)

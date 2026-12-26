@@ -212,6 +212,7 @@ struct Lighting {
     float ao;       // from the depth picture
     float shadow;   // sun
     float4 mirror;  // reflection found on the screen, weight
+    float4 bounce;  // light from the surfaces around, share of the directions where they are
 };
 
 float3 shade(Surface s, float3 p, float3 v, Lighting g) {
@@ -232,7 +233,7 @@ float3 shade(Surface s, float3 p, float3 v, Lighting g) {
     // Sky and ground
     float3 irradiance = skyIrradiance(n);
     if (s.translucency > 0) irradiance = lerp(irradiance, skyIrradiance(-n), 0.35 * s.translucency) ;
-    light += irradiance * diffuse * rest * multiBounce(ao, diffuse) / PI;
+    light += (irradiance / PI * (1 - g.bounce.a) + g.bounce.rgb) * diffuse * rest * multiBounce(ao, diffuse);
 
     // Reflections
     float3 r = reflect(-v, n);

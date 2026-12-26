@@ -11,6 +11,7 @@ struct Options {
     bool quiet = false;          // --quiet       no message boxes, no sound device needed
     int adapter = -1;            // --adapter 1
     bool test = false;           // --test        checks of the driving physics without a window
+    std::string testPart;        // --part        only one of: economy sound physics cars parts
     std::string saveFolder;      // --save <folder>
     bool play = false;           // --play        a script that starts like a player: loading picture, main menu
     std::string loadingShot;     // --loading <file.png>  the loading picture
