@@ -957,6 +957,22 @@ void Game::registerCommands() {
         for (const Place& p : m_map.places())
             if (a.empty() || p.english.find(a[0]) != std::string::npos) log::info("%s, %s (%s): %.0f %.0f", p.name.c_str(), p.english.c_str(), p.kind.c_str(), p.x, p.z);
     });
+    m_script.add("trace", [this](const Script::Arguments& a) { // begins to write down every step of the physics; with a path: saves it
+        if (a.empty()) {
+            m_trace.clear();
+            m_vehicle.trace = &m_trace;
+            return;
+        }
+        std::string t = "time,way,speed,height,pitch,roll,up,t0,t1,t2,t3,g0,g1,g2,g3,l0,l1,l2,l3\n";
+        for (const VehicleSystem::Trace& r : m_trace) {
+            t += format("%.4f,%.3f,%.3f,%.4f,%.5f,%.5f,%.4f", double(r.time), double(r.way), double(r.speed), double(r.height), double(r.pitch), double(r.roll), double(r.up));
+            for (const float* f : {r.travel, r.ground, r.load})
+                for (int i = 0; i < 4; i++) t += format(",%.4f", double(f[i]));
+            t += "\n";
+        }
+        files::writeSafely(a[0], t.data(), t.size());
+        m_vehicle.trace = nullptr;
+    });
     m_script.add("state", [this](const Script::Arguments&) { // where the car is and what it does
         const VehiclePhysics& p = m_vehicle.physics();
         DVec3 q = p.position();

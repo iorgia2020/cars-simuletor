@@ -256,6 +256,8 @@ struct Inspector {
         return v;
     }
 
+    bool waves = false;
+    std::vector<float> shake[9][2][3]; // class, inside of the road or near its ends: surface, profile, difference
     void profiles();
     void network();
     void inspectSquares();
@@ -473,6 +475,7 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
     std::vector<Edge> E;
     float mg = m * 2.0f + 44;
     core.edges_in(c.ox, c.oz, -mg, -mg, 256 + mg, 256 + mg, E);
+    ease_nodes(E);
     bool any = false;
     for (const Edge& e : E) any |= e.x1 > 0 && e.z1 > 0 && e.x0 < 256 && e.z0 < 256 && e.cls <= SERVICE;
     if (!any) {
@@ -702,6 +705,62 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
         }
     }
 
+    // How a car is shaken: the surface of the right lane, as the physics sees it, second difference over 2 m at the usual speed of the road
+    if (waves) {
+        const float speeds[9] = {33, 28, 22, 19, 17, 15, 11, 6, 7};
+        auto limited = [](float a, float b) {
+            if (a * b <= 0) return 0.f;
+            float s = std::min({std::fabs(a + b) * 0.5f, 2 * std::fabs(a), 2 * std::fabs(b)});
+            return a > 0 ? s : -s;
+        };
+        auto round = [&](float p0, float p1, float p2, float p3, float t) {
+            float d = p2 - p1, a = limited(p1 - p0, d), b = limited(d, p3 - p2), t2 = t * t, t3 = t2 * t;
+            return p1 + a * (t3 - 2 * t2 + t) + (3 * t2 - 2 * t3) * d + b * (t3 - t2);
+        };
+        auto surface = [&](float x, float z) {
+            float u = x / 2 + m, v = z / 2 + m;
+            int a = int(u), b = int(v);
+            float row[4];
+            for (int i = -1; i < 3; i++) {
+                const float* r = &L.z[size_t((b + i) * L.N + a)];
+                row[i + 1] = round(r[-1], r[0], r[1], r[2], u - float(a));
+            }
+            return round(row[0], row[1], row[2], row[3], v - float(b));
+        };
+        for (const Edge& g : E) {
+            if (!isGround(g) || g.cls > SERVICE || g.len_ < 8) continue;
+            const float side = std::min(g.hw * 0.5f, 1.8f);
+            std::vector<float> y, plain;
+            std::vector<V3> at;
+            for (float s = 0; s <= g.len_; s += 0.5f) {
+                size_t v = size_t(std::upper_bound(g.s.begin(), g.s.end(), s) - g.s.begin());
+                v = std::clamp<size_t>(v, 1, g.p.size() - 1);
+                V3 a = g.p[v - 1], b = g.p[v];
+                float l = std::max(g.s[v] - g.s[v - 1], 1e-4f), t = (s - g.s[v - 1]) / l;
+                V3 p = a + (b - a) * t;
+                p.x -= (b.z - a.z) / l * side, p.z += (b.x - a.x) / l * side;
+                at.push_back(p);
+                plain.push_back(p.y);
+                const bool in = p.x > 0 && p.z > 0 && p.x < 256 && p.z < 256;
+                y.push_back(in ? surface(p.x, p.z) : NAN);
+            }
+            float k = speeds[g.cls] * speeds[g.cls] / 4;
+            for (size_t i = 4; i + 4 < y.size(); i++) {
+                float a = std::fabs(y[i + 4] - 2 * y[i] + y[i - 4]) * k, b = std::fabs(plain[i + 4] - 2 * plain[i] + plain[i - 4]) * k;
+                if (a != a) continue;
+                const float s = float(i) * 0.5f;
+                const int where = s < 15 || s > g.len_ - 15 ? 1 : 0;
+                if (a > 5 && b < 1 && g.cls <= 4 && getenv("WHERE")) {
+                    const V3 q = at[i];
+                    int kk = int(q.z / 2 + m + 0.5f) * L.N + int(q.x / 2 + m + 0.5f);
+                    printf("AT %.0f %.0f class %d along %.0f of %.0f a %.2f profile %.2f surface %.3f plain %.3f jn %.2f sd %.2f raw %.2f owner %u me %u\n", c.ox + double(q.x), c.oz + double(q.z), g.cls, double(s), double(g.len_), double(a), double(b), double(y[i]), double(plain[i]), double(L.jn[size_t(kk)]), double(L.sd[size_t(kk)]), double(L.raw[size_t(kk)]), L.ne[size_t(kk)] >= 0 ? E[size_t(L.ne[size_t(kk)])].id : 0u, g.id);
+                }
+                std::lock_guard lock(report.mutex);
+                shake[g.cls][where][0].push_back(a), shake[g.cls][where][1].push_back(b), shake[g.cls][where][2].push_back(std::fabs(y[i] - plain[i]));
+            }
+        }
+    }
+
     // Markings: length of the lines on every road that must have some
     std::vector<float> painted(E.size(), 0), needed(E.size(), 0);
     for (size_t t = 0; t + 5 < c.mark.i.size(); t += 6) {
@@ -818,6 +877,7 @@ int main(int count, char** a) {
         if (s == "-r" && i + 4 < count) p.x0 = atof(a[i + 1]), p.z0 = atof(a[i + 2]), p.x1 = atof(a[i + 3]), p.z1 = atof(a[i + 4]), i += 4;
         else if (s == "-t" && i + 1 < count) p.threads = atoi(a[++i]);
         else if (s == "-s") squares = false;
+        else if (s == "-w") p.waves = true;
         else if (s == "-d" && i + 3 < count) look[0] = atof(a[i + 1]), look[1] = atof(a[i + 2]), look[2] = atof(a[i + 3]), i += 3;
     }
     if (!p.open(a[1])) {
@@ -839,6 +899,7 @@ int main(int count, char** a) {
         Lat L;
         E.clear();
         p.core.edges_in(ox - 128, oz - 128, -60, -60, 316, 316, E);
+        ease_nodes(E);
         L.fill(&p.core, ox - 128, oz - 128, 256, 2, 8, E, true);
         for (const Edge& e : E) {
             if (!(e.fl & F_TUNNEL) || e.x0 > 128 + r || e.x1 < 128 - r || e.z0 > 128 + r || e.z1 < 128 - r) continue;
@@ -865,6 +926,19 @@ int main(int count, char** a) {
     p.profiles();
     p.network();
     if (squares) p.inspectSquares();
+    if (p.waves)
+        for (int c = 0; c < 9; c++)
+            for (int w = 0; w < 2; w++) {
+                printf("%s %s", c < 9 ? std::to_string(c).c_str() : "", w ? "near a junction" : "on the way    ");
+                for (int k = 0; k < 3; k++) {
+                    auto& v = p.shake[c][w][k];
+                    if (v.empty()) continue;
+                    std::sort(v.begin(), v.end());
+                    auto q = [&](double f) { return double(v[size_t(f * double(v.size() - 1))]); };
+                    printf("  | %s 50 %% %.2f  90 %% %.2f  99 %% %.2f", k == 0 ? "surface m/s2" : k == 1 ? "profile m/s2" : "apart m", q(0.5), q(0.9), q(0.99));
+                }
+                printf("\n");
+            }
     p.write(a[2], std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
     return 0;
 }

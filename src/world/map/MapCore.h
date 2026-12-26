@@ -170,6 +170,11 @@ struct Edge {
     float x0, z0, x1, z1;
     float len_ = 0;
     bool flatA = false, flatB = false;
+    struct Joint { // at both ends: the slope of the junction, which this road takes over
+        bool on = false;
+        float gx = 0, gz = 0; // rise per metre to the east and to the south
+        float full = 0, fade = 0; // m from the node: completely, and until it is gone
+    } joint[2];
     float half(float along) const {
         float t = std::min(10.f, len_ * .5f);
         if (t < .1f) return hw;

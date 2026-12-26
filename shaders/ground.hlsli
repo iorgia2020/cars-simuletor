@@ -180,8 +180,11 @@ Surface groundSurface(WorldVertex i) {
                     c0 = float3(0.36, 0.35, 0.325) * lerp(e, lum(e), 0.5) * (1 - 0.35 * grime);
                     slabBump = unpackNormal(look(T_PAVER_N, p, 2560));
                 }
-                if (pavement > 1.9 && bigCity > 0.5) { // yellow strip for the blind
-                    float strip = smoothstep(0.58, 0.60, toRoad) * (1 - smoothstep(0.98, 1.0, toRoad));
+                if (pavement > 1.9 && bigCity > 0.5) { // yellow strip for the blind; only where the kerb is straight and the pavement flat, not on islands and walls
+                    float2 ax = ddx(q), ay = ddy(q);
+                    float det = ax.x * ay.y - ax.y * ay.x, rx = ddx(toRoad), ry = ddy(toRoad);
+                    float2 rise = abs(det) > 1e-12 ? float2(rx * ay.y - ry * ax.y, ry * ax.x - rx * ay.x) / det : float2(1, 0); // how fast the distance to the road grows
+                    float strip = smoothstep(0.58, 0.60, toRoad) * (1 - smoothstep(0.98, 1.0, toRoad)) * smoothstep(0.86, 0.94, length(rise)) * (1 - smoothstep(0.02, 0.06, slope));
                     c0 = lerp(c0, float3(0.52, 0.40, 0.12) * (0.6 + 0.4 * concrete), strip * 0.85);
                 }
                 float kerb = 1 - smoothstep(0.15, 0.17, toRoad);

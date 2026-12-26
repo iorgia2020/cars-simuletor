@@ -259,6 +259,19 @@ void VehicleSystem::update(const DriverInput& input, const DrivingSettings& sett
         if (hit.speed > m_hit.speed) m_hit = hit;
         else m_hit.slide = std::max(m_hit.slide, hit.slide);
         m_new = capture();
+        if (trace) {
+            Trace t{};
+            const Trace* last = trace->empty() ? nullptr : &trace->back();
+            t.time = (last ? last->time : 0) + h;
+            t.speed = m_physics.speed();
+            t.way = (last ? last->way : 0) + t.speed * h;
+            t.height = float(m_new.position.y);
+            t.pitch = std::asin(clamp(rotate(m_new.rotation, {0, 0, -1}).y, -1, 1));
+            t.roll = std::asin(clamp(rotate(m_new.rotation, {1, 0, 0}).y, -1, 1));
+            t.up = dot(m_physics.velocity(), {0, 1, 0});
+            for (int i = 0; i < 4; i++) t.travel[i] = m_physics.wheel(i).travel, t.ground[i] = float(m_physics.wheel(i).contact.point.y), t.load[i] = m_physics.wheel(i).load;
+            trace->push_back(t);
+        }
         if (heard.size() < 480) heard.push_back(listen());
         double way = double(std::fabs(m_physics.speed()) * h) * 0.001;
         odometer += way;

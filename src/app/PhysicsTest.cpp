@@ -15,10 +15,13 @@ public:
     float slope = 0;        // rises to the north (forwards)
     float kerbZ = -1e9f, kerbHeight = 0.13f; // north of this line the ground is higher
     float kerbX = 1e9f;     // the same to the east
+    float humpZ = 1e9f, humpHeight = 0.05f, humpLength = 6; // a wave in the road
     Ground ground = Ground::Asphalt;
     GroundPoint at(int, double x, double z, double) const override {
         GroundPoint p;
         p.height = -z * double(slope) + (z < double(kerbZ) ? double(kerbHeight) : 0) + (x > double(kerbX) ? double(kerbHeight) : 0);
+        const double hump = (z - double(humpZ)) / double(humpLength); // south to north
+        if (hump < 0 && hump > -1) p.height += double(humpHeight) * (0.5 - 0.5 * std::cos(hump * 6.283185307));
         p.ground = ground;
         return p;
     }
@@ -267,6 +270,26 @@ int testPhysics() {
         });
         b.check("the same with DSC", double(degrees(drift)), 0, 12, "degrees");
         simulated += b.time * 2;
+    }
+    { // a wave in the road: afterwards the body is quiet again soon and does not go on swinging
+        b.fresh(22.2f);
+        b.ground.humpZ = -20;
+        float later = 0, last = 0;
+        int turns = 0;
+        b.run(4, [&] {
+            c.controls.throttle = clamp((80 - b.kmh()) * 0.25f + 0.10f, 0, 1);
+            const float up = c.velocity().y;
+            if (b.time > 1.45) { // the rear wheels are over it since 0.15 s
+                if (std::fabs(up) > 0.02f && up * last < 0) turns++;
+                if (std::fabs(up) > 0.02f) last = up;
+                if (b.time > 2.1) later = std::max(later, std::fabs(up));
+            }
+            return true;
+        });
+        b.ground.humpZ = 1e9f;
+        b.check("swings after a wave in the road", turns, 0, 1, "");
+        b.check("up and down 0.8 s after the wave", later * 1000, 0, 20, "mm/s");
+        simulated += b.time;
     }
     { // standing on a hill: brake, then parking lock
         b.ground.slope = 0.15f;

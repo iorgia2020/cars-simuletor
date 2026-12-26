@@ -161,6 +161,8 @@ inline int parking(const Edge& e) { // which kerbs have parked cars: 1 = right o
     return 0;
 }
 
+// Where one road goes on as another one with a different slope: a round transition instead of a kink. Changes the heights near the ends of the roads.
+void ease_nodes(std::vector<Edge>& E);
 // Would a car that stands at q along d be on another road than its own one? Then nobody could turn in there.
 bool on_other_road(const std::vector<Edge>& E, int own, V3 q, V3 d, float margin);
 

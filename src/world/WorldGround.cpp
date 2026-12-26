@@ -65,7 +65,10 @@ bool WorldGround::update(DVec3 centre) {
             s.structure = m_physics->add(cell->structureShape, cell->x, cell->z, true);
             m_squares.push_back(std::move(s));
         }
-    return find(centre.x, centre.z) != nullptr;
+    for (double x : {-3.2, 3.2}) // under every wheel, and where they will be in the next steps
+        for (double z : {-3.2, 3.2})
+            if (!find(centre.x + x, centre.z + z)) return false;
+    return true;
 }
 
 void WorldGround::clear() {

@@ -54,6 +54,139 @@ static Near closest(const Edge& e, float x, float z) {
     return r;
 }
 
+// How much a road decides about the height at a point: s metres from its border (negative inside), half: of its width
+static inline float inner(float s, float half) {
+    const float c = clampf(-s / std::max(half, .5f), 0, 1);
+    return .02f + .98f * c * c * (3 - 2 * c);
+}
+
+void ease_nodes(std::vector<Edge>& E) {
+    struct End {
+        int edge, side;
+        V3 way;      // direction in which the road leaves the node
+        float slope; // up, leaving the node
+    };
+    std::unordered_map<uint32_t, std::vector<End>> nodes;
+    for (int e = 0; e < (int)E.size(); e++) {
+        const Edge& g = E[e];
+        const size_t n = g.p.size();
+        if (n < 2 || g.len_ < 1 || g.cls > PEDES) continue;
+        for (int side = 0; side < 2; side++) {
+            const V3 o = side ? g.p[n - 1] : g.p[0];
+            V3 t = o;
+            float way = 0;
+            for (size_t k = 1; k < n && way < std::min(5.f, g.len_ * .5f); k++) t = g.p[side ? n - 1 - k : k], way = side ? g.len_ - g.s[n - 1 - k] : g.s[k];
+            const float l = std::max(std::hypot(t.x - o.x, t.z - o.z), 1e-3f);
+            nodes[side ? g.b : g.a].push_back({e, side, {(t.x - o.x) / l, 0, (t.z - o.z) / l}, (t.y - o.y) / std::max(way, 1e-3f)});
+        }
+    }
+    struct Bend {
+        float d = 0, f = 0, l = 0; // height at the node, change of the slope there, length
+    };
+    std::vector<Bend> bend(E.size() * 2);
+    static const float LONG[12] = {26, 26, 24, 20, 18, 16, 12, 10, 10, 8, 8, 20};
+    for (auto& [id, v] : nodes) {
+        if (v.size() < 2 || v.size() > 12) continue;
+        std::sort(v.begin(), v.end(), [&](const End& a, const End& b) { return E[a.edge].id != E[b.edge].id ? E[a.edge].id < E[b.edge].id : a.side < b.side; });
+        std::vector<uint8_t> used(v.size(), 0);
+        bool main = true;
+        float d = 0;
+        V3 G{0, 0, 0};    // slope of the junction as a whole
+        int lead = -1;    // the road that gives it
+        auto adapt = [&](const End& q, float full) {
+            Edge& g = E[q.edge];
+            const float room = std::min(g.len_ * .5f, 27.f), f = std::min({full, room, 11.f}); // a square of the map sees no junction further away
+            g.joint[q.side] = {true, G.x, G.z, f, std::min(std::max(LONG[g.cls] * .6f, 9.f), std::max(room - f, .5f))};
+        };
+        auto across = [&](const End& q) { // how far the road that leads reaches along this one
+            const V3 a = v[lead].way;
+            return (E[v[lead].edge].hw + .8f) / std::max(std::fabs(a.x * q.way.z - a.z * q.way.x), .35f);
+        };
+        for (;;) { // the most important way straight through the node first
+            int a = -1, b = -1;
+            float best = 0;
+            for (size_t i = 0; i < v.size(); i++)
+                for (size_t j = i + 1; j < v.size(); j++) {
+                    if (used[i] || used[j]) continue;
+                    const float c = -dot(v[i].way, v[j].way);
+                    if (c < .75f) continue;
+                    const float score = (PRI[E[v[i].edge].cls] + PRI[E[v[j].edge].cls]) * (c - .5f);
+                    if (score > best) best = score, a = (int)i, b = (int)j;
+                }
+            if (a < 0) break;
+            used[a] = used[b] = 1;
+            const Edge &g = E[v[a].edge], &h = E[v[b].edge];
+            const float kink = v[a].slope + v[b].slope;
+            const float la = std::min(LONG[g.cls], g.len_ * .5f), lb = std::min(LONG[h.cls], h.len_ * .5f), l = std::min(la, lb);
+            if (main) {
+                d = clampf(kink * l * .25f, -.5f, .5f);
+                lead = a;
+                G = v[a].way * ((v[a].slope - v[b].slope) * .5f); // of the way straight through, at the node
+                adapt(v[a], 0), adapt(v[b], 0);
+            } else {
+                adapt(v[a], across(v[a])), adapt(v[b], across(v[b]));
+            }
+            bend[v[a].edge * 2 + v[a].side] = {d, main ? -kink * .5f : -2 * d / std::max(la, .5f), la};
+            bend[v[b].edge * 2 + v[b].side] = {d, main ? -kink * .5f : -2 * d / std::max(lb, .5f), lb};
+            main = false;
+        }
+        if (lead < 0) { // nothing goes straight on: a plane that suits the two most important roads
+            int a = 0, b = -1;
+            for (size_t i = 1; i < v.size(); i++)
+                if (PRI[E[v[i].edge].cls] > PRI[E[v[a].edge].cls]) a = (int)i;
+            for (size_t i = 0; i < v.size(); i++)
+                if ((int)i != a && (b < 0 || PRI[E[v[i].edge].cls] > PRI[E[v[b].edge].cls])) b = (int)i;
+            const V3 p = v[a].way, q = v[b].way;
+            const float det = p.x * q.z - p.z * q.x;
+            if (std::fabs(det) > .35f) G = {(v[a].slope * q.z - v[b].slope * p.z) / det, 0, (p.x * v[b].slope - q.x * v[a].slope) / det};
+            else G = p * v[a].slope;
+            lead = a;
+            adapt(v[a], E[v[a].edge].hw);
+        }
+        const float steep = std::hypot(G.x, G.z);
+        if (steep > .22f) G = G * (.22f / steep);
+        for (size_t i = 0; i < v.size(); i++) // roads that end here follow
+            if (!used[i]) {
+                const Edge& g = E[v[i].edge];
+                const float l = std::min(LONG[g.cls], g.len_ * .5f);
+                bend[v[i].edge * 2 + v[i].side] = {d, -2 * d / std::max(l, .5f), l};
+                if ((int)i != lead) adapt(v[i], across(v[i]));
+            }
+    }
+    for (size_t e = 0; e < E.size(); e++) {
+        const Bend &a = bend[e * 2], &b = bend[e * 2 + 1];
+        auto still = [](const Bend& q) { return std::fabs(q.d) < .003f && std::fabs(q.f) * q.l < .012f; };
+        if (still(a) && still(b)) continue;
+        Edge& g = E[e];
+        std::vector<V3> p;
+        std::vector<float> s;
+        auto rise = [&](const Bend& q, float at) { // Hermite curve from the node to nothing
+            if (q.l <= .01f || at >= q.l) return 0.f;
+            const float t = at / q.l, u = 1 - t;
+            return q.d * (1 + 2 * t) * u * u + q.f * q.l * t * u * u;
+        };
+        for (size_t k = 0; k < g.p.size(); k++) {
+            if (k) {
+                const V3 o = g.p[k - 1], w = g.p[k];
+                const float from = g.s[k - 1], to = g.s[k];
+                const bool near = from < a.l || to > g.len_ - b.l;
+                const int parts = near ? std::max(1, (int)std::ceil((to - from) / 2.f)) : 1;
+                for (int i = 1; i < parts; i++) {
+                    const float t = (float)i / parts, at = from + (to - from) * t;
+                    if (at > a.l + 2 && at < g.len_ - b.l - 2) continue;
+                    p.push_back(o + (w - o) * t);
+                    s.push_back(at);
+                }
+            }
+            p.push_back(g.p[k]);
+            s.push_back(g.s[k]);
+        }
+        for (size_t k = 0; k < p.size(); k++) p[k].y += rise(a, s[k]) + rise(b, g.len_ - s[k]);
+        g.p = std::move(p);
+        g.s = std::move(s);
+    }
+}
+
 static float smin(float a, float b, float k) {
     if (k < .01f) return std::min(a, b);
     float h = std::max(k - std::fabs(a - b), 0.f) / k;
@@ -203,6 +336,15 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
         for (int k : touched) {
             Near& q = bn[k];
             const float half = g.half(q.s);
+            if (gnd)
+                for (int side = 0; side < 2; side++) { // near a junction the road lies in the plane of the junction
+                    const Edge::Joint& o = g.joint[side];
+                    const float way = side ? g.len_ - q.s : q.s;
+                    if (!o.on || way > o.full + o.fade || (o.full == 0 && !q.past)) continue;
+                    const V3& p = side ? g.p.back() : g.p.front();
+                    const float plane = p.y + clampf((x0 + (k % N) * st - p.x) * o.gx + (x0 + (k / N) * st - p.z) * o.gz, -1.5f, 1.5f);
+                    q.z = mixf(plane, q.z, sstep(o.full, o.full + o.fade, way));
+                }
             float s = q.d - half;
             float a = s;
             if (q.past && (q.s < 0 || q.s > g.len_)) {
@@ -231,7 +373,7 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
                     if (at >= 0) c[at] = {e, a, q.lat, clampf(q.s, 0, g.len_), q.z, a};
                 }
                 float u = std::max(0.f, s + .5f);
-                float w = pr * (std::exp(-2.f * u * u) + 1e-4f / (1 + s * s));
+                float w = pr * (inner(s, half) * std::exp(-2.f * u * u) + 1e-4f / (1 + s * s)); // each road counts most in its own middle, so that nothing jumps at its border
                 W[k] += w;
                 WZ[k] += w * q.z;
                 float o = std::max(0.f, s - sh);
@@ -283,7 +425,7 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
         float w = 0, h = 0;
         for (int i = 0; i < count[k]; i++) {
             if (c[i].v < c[own].v) own = i;
-            float u = 1 / sqr(.05f + std::max(c[i].v, 0.f));
+            float u = PRI[E[c[i].edge].cls] * inner(c[i].a, E[c[i].edge].hw) / sqr(.35f + std::max(c[i].v, 0.f));
             w += u;
             h += u * c[i].z;
         }
@@ -449,15 +591,21 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
     for (int j = 1; j < N - 1; j++)
         for (int i = 1; i < N - 1; i++) {
             int k = j * N + i;
-            if (sd[k] < 2.f && jn[k] > .02f) js.push_back(k);
+            if (sd[k] < 1.f) js.push_back(k);
         }
     if (!js.empty() && st < 3) {
         std::vector<float> t(js.size());
         for (int it = 0; it < 7; it++) {
             for (size_t q = 0; q < js.size(); q++) {
                 int k = js[q];
-                auto near = [&](int o) { return z[k] + (z[o] - z[k]) * (1 - sstep(1.5f, 3.f, std::fabs(z[o] - z[k]))); }; // not the road below
-                t[q] = mixf(z[k], (near(k - 1) + near(k + 1) + near(k - N) + near(k + N)) * .25f, .75f * std::min(1.f, jn[k] * 1.6f));
+                float mean = 0, weight = 0;
+                for (int o : {1, N, N + 1, N - 1}) { // pairs of opposite points, so that a slope stays as it is
+                    if (sd[k - o] > 1.f || sd[k + o] > 1.f) continue; // the ground beside the road
+                    const float a = z[k - o] - z[k], b = z[k + o] - z[k], w = 1 - sstep(1.2f, 2.5f, std::max(std::fabs(a), std::fabs(b))); // not the road below
+                    mean += (a + b) * .5f * w, weight += w;
+                }
+                mean = weight > 0 ? mean / std::max(weight, 1.f) : 0;
+                t[q] = z[k] + mean * .7f * sstep(.0015f, .008f, std::fabs(mean)); // only where it is not even
             }
             for (size_t q = 0; q < js.size(); q++) z[js[q]] = t[q];
         }
@@ -1446,6 +1594,7 @@ std::shared_ptr<Cell> Core::build(int lod, int ci, int cj, int flags) const {
         std::vector<Edge> E;
         float mg = m * st + 44;
         edges_in(c.ox, c.oz, -mg, -mg, c.size + mg, c.size + mg, E);
+        ease_nodes(E);
         if (lod)
             E.erase(std::remove_if(E.begin(), E.end(), [](const Edge& e) { return (e.cls >= SERVICE && e.hw < 1.8f) || (e.fl & F_DRIVE); }), E.end());
         std::unordered_map<uint32_t, std::vector<std::pair<int, int>>> ends; // where a road goes on with another width, the borders meet

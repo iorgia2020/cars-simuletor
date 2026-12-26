@@ -68,6 +68,8 @@ public:
     float condition = 1; // 1 like new .. 0 wreck: less power, the steering pulls to one side
     void setDamage(const CarDamage& d);
     int cylinders() const { return m_cylinders; } // 0: electric
+    struct Trace { float time, way, speed, height, pitch, roll, up, travel[4], ground[4], load[4]; };
+    std::vector<Trace>* trace = nullptr; // tests: every step of the physics
     std::vector<CarStep> heard; // steps of the physics since the sound took them
 
 private:
