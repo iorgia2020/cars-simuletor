@@ -3,7 +3,7 @@
 namespace gcs {
 using namespace look;
 
-void Menu::begin(UiDraw& draw, InputManager& input, int page, float scale, float dt) {
+void Menu::begin(UiDraw& draw, InputManager& input, int page, float scale, float dt, bool sideways) {
     m_draw = &draw;
     m_input = &input;
     m_scale = scale;
@@ -19,11 +19,20 @@ void Menu::begin(UiDraw& draw, InputManager& input, int page, float scale, float
     m_over = false;
     m_back = input.menu.back && !input.capturing();
     int& f = m_focus[page];
-    if (input.menu.y && m_total > 0) {
-        f = (f + input.menu.y + m_total) % m_total;
+    if (int step = sideways ? input.menu.x : input.menu.y; step && m_total > 0) {
+        f = (f + step + m_total) % m_total;
         moved = true;
     }
     if (!input.mouse.left) m_dragging = false;
+}
+
+bool Menu::tile(float x, float y, float w, float h, float& glow, bool& focus) {
+    m_x = x, m_y = y, m_w = w, m_top = y, m_bottom = y + h;
+    int n = m_count;
+    Row r = row(h / m_scale);
+    glow = m_glow[n];
+    focus = r.focus;
+    return r.clicked || r.accept;
 }
 
 void Menu::area(float x, float y, float width, float bottom) {

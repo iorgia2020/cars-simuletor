@@ -204,6 +204,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             break;
         }
         case Page::Tune: tunePage(c, x, y, w, bottom); break;
+        case Page::Collection: collection(c, x, y, w, bottom); break;
         case Page::Sell: {
             m_own = std::clamp(m_own, 0, int(g.cars().size()) - 1);
             const OwnedCar q = g.cars()[size_t(m_own)];
@@ -407,6 +408,7 @@ void UIManager::work(UiContext& c, float dt) {
 
 void UIManager::tunePage(UiContext& c, float x, float y, float w, float bottom) {
     GarageSystem& g = c.garage;
+    if (m_own < 0) m_own = g.activeIndex(); // from the main page: the car that is driven
     m_own = std::clamp(m_own, 0, int(g.cars().size()) - 1);
     OwnedCar& q = g.cars()[size_t(m_own)];
     const CarOffer& o = g.catalogue().get(q.id);

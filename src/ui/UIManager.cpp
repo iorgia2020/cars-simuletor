@@ -119,45 +119,34 @@ void UIManager::footer(UiContext& c) {
     hint(pad ? "A" : "Enter", tr("Επιλογή", "Select"));
     hint(pad ? "B" : "Esc", m_page == Page::Main || m_page == Page::Mode ? tr("Έξοδος", "Quit") : (m_page == Page::Pause ? tr("Συνέχεια", "Continue") : tr("Πίσω", "Back")));
     hint(pad ? "D-pad" : "↑ ↓ ← →", tr("Μετακίνηση", "Move"));
+    if (m_page == Page::Main) hint(pad ? "LB / RB" : "Q / E", tr("Καρτέλα", "Tab"));
+    if (m_page == Page::Map) hint(pad ? "LT / RT" : tr("Ροδάκι, + −", "Wheel, + −"), tr("Μεγέθυνση", "Zoom"));
 }
 
-void UIManager::mainPage(UiContext& c) {
+void UIManager::pausePage(UiContext& c) {
     float s = m_s;
-    bool pause = m_page == Page::Pause;
-    if (pause) title(tr("Παύση", "Paused"));
-    else logo(98 * s, 110 * s, 84 * s);
-    m_menu.area(100 * s, (pause ? 210 : 250) * s, 620 * s, m_h - 100 * s);
+    title(tr("Παύση", "Paused"));
+    m_menu.area(100 * s, 210 * s, 620 * s, m_h - 100 * s);
     const bool busy = c.missions.active(), career = c.garage.career();
-    if (pause) {
-        if (m_menu.large(tr("Συνέχεια", "Continue"))) send(Event::Resume);
-        if (busy && m_menu.large(tr("Ακύρωση δουλειάς", "Cancel the job"))) send(Event::CancelJob);
-        if (m_menu.large(tr("Επιστροφή στον δρόμο", "Back to the road"))) send(Event::Reset);
-    } else if (m_menu.large(tr("Οδήγηση", "Drive"))) {
-        send(Event::Drive);
-    }
+    if (m_menu.large(tr("Συνέχεια", "Continue"))) send(Event::Resume);
+    if (busy && m_menu.large(tr("Ακύρωση δουλειάς", "Cancel the job"))) send(Event::CancelJob);
+    if (m_menu.large(tr("Επιστροφή στον δρόμο", "Back to the road"))) send(Event::Reset);
+    if (m_menu.large(tr("Χάρτης", "Map"))) to(Page::Map);
     if (!busy) { // a job is finished with the car it was begun with
         if (m_menu.large(tr("Δουλειές και αγώνες", "Work and races"))) {
             if (c.missions.offers().empty()) send(Event::Look);
             to(Page::Work);
         }
-        if (career && m_menu.large(tr("Αντιπροσωπεία", "Dealership"))) to(Page::Dealer);
-        if (m_menu.large(career ? tr("Γκαράζ", "Garage") : tr("Συλλογή αυτοκινήτων", "Car collection"))) to(Page::Garage);
+        if (m_menu.large(tr("Πλοήγηση GPS", "GPS navigation"))) to(Page::Navigation);
     }
     if (career && m_menu.large(tr("Οικονομικά", "Money"))) to(Page::Money);
-    if (m_menu.large(tr("Πλοήγηση GPS", "GPS navigation"))) to(Page::Navigation);
-    if (!busy && m_menu.large(tr("Ταξίδι σε άλλη πόλη", "Travel to another town"))) to(Page::Places);
     if (m_menu.large(tr("Ώρα και καιρός", "Time and weather"))) to(Page::World);
     if (m_menu.large(tr("Ρυθμίσεις", "Settings"))) to(Page::Settings);
-    if (pause && m_menu.large(tr("Κεντρικό μενού", "Main menu"))) send(Event::MainMenu);
+    if (m_menu.large(tr("Κεντρικό μενού", "Main menu"))) send(Event::MainMenu);
     if (m_menu.large(tr("Έξοδος", "Quit"))) to(Page::Quit);
-    m_draw.noClip();
-    if (!pause) {
-        m_draw.text(Font::Strong, 24 * s, m_w - 90 * s, m_h - 100 * s, c.garage.catalogue().get(c.shown.id).title + format("  %d", c.garage.catalogue().get(c.shown.id).year), kWhite, Align::Right);
-        m_draw.text(Font::Text, 20 * s, m_w - 90 * s, m_h - 66 * s, (c.m4 ? std::string(carPaints()[size_t(c.shown.paint)].name) : tr(streetPaints()[size_t(c.shown.paint)].greek, streetPaints()[size_t(c.shown.paint)].english)) + "  ·  " + kilometres(c.garage.active().kilometres), kSoft, Align::Right);
-    }
 }
 
-void UIManager::page(UiContext& c) {
+void UIManager::page(UiContext& c, float dt) {
     float s = m_s;
     Settings& t = c.settings;
     const std::string off = tr("Όχι", "Off"), on = tr("Ναι", "On");
@@ -165,8 +154,9 @@ void UIManager::page(UiContext& c) {
     const Settings before = t;
     look = CarLook();
     switch (m_page) {
-        case Page::Main:
-        case Page::Pause: mainPage(c); break;
+        case Page::Main: mainPage(c, dt); break;
+        case Page::Pause: pausePage(c); break;
+        case Page::Map: mapPage(c, dt); break;
         case Page::Places: {
             title(tr("Επιλογή δρόμου", "Choose a road"));
             m_menu.area(x, y, w, bottom);
@@ -541,15 +531,28 @@ void UIManager::frame(UiContext& c, float dt) {
         instruments(c, dt);
     } else {
         m_open = approach(m_open, 1, dt * 5);
-        float wide = std::min(1180 * s, m_w), solid = std::floor(wide * 0.5f);
-        Colour dark = Colour::hex(0x05080D, 0.86f * m_open), half = dark.fade(0.62f), clear = Colour::hex(0x05080D, 0);
-        m_draw.fill(0, 0, solid, m_h, dark, dark, dark, dark);
-        m_draw.fill(solid, 0, std::floor(wide * 0.2f), m_h, dark, half, dark, half);
-        m_draw.fill(solid + std::floor(wide * 0.2f), 0, wide * 0.3f, m_h, half, clear, half, clear);
+        if (m_page == Page::Main) { // the car stands free between the tabs and the tiles
+            Colour top = Colour::hex(0x05080D, 0.72f * m_open), low = Colour::hex(0x05080D, 0.90f * m_open), clear = Colour::hex(0x05080D, 0);
+            m_draw.fill(0, 0, m_w, 300 * s, top, top, clear, clear);
+            m_draw.fill(0, m_h - 560 * s, m_w, 330 * s, clear, clear, low, low);
+            m_draw.fill(0, m_h - 230 * s, m_w, 230 * s, low, low, low, low);
+        } else if (m_page != Page::Map) {
+            float wide = std::min(1180 * s, m_w), solid = std::floor(wide * 0.5f);
+            Colour dark = Colour::hex(0x05080D, 0.86f * m_open), half = dark.fade(0.62f), clear = Colour::hex(0x05080D, 0);
+            m_draw.fill(0, 0, solid, m_h, dark, dark, dark, dark);
+            m_draw.fill(solid, 0, std::floor(wide * 0.2f), m_h, dark, half, dark, half);
+            m_draw.fill(solid + std::floor(wide * 0.2f), 0, wide * 0.3f, m_h, half, clear, half, clear);
+        }
         m_changed = false;
         m_leather = false;
-        m_menu.begin(m_draw, c.input, int(m_page), s, dt);
-        page(c);
+        if (m_page == Page::Main) { // the tabs
+            int step = c.input.menu.page ? c.input.menu.page : c.input.menu.y, before = m_tab;
+            m_tab = (m_tab + step + kTabs) % kTabs;
+            if (m_tab != before) m_slide = 0, send(Event::Moved);
+        }
+        if (m_page != Page::Map) m_mapOpen = false;
+        m_menu.begin(m_draw, c.input, m_page == Page::Main ? 1000 + m_tab : int(m_page), s, dt, m_page == Page::Main);
+        page(c, dt);
         m_menu.end();
         footer(c);
         balance(c);

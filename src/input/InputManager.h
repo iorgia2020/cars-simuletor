@@ -68,6 +68,8 @@ public:
     struct Navigation { // for the menu, with repetition while held
         int x = 0, y = 0;
         bool accept = false, back = false;
+        int page = 0;   // Q and E, shoulder buttons: the tab before or behind
+        float zoom = 0; // + and -, triggers: while held
     } menu;
 
     // ---- bindings

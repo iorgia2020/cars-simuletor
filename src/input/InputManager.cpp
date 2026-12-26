@@ -219,6 +219,8 @@ void InputManager::event(const SDL_Event& e) {
                 if (m_key[i][0] == k || m_key[i][1] == k) m_keyEdge[i] = true;
             if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER || k == SDL_SCANCODE_SPACE) menu.accept = true;
             if (k == SDL_SCANCODE_ESCAPE || k == SDL_SCANCODE_BACKSPACE) menu.back = true;
+            if (k == SDL_SCANCODE_Q) menu.page = -1;
+            if (k == SDL_SCANCODE_E || k == SDL_SCANCODE_TAB) menu.page = 1;
             break;
         }
         case SDL_EVENT_MOUSE_MOTION:
@@ -296,6 +298,8 @@ void InputManager::event(const SDL_Event& e) {
                 if (kInfo[i].pad == e.gbutton.button) m_keyEdge[i] = true;
             if (e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH) menu.accept = true;
             if (e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST) menu.back = true;
+            if (e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) menu.page = -1;
+            if (e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) menu.page = 1;
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST: m_capturing = false; break;
         default: break;
@@ -357,6 +361,12 @@ void InputManager::update(float dt) {
         }
         x = std::clamp(x, -1, 1);
         y = std::clamp(y, -1, 1);
+    }
+    menu.zoom = 0;
+    if (!m_capturing) {
+        menu.zoom = float(keys[SDL_SCANCODE_EQUALS] || keys[SDL_SCANCODE_KP_PLUS] || keys[SDL_SCANCODE_PAGEUP]) - float(keys[SDL_SCANCODE_MINUS] || keys[SDL_SCANCODE_KP_MINUS] || keys[SDL_SCANCODE_PAGEDOWN]);
+        if (m_pad) menu.zoom += float(SDL_GetGamepadAxis(m_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) - SDL_GetGamepadAxis(m_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER)) / 32767;
+        menu.zoom = clamp(menu.zoom, -1, 1);
     }
     if (x != m_heldX || y != m_heldY) {
         menu.x = x;

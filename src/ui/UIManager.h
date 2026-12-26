@@ -7,6 +7,7 @@
 #include "ui/CarScreens.h"
 #include "ui/MapView.h"
 #include "ui/Menu.h"
+#include "ui/WorldMap.h"
 #include "weather/WeatherSystem.h"
 
 namespace gcs {
@@ -25,6 +26,7 @@ struct UiContext { // what the pages show and change
     WeatherSystem& weather;
     InputManager& input;
     MapView& map;
+    WorldMap& world;
     Device& device;
     GarageSystem& garage;
     MissionSystem& missions;
@@ -44,7 +46,7 @@ struct UiContext { // what the pages show and change
 class UIManager {
 public:
     enum class Page { None, Main, Pause, Places, Car, World, Settings, Graphics, View, Sound, Driving, Controls, Keys, Wheel, Credits, Quit,
-                      Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer, Tune };
+                      Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer, Tune, Collection, Map };
     enum class Side { Free, Front, Flank, Wheel, Rear, Cabin }; // from where the car is seen while its parts are chosen
     enum class Event { Drive, Resume, Place, MainMenu, Reset, Quit, Screen, Graphics, Weather, Moved, Accepted, Back,
                        Career, Free, NewCareer, Traded, Look, Job, CancelJob, Navigate, StopNavigation };
@@ -76,8 +78,17 @@ public:
 
 private:
     void instruments(UiContext& c, float dt);
-    void mainPage(UiContext& c);
-    void page(UiContext& c);
+    void mainPage(UiContext& c, float dt);
+    void pausePage(UiContext& c);
+    void mapPage(UiContext& c, float dt);
+    void collection(UiContext& c, float x, float y, float w, float bottom);
+    static constexpr int kTabs = 3;
+    int m_tab = 0;          // of the main page
+    float m_tabX = 0, m_tabW = 0, m_slide = 0; // the moving line below the tabs; the tiles come in
+    Vec2 m_cursor;          // on the map, pixels from its middle
+    bool m_mapOpen = false, m_drag = false;
+    float m_dragged = 0;
+    void page(UiContext& c, float dt);
     // CareerPages.cpp
     void careerPage(UiContext& c, float x, float y, float w, float bottom);
     void balance(UiContext& c);
@@ -86,7 +97,7 @@ private:
     void tunePage(UiContext& c, float x, float y, float w, float bottom);
     void tunePanel(const CarOffer& o, const CarTuning& now, double cost);
     void paintRow(const std::string& id, int& paint);
-    int m_offer = 0, m_paint = 0, m_own = 0, m_tryPaint = 0, m_tryLeather = 0, m_tryCar = -1;
+    int m_offer = 0, m_paint = 0, m_own = -1, m_tryPaint = 0, m_tryLeather = 0, m_tryCar = -1;
     CarTuning m_try;
     Side m_side = Side::Free;
     MissionSystem::Result m_result;

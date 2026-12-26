@@ -101,6 +101,7 @@ private:
     Progress m_progress;
     UIManager m_ui;
     MapView m_mapView;
+    WorldMap m_worldMap;
     CarScreens m_screens;
     TestDriver m_testDriver;
     AudioEngine m_audio;

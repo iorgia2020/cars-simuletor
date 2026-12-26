@@ -63,6 +63,7 @@ void Game::start() {
     m_traffic.init(m_jobs, m_world);
     m_world.setMoving(&m_traffic.cars());
     m_mapView.init(m_device, m_jobs, m_map);
+    m_worldMap.init(m_device, m_jobs, m_map);
     m_navigation.init(m_jobs, m_map);
     m_missions.init(m_jobs, m_map);
     m_screens.init(m_device);
@@ -113,6 +114,7 @@ void Game::stop() {
     m_vehicle.destroy();
     m_screens.destroy();
     m_mapView.destroy();
+    m_worldMap.destroy();
     m_ui.destroy();
     m_car.destroy();
     m_particles.destroy();
@@ -386,8 +388,10 @@ void Game::menuCamera(float dt) { // slowly around the car; into the car while t
     struct View {
         float angle, distance, eye, target, width;
     };
-    static const View views[] = {{0, 7.4f, 1.05f, 0.62f, -1.75f}, {0.42f, 6.0f, 0.75f, 0.45f, -1.35f}, {1.45f, 6.6f, 0.95f, 0.58f, -1.45f}, {0.95f, 4.4f, 0.62f, 0.42f, -0.95f}, {2.62f, 6.2f, 1.35f, 0.72f, -1.40f}, {0, 7.4f, 1.05f, 0.62f, -1.75f}};
-    const View& view = views[int(m_ui.side())];
+    static const View views[] = {{0, 7.4f, 1.05f, 0.62f, -1.75f}, {0.42f, 6.0f, 0.75f, 0.45f, -1.35f}, {1.45f, 6.6f, 0.95f, 0.58f, -1.45f}, {1.02f, 4.5f, 0.62f, 0.42f, -1.75f}, {2.62f, 6.2f, 1.35f, 0.72f, -1.40f}, {0, 7.4f, 1.05f, 0.62f, -1.75f}};
+    static const View centre{0, 8.6f, 1.15f, 0.70f, 0}; // between the tabs and the tiles of the main page
+    const bool main = m_ui.page() == UIManager::Page::Main;
+    const View& view = main ? centre : views[int(m_ui.side())];
     const bool part = view.angle > 0;
     m_menuPart = damp(m_menuPart, part ? 1.0f : 0.0f, m_cut ? 0.001f : 0.18f, dt);
     if (part || m_cut) m_menuTurn = m_cut || m_menuPart < 0.05f ? (part ? view.angle : std::fabs(m_menuSide)) : damp(m_menuTurn, view.angle, 0.22f, dt);
@@ -402,7 +406,7 @@ void Game::menuCamera(float dt) { // slowly around the car; into the car while t
     d += side * m_menuWidth; // the car stands to the right of the menu
     c.position = eye;
     c.forward = normalize(d);
-    m_menuLift = damp(m_menuLift, m_ui.look.id.empty() ? 0.0f : 1.0f, m_cut ? 0.001f : 0.12f, dt); // with a table below the car
+    m_menuLift = damp(m_menuLift, main ? 0.45f : (m_ui.look.id.empty() ? 0.0f : 1.0f), m_cut ? 0.001f : 0.12f, dt); // with a table below the car
     c.forward = normalize(c.forward + Vec3{0, -0.105f * m_menuLift, 0});
     c.fovY = radians(33 + 3 * m_menuLift);
     c.zNear = 0.1f;
@@ -631,6 +635,7 @@ void Game::frame() {
     m_world.update(onCar ? m_vehicle.pose().position : m_input.camera.position, onCar && m_running ? m_vehicle.velocity() : Vec3{}, 12ull << 20);
     if (m_vehicle.ready()) {
         m_mapView.update(m_vehicle.pose().position);
+        m_worldMap.upload();
         ScreenInfo info;
         info.hour = m_progress.hour;
         info.temperature = m_weather.temperature(m_progress.hour, m_progress.day);
@@ -645,7 +650,7 @@ void Game::frame() {
     }
     bool ui = m_showUi || m_state != State::Test;
     if (ui) {
-        UiContext c{m_settings, m_progress, m_vehicle, m_weather, m_controls, m_mapView, m_device, m_garage, m_missions, m_navigation, m_map};
+        UiContext c{m_settings, m_progress, m_vehicle, m_weather, m_controls, m_mapView, m_worldMap, m_device, m_garage, m_missions, m_navigation, m_map};
         c.shown = m_shown;
         c.m4 = !other();
         c.camera = &m_input.camera;
@@ -987,6 +992,7 @@ void Game::registerCommands() {
         m_controls.menu.y = int(Script::number(a, 1));
         m_controls.menu.accept = Script::number(a, 2) > 0;
         m_controls.menu.back = Script::number(a, 3) > 0;
+        m_controls.menu.zoom = Script::number(a, 4);
         m_script.waitFrames(1);
     });
     m_script.add("vehicle", [this](const Script::Arguments& a) { // id of a car [paint] [leather]

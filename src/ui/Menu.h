@@ -13,8 +13,9 @@ const Colour kAccent = Colour::hex(0x3AA0FF), kWhite{0.96f, 0.97f, 0.98f, 1}, kS
 
 class Menu {
 public:
-    void begin(UiDraw& draw, InputManager& input, int page, float scale, float dt);
+    void begin(UiDraw& draw, InputManager& input, int page, float scale, float dt, bool sideways = false); // sideways: left and right choose, for tiles
     void end();
+    bool tile(float x, float y, float w, float h, float& glow, bool& focus); // only the place and the choice, the page draws it
 
     void area(float x, float y, float width, float bottom); // rows start here; longer pages scroll above "bottom"
     void heading(const std::string& text);
