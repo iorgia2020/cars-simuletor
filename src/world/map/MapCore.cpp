@@ -192,6 +192,21 @@ TileP Core::tile(int i, int j, int need) const {
                     ly += q.vi();
                     R->y[k] = ly;
                 }
+                if (q.e - q.p >= (ptrdiff_t)R->n * 4 + 2) {
+                    for (std::vector<uint8_t>* v : {&R->lanes, &R->walk, &R->state, &R->surf}) {
+                        v->assign(q.p, q.p + R->n);
+                        q.p += R->n;
+                    }
+                    for (uint32_t k = q.g<uint16_t>() * 2u; k > 0; k--) {
+                        RoadTile::Turn t{};
+                        t.road = q.g<uint16_t>();
+                        const uint8_t b = q.g<uint8_t>();
+                        t.back = b >> 7;
+                        t.n = std::min<uint8_t>(b & 127, 8);
+                        for (int i = 0; i < t.n; i++) t.way[i] = q.g<uint8_t>();
+                        if (t.n) R->turns.push_back(t);
+                    }
+                }
             }
             n->roads = R;
         }
@@ -239,12 +254,20 @@ TileP Core::tile(int i, int j, int need) const {
                     uint32_t w = q.vu(), h = q.vu();
                     if (w < B->n) B->hm[w] = h * .1f;
                 }
+                std::vector<int> painted(B->n, -1);
+                for (uint32_t k = q.g<uint16_t>(); k > 0 && q.p < q.e; k--) {
+                    BldTile::Paint c{};
+                    c.house = q.g<uint16_t>();
+                    for (uint8_t& v : c.wall) v = q.g<uint8_t>();
+                    for (uint8_t& v : c.roof) v = q.g<uint8_t>();
+                    if (c.house < B->n) painted[c.house] = (int)B->paint.size(), B->paint.push_back(c);
+                }
                 uint32_t houses = 0; // parking areas are kept apart from the houses
                 std::vector<int16_t> xz;
                 for (uint32_t k = 0; k < B->n; k++) {
                     uint32_t from = B->off[k], to = B->off[k + 1];
-                    if (B->use[k] == 12 || B->use[k] == 13) {
-                        BldTile::Area area{{}, B->use[k] == 13, B->fl[k]};
+                    if (B->use[k] >= 12 && B->use[k] < 32) {
+                        BldTile::Area area{{}, B->use[k] == 13, B->fl[k], B->use[k]};
                         for (uint32_t v = from; v < to; v++) area.p.push_back({B->xz[v * 2] * .2f, B->xz[v * 2 + 1] * .2f});
                         if (area.p.size() > 2) B->areas.push_back(std::move(area));
                         continue;
@@ -254,6 +277,7 @@ TileP Core::tile(int i, int j, int need) const {
                     B->roof[houses] = B->roof[k];
                     B->tint[houses] = B->tint[k];
                     B->hm[houses] = B->hm[k];
+                    if (painted[k] >= 0) B->paint[(size_t)painted[k]].house = houses;
                     B->off[houses] = uint32_t(xz.size() / 2);
                     xz.insert(xz.end(), B->xz.begin() + from * 2, B->xz.begin() + to * 2);
                     houses++;
@@ -280,6 +304,21 @@ TileP Core::tile(int i, int j, int need) const {
                     P->z.push_back(q.g<uint16_t>());
                     P->name.push_back(q.g<uint32_t>());
                 }
+                uint32_t nl = q.e - q.p >= 4 ? q.g<uint32_t>() : 0;
+                if (nl > b.size() / 5) nl = 0;
+                P->lines.resize(nl);
+                for (auto& l : P->lines) l.kind = q.g<uint8_t>();
+                for (auto& l : P->lines) l.h = q.g<uint8_t>() * .1f;
+                for (auto& l : P->lines) l.w = q.g<uint8_t>() * .1f;
+                size_t corners = 0;
+                for (auto& l : P->lines) l.p.resize(std::min<uint32_t>(q.vu(), 400)), corners += l.p.size();
+                if (corners > b.size()) P->lines.clear();
+                int32_t v = 0;
+                for (auto& l : P->lines)
+                    for (V2& o : l.p) v += q.vi(), o.x = v * .05f;
+                v = 0;
+                for (auto& l : P->lines)
+                    for (V2& o : l.p) v += q.vi(), o.y = v * .05f;
             }
             n->pts = P;
         }
@@ -517,6 +556,31 @@ static void decode(const Core* c, const RoadTile& R, uint32_t k, int tox, int to
     e.fl = c->efl[id];
     e.lev = c->elev[id];
     e.hw = e.wa = e.wb = R.w[k] * .05f;
+    if (k < R.lanes.size()) {
+        const uint8_t w = R.walk[k], t = R.state[k];
+        e.lf = R.lanes[k] >> 4;
+        e.lb = R.lanes[k] & 15;
+        e.pave = (w & 63) * .1f;
+        e.sides = w >> 6;
+        e.park = t & 3;
+        e.median = t >> 2 & 3;
+        e.lit = t & 16;
+        e.unlit = t & 32;
+        e.bare = t & 64;
+        e.bus = t & 128;
+        e.surf = R.surf[k] & 15;
+        e.smooth = R.surf[k] >> 4;
+        for (auto i = std::lower_bound(R.turns.begin(), R.turns.end(), k, [](const RoadTile::Turn& a, uint32_t b) { return a.road < b; }); i != R.turns.end() && i->road == k; ++i) {
+            e.turnLanes[i->back] = i->n;
+            memcpy(e.turns[i->back], i->way, 8);
+        }
+    } else { // an old map: what class and width tell
+        const bool one = e.fl & F_ONEWAY;
+        const int n = one ? std::max(1, (int)((2 * e.hw - .4f) / 3.1f)) : (e.hw > 6.2f ? 2 : (e.cls <= TERTIARY || e.hw > 2.4f ? 1 : 0));
+        e.lf = one && (e.fl & F_REVERSE) ? 0 : (uint8_t)n;
+        e.lb = one && !(e.fl & F_REVERSE) ? 0 : (uint8_t)n;
+        e.pave = !(e.fl & F_URBAN) || e.fl & (F_UNPAVED | F_DRIVE) || e.cls == MOTORWAY || e.cls >= LIVING ? 0 : (e.cls <= SECONDARY ? 2.6f : (e.cls == TERTIARY ? 2.f : (e.hw < 2.2f ? .7f : 1.5f)));
+    }
     if (q.size() < 2) q.push_back(q.empty() ? V3{0, 0, 0} : q[0] + V3{.2f, 0, 0});
     c->roundc(q, e);
 }

@@ -19,7 +19,7 @@ float limitOf(const gr::Core& map, const gr::Edge& e) { // m/s
 }
 
 // Middle of every lane in metres to the right of the middle of the road, seen in the direction of travel; the right lane first.
-// The same arithmetic as the lane marks in RoadSurface.cpp and the islands in Tolls.cpp
+// See lane_plan() in src/world/map/CellBuilder.h; at toll stations the same arithmetic as the islands in Tolls.cpp
 std::vector<float> lanesOf(const gr::Edge& e, bool back, float& width) {
     const float hw = e.hw;
     const bool one = e.fl & gr::F_ONEWAY;
@@ -35,31 +35,18 @@ std::vector<float> lanesOf(const gr::Edge& e, bool back, float& width) {
         }
         return out;
     }
-    int parked = gr::parking(e);
-    if (back) parked = (parked & 1 ? 2 : 0) | (parked & 2 ? 1 : 0);
-    const float left = -hw + (parked & 2 ? 2.0f : 0.15f), right = hw - (parked & 1 ? 2.0f : 0.15f);
-    if (one) {
-        if (e.cls == gr::MOTORWAY && !(e.fl & gr::F_LINK) && hw >= 4.5f) {
-            int n = std::max(1, int(std::floor((2 * hw - 1.4f) / 3.75f)));
-            if (2 * hw - 0.8f - float(n) * 3.75f < 1.2f && n > 2) n--;
-            width = 3.75f;
-            for (int k = n - 1; k >= 0; k--) out.push_back(-hw + 0.8f + 3.75f * (float(k) + 0.5f));
-            return out;
-        }
-        int n = std::max(1, int(std::floor((2 * hw - 0.4f) / 3.1f)));
-        if (parked) n = std::max(1, int(std::floor((right - left) / 2.7f)));
-        const float a = parked ? left : -hw, b = parked ? right : hw;
-        width = (b - a) / float(n);
-        for (int k = n - 1; k >= 0; k--) out.push_back(a + (b - a) * (float(k) + 0.5f) / float(n));
+    const gr::LanePlan p = gr::lane_plan(e);
+    const int way = back ? 1 : 0;
+    const float side = back ? -1.0f : 1.0f;
+    if (p.n[way] > 0) {
+        width = std::min(p.width, 3.9f);
+        for (int k = 0; k < p.n[way]; k++) out.push_back(p.centre(way, k) * side);
+        if (p.n[way] == 1 && p.width > 4.2f) out[0] = (back ? p.edge[0] + 2.1f : p.edge[1] - 2.1f) * side; // a wide lane: keep to the right
         return out;
     }
-    if (hw > 6.2f && !(parked & 1)) {
-        width = hw * 0.5f;
-        return {hw * 0.74f, hw * 0.25f};
-    }
-    const float middle = (left + right) * 0.5f, edge = e.cls <= gr::TRUNK ? hw - 1.0f : right; // parked cars push the traffic over
-    width = clamp(edge - middle, 1.6f, 3.6f);
-    return {(middle + edge) * 0.5f};
+    const float right = back ? -p.edge[0] : p.edge[1], middle = p.middle * side; // one lane for everybody: a little to the right
+    width = clamp(right - middle, 1.6f, 3.6f);
+    return {(middle + right) * 0.5f};
 }
 } // namespace
 

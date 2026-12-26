@@ -13,6 +13,7 @@ struct Options {
     bool test = false;           // --test        checks of the driving physics without a window
     std::string testPart;        // --part        only one of: economy sound physics cars parts
     std::string saveFolder;      // --save <folder>
+    std::string map;             // --map <file>  another map than data/map/greece.map
     bool play = false;           // --play        a script that starts like a player: loading picture, main menu
     std::string loadingShot;     // --loading <file.png>  the loading picture
     std::string shot;            // --shot <file.png>   picture after --frames frames, then quit

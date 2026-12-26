@@ -138,6 +138,19 @@ struct Lat {
     std::vector<Lot> lots;
     std::vector<Station> stations;
     std::vector<const Venue*> venues; // dealers and workshops that touch these squares
+    std::vector<const Site*> sites;   // real buildings with their own model
+    struct Ground { // a square, a lawn, a sports ground: metres from the corner of the square of the map
+        std::vector<V2> p;
+        float x0, z0, x1, z1, area, y; // y: height of a sports ground
+        int kind;                      // see BldTile::Area
+    };
+    std::vector<Ground> grounds;  // the large ones first
+    std::vector<uint8_t> cover;   // what lies on every point of the grid: kind of the ground, 0: as the land is
+    void lay_grounds(const Core* core, int size);
+    int covered(float x, float z) const { // kind of the ground at a place
+        const int i = (int)std::floor(x / st + m + .5f), j = (int)std::floor(z / st + m + .5f);
+        return cover.empty() || i < 0 || j < 0 || i >= N || j >= N ? 0 : cover[(size_t)(j * N + i)];
+    }
     int apron = -1; // entry in the list of roads that stands for the ground of petrol stations
     void fill(const Core* core, int ox, int oz, int size, float step, int margin, const std::vector<Edge>& E, bool fine);
     V3 normal(int i, int j) const;
@@ -145,21 +158,53 @@ struct Lat {
     bool under(float x, float z, float y, float height) const; // does something this high, standing at y, touch a bridge?
 };
 
-inline float walk(const Edge& g) {
-    if (!(g.fl & F_URBAN) || g.fl & (F_UNPAVED | F_DRIVE) || g.cls == MOTORWAY || g.cls >= LIVING) return 0;
-    return g.cls <= SECONDARY ? 2.6f : (g.cls == TERTIARY ? 2.0f : (g.hw < 2.2f ? .7f : 1.5f));
-}
+// Width of the pavement beside a road; lat: metres to the right of its middle
+inline float walk(const Edge& g, float lat) { return g.sides & (lat >= 0 ? 1 : 2) ? g.pave : 0; }
+// What lies between the two carriageways of a street: see Edge::median. Always to the left of the traffic
+inline int median(const Edge& g, float lat) { return (g.fl & F_ONEWAY) && g.cls != MOTORWAY && (lat < 0) != bool(g.fl & F_REVERSE) ? g.median : 0; }
+inline int parking(const Edge& e) { return e.cls > RESID || e.fl & (F_ROUND | F_BRIDGE | F_TUNNEL | F_UNPAVED | F_LINK) ? 0 : e.park; } // kerbs with parked cars: 1 right, 2 left of the drawn direction
 
-inline int parking(const Edge& e) { // which kerbs have parked cars: 1 = right of the drawn direction, 2 = left
-    if (!(e.fl & F_URBAN) || e.cls < SECONDARY || e.cls > RESID || e.fl & (F_ROUND | F_BRIDGE | F_TUNNEL | F_UNPAVED | F_LINK)) return 0;
-    float w = e.hw * 2;
-    uint32_t h = hash(e.id ^ 0xabcu);
-    bool one = e.fl & F_ONEWAY;
-    float need = one ? (e.cls == RESID ? 2.75f : 3.2f) : (e.cls == RESID ? 3.95f : 6.0f);
-    if (e.cls == SECONDARY && (h & 24)) return 0;
-    if (w - 3.9f >= need) return 3;
-    if (w - 1.95f >= need) return h & 32 ? 1 : 2;
-    return 0;
+struct LanePlan { // where the lanes of a road lie, metres to the right of its middle
+    int n[2] = {0, 0};      // lanes along the drawn direction and against it; none: one lane for both
+    float edge[2] = {0, 0}; // left and right border of all lanes
+    float middle = 0;       // between the two directions
+    float width = 3;
+    float centre(int way, int k) const { return way ? edge[0] + width * (k + .5f) : edge[1] - width * (k + .5f); } // k: 0 is the right lane seen in the direction of travel
+};
+inline LanePlan lane_plan(const Edge& e) {
+    static const float WIDE[8] = {3.75f, 3.6f, 3.5f, 3.3f, 3.05f, 2.6f, 2.6f, 2.4f};
+    LanePlan p;
+    const int parked = parking(e);
+    const float left = -e.hw + (parked & 2 ? 1.95f : 0), right = e.hw - (parked & 1 ? 1.95f : 0), room = right - left;
+    const bool urban = e.fl & F_URBAN, link = e.fl & F_LINK;
+    if (e.fl & F_ONEWAY) {
+        const int way = e.fl & F_REVERSE ? 1 : 0, n = std::max<int>(1, way ? e.lb : e.lf);
+        float inner = 0; // on the left of the traffic
+        if (e.cls == MOTORWAY && !link && e.hw > 3) {
+            inner = .8f;
+            p.width = std::min(3.75f, (room - 1.3f) / n);
+        } else if (e.cls <= TRUNK && !urban) {
+            p.width = std::min(e.cls ? 3.6f : 3.75f, (room - .7f) / n);
+            inner = link ? (room - p.width * n) * .5f : std::min(.5f, (room - p.width * n) * .5f);
+        } else {
+            p.width = std::min(room / n, n == 1 ? 9.f : 4.1f);
+            inner = (room - p.width * n) * .5f;
+        }
+        p.n[way] = n;
+        p.edge[way] = way ? right - inner : left + inner;
+        p.edge[1 - way] = way ? p.edge[1] - p.width * n : p.edge[0] + p.width * n;
+        p.middle = p.edge[way];
+        return p;
+    }
+    const int n = e.lf + e.lb;
+    const float border = n && !urban ? std::max(.15f, (room - n * WIDE[std::min<int>(e.cls, 7)]) * .5f) : .1f;
+    p.edge[0] = left + border;
+    p.edge[1] = right - border;
+    p.n[0] = e.lf;
+    p.n[1] = e.lb;
+    p.width = (p.edge[1] - p.edge[0]) / std::max(n, 1);
+    p.middle = n ? p.edge[0] + p.width * e.lb : (left + right) * .5f;
+    return p;
 }
 
 // Where one road goes on as another one with a different slope: a round transition instead of a kink. Changes the heights near the ends of the roads.
@@ -174,6 +219,9 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
 void furniture(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E, int lod);
 void parking_areas(Cell2& c, const Lat& L, const std::vector<Edge>& E);
 void clear_venues(Cell2& c, const Lat& L); // nothing else stands on their lots
+void clear_sites(Cell2& c, const Core* core);
+void sports(Cell2& c, const Lat& L); // lines, goals and baskets
+void lines(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E, int lod); // walls, fences, steps
 void find_stations(const Core* core, Lat& L, const std::vector<Edge>& E, int size);
 void landmarks(Cell2& c);
 void toll_station(Cell2& c, const Lat& L, const std::vector<Edge>& E, int ei, V3 p, V3 f);

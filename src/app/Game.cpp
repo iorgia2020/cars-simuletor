@@ -38,7 +38,8 @@ void Game::start() {
     loading(0, tr("Χάρτης της Αττικής", "Map of Attica"));
 
     m_assets.init(m_device, m_jobs);
-    std::string mapPath = files::data("map/greece.map");
+    m_ui.pictures(m_assets);
+    std::string mapPath = m_options.map.empty() ? files::data("map/greece.map") : m_options.map;
     if (!m_map.open(mapPath, error))
         fatal("Ο χάρτης δεν άνοιξε. Αποσυμπίεσε ξανά όλο τον φάκελο του παιχνιδιού.\nThe map could not be opened. Unpack the whole folder of the game again.\n\n" + error);
     std::erase_if(startPlaces(), [&](const StartPlace& p) { return !m_map.covers(p.x, p.z); });
@@ -439,8 +440,9 @@ void Game::menuCamera(float dt) { // slowly around the car; into the car while t
     };
     static const View views[] = {{0, 7.4f, 1.05f, 0.62f, -1.75f}, {0.42f, 6.0f, 0.75f, 0.45f, -1.35f}, {1.45f, 6.6f, 0.95f, 0.58f, -1.45f}, {1.02f, 4.5f, 0.62f, 0.42f, -1.75f}, {2.62f, 6.2f, 1.35f, 0.72f, -1.40f}, {0, 7.4f, 1.05f, 0.62f, -1.75f}};
     static const View centre{0, 8.6f, 1.15f, 0.70f, 0}; // between the tabs and the tiles of the main page
-    const bool main = m_ui.page() == UIManager::Page::Main;
-    const View& view = main ? centre : views[int(m_ui.side())];
+    static const View above[] = {{0, 8.8f, 1.25f, 0.66f, 0}, {0.42f, 7.2f, 0.95f, 0.50f, 0}, {1.40f, 7.8f, 1.05f, 0.58f, 0}, {1.02f, 5.6f, 0.72f, 0.42f, 0}, {2.62f, 7.4f, 1.45f, 0.62f, 0}, {0, 8.8f, 1.2f, 0.66f, 0}}; // the workshop: above the cards
+    const bool main = m_ui.page() == UIManager::Page::Main, cards = m_ui.page() == UIManager::Page::Tune;
+    const View& view = main ? centre : (cards ? above : views)[int(m_ui.side())];
     const bool part = view.angle > 0;
     m_menuPart = damp(m_menuPart, part ? 1.0f : 0.0f, m_cut ? 0.001f : 0.18f, dt);
     if (part || m_cut) m_menuTurn = m_cut || m_menuPart < 0.05f ? (part ? view.angle : std::fabs(m_menuSide)) : damp(m_menuTurn, view.angle, 0.22f, dt);
@@ -456,8 +458,9 @@ void Game::menuCamera(float dt) { // slowly around the car; into the car while t
     c.position = eye;
     c.forward = normalize(d);
     m_menuLift = damp(m_menuLift, main ? 0.45f : (m_ui.look.id.empty() ? 0.0f : 1.0f), m_cut ? 0.001f : 0.12f, dt); // with a table below the car
-    c.forward = normalize(c.forward + Vec3{0, -0.105f * m_menuLift, 0});
-    c.fovY = radians(33 + 3 * m_menuLift);
+    m_menuCards = damp(m_menuCards, cards ? 1.0f : 0.0f, m_cut ? 0.001f : 0.14f, dt);
+    c.forward = normalize(c.forward + Vec3{0, -lerp(0.105f * m_menuLift, 0.135f, m_menuCards), 0});
+    c.fovY = radians(33 + 3 * m_menuLift + 3 * m_menuCards);
     c.zNear = 0.1f;
 }
 
@@ -875,6 +878,7 @@ void Game::frame() {
         c.shown = m_shown;
         c.m4 = !other();
         c.shop = m_shopKind;
+        if (m_shopKind && m_venue) c.shopName = m_venue->name;
         c.camera = &m_input.camera;
         c.station = m_station;
         c.rivals = &m_rivals;

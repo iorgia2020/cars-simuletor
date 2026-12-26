@@ -46,6 +46,8 @@ Options Options::parse() {
             o.adapter = atoi(next().c_str());
         else if (a[i] == "--save")
             o.saveFolder = next();
+        else if (a[i] == "--map")
+            o.map = next();
         else if (a[i] == "--shot")
             o.shot = next();
         else if (a[i] == "--film")

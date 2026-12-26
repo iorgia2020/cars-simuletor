@@ -173,6 +173,7 @@ void UIManager::page(UiContext& c, float dt) {
         case Page::Main: mainPage(c, dt); break;
         case Page::Pause: pausePage(c); break;
         case Page::Map: mapPage(c, dt); break;
+        case Page::Tune: tunePage(c, dt); break;
         case Page::Places: {
             title(tr("Επιλογή δρόμου", "Choose a road"));
             m_menu.area(x, y, w, bottom);
@@ -569,7 +570,7 @@ void UIManager::frame(UiContext& c, float dt) {
             m_draw.fill(0, 0, m_w, 300 * s, top, top, clear, clear);
             m_draw.fill(0, m_h - 560 * s, m_w, 330 * s, clear, clear, low, low);
             m_draw.fill(0, m_h - 230 * s, m_w, 230 * s, low, low, low, low);
-        } else if (m_page != Page::Map) {
+        } else if (m_page != Page::Map && m_page != Page::Tune) {
             float wide = std::min(1180 * s, m_w), solid = std::floor(wide * 0.5f);
             Colour dark = Colour::hex(0x05080D, 0.86f * m_open), half = dark.fade(0.62f), clear = Colour::hex(0x05080D, 0);
             m_draw.fill(0, 0, solid, m_h, dark, dark, dark, dark);
@@ -584,7 +585,8 @@ void UIManager::frame(UiContext& c, float dt) {
             if (m_tab != before) m_slide = 0, send(Event::Moved);
         }
         if (m_page != Page::Map) m_mapOpen = false;
-        m_menu.begin(m_draw, c.input, m_page == Page::Main ? 1000 + m_tab : int(m_page), s, dt, m_page == Page::Main);
+        const bool cards = m_page == Page::Main || m_page == Page::Tune; // left and right choose
+        m_menu.begin(m_draw, c.input, m_page == Page::Main ? 1000 + m_tab : (m_page == Page::Tune ? 2000 + (m_group + 1) * 200 + (m_place == kNoPlace ? 0 : m_place + 10) : int(m_page)), s, dt, cards);
         page(c, dt);
         m_menu.end();
         footer(c);
@@ -592,7 +594,8 @@ void UIManager::frame(UiContext& c, float dt) {
         if (m_menu.moved) send(Event::Moved);
         if (m_menu.accepted) send(Event::Accepted);
         if (m_menu.back() && c.input.setup() == InputManager::Setup::Off) { // one page back
-            if (m_page == Page::Pause || (c.shop && m_path.empty())) send(Event::Resume);
+            if (m_page == Page::Tune && tuneBack()) {
+            } else if (m_page == Page::Pause || (c.shop && m_path.empty())) send(Event::Resume);
             else if (m_page == Page::Main || m_page == Page::Mode) to(Page::Quit);
             else m_next = Page::None;
             send(Event::Back);

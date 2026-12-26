@@ -118,6 +118,13 @@ struct RoadTile {
     std::vector<int32_t> xz;
     std::vector<int32_t> y;
     std::vector<uint8_t> w;
+    std::vector<uint8_t> lanes, walk, state, surf; // of every road, see Edge; empty in maps before 0.8.2
+    struct Turn { // where the lanes of a road go at its end (back: at its start)
+        uint32_t road;
+        bool back;
+        uint8_t n, way[8];
+    };
+    std::vector<Turn> turns;
 }; // dm, 2 cm, dm
 
 struct BldTile {
@@ -126,11 +133,17 @@ struct BldTile {
     std::vector<int16_t> xz;
     std::vector<uint8_t> fl, use, roof, tint;
     std::vector<float> hm;
+    struct Paint { // a house whose colours are known; 0 0 0: not this one
+        uint32_t house;
+        uint8_t wall[3], roof[3];
+    };
+    std::vector<Paint> paint;
     std::vector<float> box;
     struct Area { // a parking area, metres from the corner of the tile
         std::vector<V2> p;
         bool loose; // gravel
         int bays;   // 1 across the lane, 2 along it, 3 slanting
+        int kind;   // 12, 13 parking area; ground of towns: 14 slabs 15 marble 16 cobbles 17 lawn 18 beaten earth 19 park 21 football 22 courts 23 tennis
     };
     std::vector<Area> areas;
 }; // 0.2 m units
@@ -141,6 +154,12 @@ struct PtTile {
     std::vector<uint16_t> x, z;
     std::vector<uint32_t> name;
     std::vector<uint8_t> par;
+    struct Line { // a wall, a fence, steps: metres from the corner of the tile
+        int kind;   // 1 wall 2 dry stone 3 retaining wall 4 railing 5 wire fence 6 hedge 7 steps 8 footpath 9 wall of a castle 12 wooden fence
+        float h, w; // height and width, 0: not known
+        std::vector<V2> p;
+    };
+    std::vector<Line> lines;
 };
 
 struct Tile {
@@ -165,6 +184,14 @@ struct Edge {
     int8_t lev;
     float hw;
     float wa = 0, wb = 0; // half width at both ends: where a wider road goes on, the borders meet
+    // From the real road (OpenStreetMap)
+    uint8_t lf = 1, lb = 1;       // lanes along the drawn direction and against it; none: one lane for everybody
+    uint8_t sides = 3, park = 0;  // 1 right, 2 left of the drawn direction: pavement, parked cars
+    uint8_t median = 0;           // between the two carriageways: 0 no other one, 1 a kerb, 2 a strip of 1.3 to 3 m, 3 a wide one
+    uint8_t surf = 0, smooth = 0; // 1 asphalt 2 concrete 3 paving stones 4 cobbles 5 gravel 6 compacted 7 earth 8 sand 9 grass; 1 excellent ... 8 impassable
+    bool lit = false, unlit = false, bare = false, bus = false; // lamps, surely none, no lines, bus lane on the right
+    float pave = 0;               // width of the pavement
+    uint8_t turns[2][8] = {}, turnLanes[2] = {}; // from left to right: 1 left 2 straight 4 right 8, 16 slightly 32, 64 the lane ends towards the left, right 128 back
     std::vector<V3> p;
     std::vector<float> s;
     float x0, z0, x1, z1;
@@ -236,7 +263,26 @@ struct Venue { // a building that can be entered: 1 car dealer, 2 workshop. Its 
     }
 };
 
+struct Site { // the ground of a real building or sight with a model of its own: src/world/Landmarks.cpp
+    double x, z;          // its corners are metres from here
+    std::vector<V2> p;
+    float x0, z0, x1, z1; // around it
+    float y, blend;       // height of the level ground, metres until it goes over into the land
+    bool alone, level;    // no other house stands here; the ground is made level
+    float distance(double px, double pz) const; // to the border, negative inside
+};
+
 struct Core {
+    std::vector<Site> sites;
+    std::unordered_multimap<int64_t, int> siteSquares; // by all squares of 256 m that they touch
+    void add_site(Site s);
+    void sites_near(double x0, double z0, double x1, double z1, std::vector<const Site*>& out) const;
+    bool on_site(double x, double z, float margin = 0) const {
+        auto r = siteSquares.equal_range(venueKey(x, z));
+        for (auto q = r.first; q != r.second; ++q)
+            if (sites[q->second].alone && sites[q->second].distance(x, z) < margin) return true;
+        return false;
+    }
     std::vector<Venue> venues;
     std::unordered_multimap<int64_t, int> venueSquares; // by squares of 256 m
     static int64_t venueKey(double x, double z) { return (int64_t)std::floor(x / 256) * 1000003 + (int64_t)std::floor(z / 256); }
@@ -306,6 +352,7 @@ struct Core {
             double a = x - clr[i], b = z - clr[i + 1];
             if (a * a + b * b < clr[i + 2] * (double)clr[i + 2]) return true;
         }
+        if (on_site(x, z)) return true;
         for (int i = -1; i <= 1 && !venues.empty(); i++)
             for (int j = -1; j <= 1; j++) {
                 auto r = venueSquares.equal_range(venueKey(x + i * 256, z + j * 256));

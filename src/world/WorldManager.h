@@ -7,6 +7,7 @@
 #include "world/BuildingSystem.h"
 #include "world/GrassSystem.h"
 #include "world/MapFile.h"
+#include "world/Landmarks.h"
 #include "world/Places.h"
 #include "world/PropSystem.h"
 #include "world/RoadSystem.h"
@@ -123,6 +124,7 @@ private:
     BuildingSystem m_buildings;
     PropSystem m_props;
     Places m_places;
+    Landmarks m_landmarks;
     GeometryPool m_geometry;
     InstancePool m_instances;
 

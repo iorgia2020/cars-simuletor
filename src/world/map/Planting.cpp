@@ -38,9 +38,38 @@ enum {
     P_TOLL
 };
 
-static int pick(int cls, float h, int sty, uint32_t s, float& sc, float slope) {
-    float u = (hash(s ^ 0x55) >> 8) / 16777216.f, v = (hash(s ^ 0x99) >> 8) / 16777216.f;
+using Choice = std::initializer_list<std::pair<float, int>>; // share and kind; the shares add up to 1
+static int one_of(float u, const Choice& list) {
+    int last = I_SHRUB;
+    for (auto& [share, kind] : list) {
+        last = kind;
+        if ((u -= share) < 0) break;
+    }
+    return last;
+}
+
+// What grows on a kind of land (see fixland.py: 1 rock 2 bare 3 grass 4 bushes 5 high forest 6 pines 7 field 8 olives 9 vines 10 fruit 11 town 12 industry 13 beach 14 marsh 15 park 16 oaks),
+// different in every part of the country: 0 mainland 1 Attica 2 Cyclades 3 Dodecanese 4 Ionian 5 Crete 6 Epirus 7 north Aegean 8 Macedonia 9 Peloponnese
+static int pick(int cls, float h, int sty, uint32_t s, float& sc) {
+    const float u = (hash(s ^ 0x55) >> 8) / 16777216.f, v = (hash(s ^ 0x99) >> 8) / 16777216.f;
     sc = .8f + .45f * v;
+    const bool dry = sty == 2 || (sty == 3 && h < 500);
+    if (dry) { // bare islands: dry grass, cushions of thyme, granite; hardly a tree
+        switch (cls) {
+        case 1: return u < .82f ? I_ROCK : I_SHRUB;
+        case 2: sc *= .62f + .5f * v; return u < .60f ? I_SHRUB : I_ROCK;
+        case 3: sc *= .60f + .4f * v; return u < .78f ? I_SHRUB : I_ROCK;
+        case 4: sc *= .75f; return u < .74f ? I_SHRUB : (u < .84f ? I_MAQUIS : I_ROCK);
+        case 5:
+        case 6:
+        case 16: sc *= .72f; return one_of(u, {{.34f, I_PINE}, {.30f, I_MAQUIS}, {.12f, I_CYPRESS}, {.12f, I_TAMARISK}, {.12f, I_SHRUB}});
+        case 11: sc *= .62f; return one_of(u, {{.22f, I_TAMARISK}, {.09f, I_PALM}, {.33f, I_OLEANDER}, {.06f, I_CITRUS}, {.05f, I_CYPRESS}, {.05f, I_OLIVE}, {.20f, I_SHRUB}});
+        case 13: return u < .40f ? I_TAMARISK : (u < .7f ? I_SHRUB : I_ROCK);
+        case 14: return I_REED;
+        case 15: sc *= .75f; return one_of(u, {{.30f, I_TAMARISK}, {.22f, I_PINE}, {.14f, I_PALM}, {.24f, I_OLEANDER}, {.10f, I_CYPRESS}});
+        default: sc *= .6f; return u < .55f ? I_SHRUB : I_ROCK;
+        }
+    }
     switch (cls) {
     case 5: return h > 1250 ? (u < .75f ? I_FIR : I_OAK) : (u < .62f ? I_OAK : (u < .85f ? I_FIR : I_MAQUIS));
     case 6:
@@ -48,22 +77,38 @@ static int pick(int cls, float h, int sty, uint32_t s, float& sc, float slope) {
         return u < .80f ? I_PINE : (u < .93f ? I_MAQUIS : I_CYPRESS);
     case 16: return u < .55f ? I_OAK : (u < .72f ? I_PLANE : (u < .95f ? I_MAQUIS : I_CYPRESS));
     case 4: sc *= .9f; return u < .58f ? I_MAQUIS : (u < .86f ? I_SHRUB : (u < .94f ? I_OAK : I_ROCK));
-    case 2: return u < .74f ? I_SHRUB : (u < .84f && sty != 2 ? I_MAQUIS : I_ROCK);
+    case 2: return u < .74f ? I_SHRUB : (u < .84f ? I_MAQUIS : I_ROCK);
     case 1: return u < .8f ? I_ROCK : I_SHRUB;
     case 3: return u < .5f ? I_SHRUB : (u < .75f ? I_MAQUIS : I_OAK);
     case 7: return u < .4f ? I_OAK : (u < .7f ? I_POPLAR : I_CYPRESS);
     case 11:
-        return u < .20f
-                   ? I_CITRUS
-                   : (u < .36f ? I_OLIVE
-                               : (u < .46f ? I_CYPRESS
-                                           : (u < .54f ? I_PINE : (u < .60f ? I_PALM : (u < .74f ? I_OLEANDER : (u < .80f ? I_PLANE : I_SHRUB))))));
-    case 15: return u < .38f ? I_PINE : (u < .52f ? I_CYPRESS : (u < .64f ? I_OLIVE : (u < .80f ? I_PLANE : (u < .87f ? I_PALM : I_OLEANDER))));
+        if (sty == 1) { // courts and gardens of Athens
+            sc *= .74f;
+            return one_of(u, {{.26f, I_CITRUS}, {.18f, I_PLANE}, {.14f, I_PINE}, {.10f, I_CYPRESS}, {.07f, I_OLIVE}, {.05f, I_PALM}, {.12f, I_OLEANDER}, {.08f, I_SHRUB}});
+        }
+        if (sty == 6 || sty == 8) return one_of(u, {{.24f, I_PLANE}, {.18f, I_OAK}, {.12f, I_POPLAR}, {.12f, I_CYPRESS}, {.12f, I_PINE}, {.12f, I_SHRUB}, {.10f, I_OLEANDER}});
+        sc *= .85f;
+        return one_of(u, {{.22f, I_CITRUS}, {.17f, I_OLIVE}, {.12f, I_CYPRESS}, {.08f, I_PINE}, {.06f, I_PALM}, {.15f, I_OLEANDER}, {.08f, I_PLANE}, {.12f, I_SHRUB}});
+    case 15:
+        if (sty == 1) return one_of(u, {{.44f, I_PINE}, {.16f, I_CYPRESS}, {.08f, I_OLIVE}, {.12f, I_PLANE}, {.05f, I_PALM}, {.09f, I_OLEANDER}, {.06f, I_CITRUS}});
+        return u < .38f ? I_PINE : (u < .52f ? I_CYPRESS : (u < .64f ? I_OLIVE : (u < .80f ? I_PLANE : (u < .87f ? I_PALM : I_OLEANDER))));
     case 14: return I_REED;
     case 13: return u < .16f ? I_TAMARISK : (u < .55f ? I_SHRUB : I_ROCK);
     default: return u < .4f ? I_POPLAR : (u < .6f ? I_PINE : (u < .75f ? I_CYPRESS : I_SHRUB));
     }
-    (void)slope;
+}
+
+// The trees of a street are all of one kind, as the town planted them
+static int street_tree(uint32_t street, int sty, float height, float& sc) {
+    const float u = (hash(street ^ 0x3b1) >> 8) / 16777216.f;
+    int k;
+    if (sty == 2 || sty == 3) k = one_of(u, {{.5f, I_TAMARISK}, {.2f, I_PALM}, {.3f, I_OLEANDER}});
+    else if (sty == 1) k = one_of(u, {{.42f, I_CITRUS}, {.34f, I_PLANE}, {.08f, I_OLIVE}, {.09f, I_OAK}, {.07f, I_OLEANDER}});
+    else k = one_of(u, {{.42f, I_CITRUS}, {.32f, I_PLANE}, {.12f, I_OLEANDER}, {.14f, I_OAK}});
+    if (k == I_CITRUS && (height > 420 || sty == 6)) k = I_PLANE;
+    if (k == I_OLEANDER && height > 700) k = I_OAK;
+    sc = k == I_PLANE ? .46f : (k == I_OLIVE ? .55f : (k == I_OAK ? .5f : (k == I_PALM ? .8f : .78f)));
+    return k;
 }
 
 bool on_other_road(const std::vector<Edge>& E, int own, V3 q, V3 d, float margin) {
@@ -131,6 +176,12 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
             if (cl == 18) cl = (s & 31) == 0 ? 15 : 0;
             static const float D[17] = {0, .22f, .42f, .10f, .82f, .80f, .80f, .012f, 0, 0, 0, .30f, .06f, .012f, .75f, .42f, .74f};
             float d = D[std::min(cl, 16)];
+            if (sty == 1 && cl == 11) d = .17f;
+            if (sty == 2 || sty == 3) d = cl == 11 ? .045f : (cl == 15 ? .16f : (cl == 7 ? .02f : (cl == 5 || cl == 6 || cl == 16 ? .45f : (cl == 3 ? .26f : (cl == 2 ? .36f : d)))));
+            if (const int on = L.covered(x, z); on >= 14) {
+                if (on != 17 && on != 19) continue; // squares and sports grounds
+                if (on == 17 && cl != 15) d *= .5f;
+            }
             float cl2 = vnoise(wx * .021, wz * .021, 7);
             if (cl != 11 && cl != 15) d *= clampf(1 + .55f * cl2, .3f, 1.25f);
             d *= core->veg;
@@ -139,8 +190,9 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
             if (u > d) continue;
             if (lod && (hash(s ^ 77) & 255) > 170) continue;
             float h = L.bil(L.dem, x, z), sc;
-            int kind = pick(cl, h, sty, s, sc, 0);
+            int kind = pick(cl, h, sty, s, sc);
             if (kind == I_PALM && (h > 250 || sty == 6 || sty == 8)) kind = I_PLANE;
+            if (cl == 11 && sty != 2 && sty != 3 && c.solid.size() && L.houses.distance(x, z, 2.2f) < 2.f) continue; // no crowns inside of houses
             if (h > 620 && (kind == I_CITRUS || kind == I_OLIVE || kind == I_OLEANDER)) kind = h > 950 && (s & 64) ? I_FIR : I_OAK;
             if (lod && (kind == I_SHRUB || kind == I_ROCK || kind == I_REED || kind == I_OLEANDER)) continue;
             bool low = kind == I_SHRUB || kind == I_ROCK || kind == I_REED || kind == I_OLEANDER;
@@ -181,19 +233,27 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                     }
             }
     };
-    rows(8, I_OLIVE, 7.2f, 7.2f, lod ? .8f : .93f);
-    rows(10, I_CITRUS, 4.8f, 5.6f, lod ? .6f : .96f);
+    if (sty == 2 || sty == 3) { // a few fields with olives, the wind keeps them low
+        rows(8, I_OLIVE, 8.5f, 8.5f, sty == 3 ? .5f : .16f);
+        rows(10, I_CITRUS, 4.8f, 5.6f, .5f);
+    } else {
+        rows(8, I_OLIVE, 7.2f, 7.2f, lod ? .8f : .93f);
+        rows(10, I_CITRUS, 4.8f, 5.6f, lod ? .6f : .96f);
+    }
     if (!lod) rows(9, I_VINE, 4.f, 2.5f, .97f);
     if (lod) return;
     // street trees, parked cars, shrines
     for (auto& e : E) {
         if (e.fl & (F_BRIDGE | F_TUNNEL)) continue;
-        float w = walk(e);
+        float w = e.sides ? e.pave : 0;
         size_t n = e.p.size();
         (void)n;
         uint32_t es = hash(e.id ^ 0xabc);
         if (w >= 1.4f && e.len_ > 20) {
-            bool tr = (es & 7) < (e.cls <= TERTIARY ? 5 : 2);
+            const uint32_t street = core->ename.size() > e.id && core->ename[e.id] != 0xffffffffu ? core->ename[e.id] * 2654435761u : es; // all pieces of a street alike
+            bool tr = (hash(street) & 15) < (sty == 2 || sty == 3 ? 1u : (sty == 1 ? (e.cls <= TERTIARY ? 13u : 9u) : (e.cls <= TERTIARY ? 10u : 4u)));
+            float grown = 1;
+            const int kd0 = street_tree(street, sty, e.p.front().y, grown);
             for (int side = -1; side <= 1; side += 2) {
                 size_t i = 0;
                 bool pk = parking(e) & (side > 0 ? 1 : 2);
@@ -206,14 +266,10 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                     uint32_t h = hash(es + (uint32_t)(s * 3) + side + 9);
                     if (tr && (h & 1)) {
                         V3 q = p + nn * (side * (e.hw + .75f));
-                        if (q.x >= 0 && q.z >= 0 && q.x < c.size && q.z < c.size && L.bil(L.sd, q.x, q.z) > .55f && L.bil(L.jn, q.x, q.z) < .2f && L.bil(L.side, q.x, q.z) > .9f && !L.under(q.x, q.z, L.bil(L.z, q.x, q.z), 9)) {
-                            static const int K[4] = {I_CITRUS, I_CITRUS, I_PLANE, I_OLEANDER};
-                            int kd = K[es >> 9 & 3];
-                            if (kd == I_CITRUS && (p.y > 420 || sty == 6)) kd = I_PLANE;
-                            if (kd == I_OLEANDER && p.y > 700) kd = I_OAK;
-                            float sc = (kd == I_PLANE ? .55f : .8f) + .25f * ((h >> 8 & 15) / 15.f);
+                        if ((e.sides & (side > 0 ? 1 : 2)) && e.pave > 1.15f && q.x >= 0 && q.z >= 0 && q.x < c.size && q.z < c.size && L.bil(L.sd, q.x, q.z) > .55f && L.bil(L.jn, q.x, q.z) < .2f && L.bil(L.side, q.x, q.z) > .9f && !L.under(q.x, q.z, L.bil(L.z, q.x, q.z), 7) && L.houses.distance(q.x, q.z, 2.f) > (e.pave > 2.2f ? 1.5f : .8f)) {
+                            const float sc = grown * (.85f + .35f * ((h >> 8 & 15) / 15.f));
                             q.y = L.bil(L.z, q.x, q.z) + .1f;
-                            add_inst(c, kd, q, h * .001f, sc, sc, sc, ((h >> 4) & 255) / 255.f, .5f);
+                            add_inst(c, kd0, q, h * .001f, sc, sc, sc, ((h >> 4) & 255) / 255.f, .5f);
                         }
                     }
                     if (pk && (h >> 12 & 7) == 6 && (h >> 20 & 3) == 0) { // rubbish: green for everything, blue for paper and glass
@@ -236,6 +292,40 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                         bool back = (e.fl & F_ONEWAY) ? bool(e.fl & F_REVERSE) : side < 0;
                         parked_car(c, L, q, d * (back ? -1.f : 1.f), h);
                     }
+                }
+            }
+            const V3 way = e.p.back() - e.p.front();
+            if (e.median >= 2 && (way.x > 0 || (way.x == 0 && way.z > 0)) == !(e.fl & F_REVERSE)) { // plants in the median, from one of the two carriageways
+                const float inner = e.fl & F_REVERSE ? 1.f : -1.f;
+                const uint32_t kinds = hash(street ^ 0x77);
+                const bool trees = e.median == 3 || (kinds & 3) == 0, bushes = (kinds >> 2 & 3) != 0;
+                size_t i = 0;
+                int number = 0;
+                for (float s = 6; s < e.len_ - 6; s += 3.2f, number++) {
+                    while (i + 2 < e.p.size() && e.s[i + 1] < s) i++;
+                    const V3 a = e.p[i], b = e.p[i + 1];
+                    const float l = std::max(e.s[i + 1] - e.s[i], 1e-3f), t = (s - e.s[i]) / l;
+                    const V3 nn{-(b.z - a.z) / l, 0, (b.x - a.x) / l}, p = a + (b - a) * t;
+                    float gap = 0;
+                    for (float w = .4f; w < 13; w += .4f) {
+                        const V3 q = p + nn * (inner * (e.hw + w));
+                        if (q.x < -14 || q.z < -14 || q.x > c.size + 14 || q.z > c.size + 14) break;
+                        if (L.bil(L.sd, q.x, q.z) >= 0) continue;
+                        gap = w;
+                        break;
+                    }
+                    if (gap < 1.5f) continue;
+                    V3 q = p + nn * (inner * (e.hw + gap * .5f));
+                    const uint32_t h = hash(es + (uint32_t)number * 977u);
+                    if (q.x < 0 || q.z < 0 || q.x >= c.size || q.z >= c.size || L.bil(L.jn, q.x, q.z) > .15f || L.bil(L.side, q.x, q.z) < .9f) continue;
+                    q.y = L.bil(L.z, q.x, q.z) + .06f;
+                    const bool tall = trees && number % 3 == 0 && !L.under(q.x, q.z, q.y, 9);
+                    if (!tall && (!bushes || (h & 7) == 0 || L.under(q.x, q.z, q.y, 3))) continue;
+                    static const int TREES[4] = {I_PLANE, I_PINE, I_PALM, I_CYPRESS};
+                    int kd = tall ? (sty == 2 || sty == 3 ? I_PALM : TREES[kinds >> 5 & 3]) : I_OLEANDER;
+                    if (kd == I_PALM && (q.y > 250 || sty == 6 || sty == 8)) kd = I_PLANE;
+                    const float sc = (tall ? (kd == I_PLANE ? .5f : .62f) : .62f) * (.85f + .3f * (h >> 8 & 15) / 15.f);
+                    add_inst(c, kd, q, h * .001f, sc, sc, sc, (h >> 4 & 255) / 255.f, .5f);
                 }
             }
         } else if (!(e.fl & F_URBAN) && e.cls >= PRIMARY && e.cls <= TERTIARY && e.len_ > 300 && (es & 3) == 0) {
@@ -284,6 +374,31 @@ void points(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E
     if (!t || !t->pts) return;
     const PtTile& P = *t->pts;
     float tx = (float)((a + I0) * T - c.ox), tz = (float)((b + J0) * T - c.oz);
+    if (!lod) // squares whose trees nobody has mapped: some in the shade of rows, as in every village
+        for (const Lat::Ground& g : L.grounds) {
+            if (g.kind < 14 || g.kind > 16 || g.area < 250 || g.area > 30000 || g.x1 < 0 || g.z1 < 0 || g.x0 > c.size || g.z0 > c.size) continue;
+            int mapped = 0;
+            for (uint32_t k = 0; k < P.n && mapped < 3; k++) {
+                const float x = tx + P.x[k] * .05f, z = tz + P.z[k] * .05f;
+                if (P.kind[k] == P_TREE && x > g.x0 - 4 && x < g.x1 + 4 && z > g.z0 - 4 && z < g.z1 + 4) mapped++;
+            }
+            if (mapped >= 3) continue;
+            const uint32_t seed = hash2((int)std::floor(c.ox + g.x0 + .5f), (int)std::floor(c.oz + g.z0 + .5f));
+            const float share = .12f + .3f * ((seed >> 4 & 15) / 15.f), step = 7.5f;
+            float grown = 1;
+            const int kind = street_tree(seed, t->style, L.bil(L.z, clampf((g.x0 + g.x1) * .5f, 0, (float)c.size), clampf((g.z0 + g.z1) * .5f, 0, (float)c.size)), grown);
+            for (int j = 0; j * step < g.z1 - g.z0; j++)
+                for (int i = 0; i * step < g.x1 - g.x0; i++) {
+                    const V3 q{g.x0 + (i + .5f) * step, 0, g.z0 + (j + .5f) * step};
+                    const uint32_t h = hash(seed + (uint32_t)(i * 131 + j * 7919));
+                    if ((h & 255) / 255.f > share || q.x < 0 || q.z < 0 || q.x >= c.size || q.z >= c.size) continue;
+                    bool in = true;
+                    for (int o = 0; o < 4; o++) in = in && L.covered(q.x + (o & 1 ? 2.4f : -2.4f), q.z + (o & 2 ? 2.4f : -2.4f)) == g.kind;
+                    if (!in || L.bil(L.sd, q.x, q.z) < 1.5f || L.houses.distance(q.x, q.z, 3) < 2.6f || core->on_site(c.ox + (double)q.x, c.oz + (double)q.z, 3)) continue;
+                    const float sc = grown * (kind == I_PLANE ? 1.35f : 1.f) * (.85f + .35f * (h >> 8 & 15) / 15.f);
+                    add_inst(c, kind, {q.x, L.bil(L.z, q.x, q.z) + .1f, q.z}, h * .001f, sc, sc, sc, (h >> 12 & 255) / 255.f, .5f);
+                }
+        }
     std::set<std::pair<int, int>> used; // wall and place on it: every sign has its own
     // Is there room for a post of this height? Not on a road, in a house or through a bridge
     auto room = [&](V3 q, float away, float height) {
@@ -315,19 +430,13 @@ void points(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E
         float hd = P.par[k] * (6.2831853f / 256);
         if (kd == P_TREE) {
             if (!room(p, .4f, 9)) continue;
-            float sc = .75f + .5f * (s & 255) / 255.f;
-            float h;
-            int q = pick(11, y, t->style, s, h, 0);
-            if (P.par[k] == 1)
-                q = I_PINE;
-            else if (P.par[k] == 2)
-                q = I_PLANE;
-            else if (P.par[k] == 3)
-                q = I_PALM;
-            else if (P.par[k] == 4)
-                q = I_OLIVE;
-            else if (P.par[k] == 5)
-                q = I_CYPRESS;
+            float sc = .75f + .5f * (s & 255) / 255.f, grown = 1;
+            static const int KIND[14] = {0, I_PINE, I_PLANE, I_PALM, I_OLIVE, I_CYPRESS, I_CITRUS, I_PLANE, I_POPLAR, I_POPLAR, I_OLEANDER, I_TAMARISK, I_OAK, I_FIR};
+            int q = P.par[k] < 14 ? KIND[P.par[k]] : 0;
+            if (!q) q = street_tree(hash2((int)std::floor((c.ox + (double)x) / 90), (int)std::floor((c.oz + (double)z) / 90)), t->style, y, grown), sc *= grown; // unknown: neighbours are of one kind
+            else if (P.par[k] == 7) sc *= .62f;
+            else if (P.par[k] == 2) sc *= .8f;
+            else if (P.par[k] == 4) sc *= t->style == 1 ? .62f : .85f;
             add_inst(c, q, p, s * .001f, sc, sc, sc, (s >> 8 & 255) / 255.f, .5f);
             continue;
         }
@@ -421,9 +530,10 @@ void points(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E
                     back += 1;
                     o = o - f;
                 }
-                float half = one ? g.hw : g.hw * .5f;
-                V3 mid = o + r * (one ? 0.f : g.hw * .5f);
-                if (kd != P_YIELD) line(mid, f, r, .2f, half - .15f);
+                const LanePlan plan = lane_plan(g);
+                const float left = plan.n[0] + plan.n[1] ? (sg > 0 ? plan.middle : -plan.middle) : 0, right = sg > 0 ? g.hw - (parking(g) & 1 ? 1.95f : 0) : g.hw - (parking(g) & 2 ? 1.95f : 0), from = one ? -(sg > 0 ? g.hw - (parking(g) & 2 ? 1.95f : 0) : g.hw - (parking(g) & 1 ? 1.95f : 0)) : left;
+                V3 mid = o + r * ((from + right) * .5f);
+                if (kd != P_YIELD && right - from > 1) line(mid, f, r, .2f, (right - from) * .5f - .15f);
                 V3 pole = o + r * (g.hw + .55f);
                 bool stands = settle(pole, r, f * -1.f, .25f, kd == P_SIGNAL ? 4.2f : 2.8f);
                 if (!stands && one) { // on the left side of a one-way street

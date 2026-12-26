@@ -40,6 +40,7 @@ void GarageSystem::begin(Mode mode) {
     m_bookings.clear();
     m_active = 0;
     m_earned = m_spent = m_clean = 0;
+    m_owed = 0;
     m_money = 0;
     if (mode == Mode::Career) {
         const CarOffer& first = m_cars->get("nissan_micra_2014");
@@ -69,6 +70,24 @@ void GarageSystem::earn(double amount, const std::string& what) {
     m_money += amount;
     m_earned += amount;
     book(what, amount);
+    if (const double part = std::floor(std::min(m_owed, amount * 0.4)); part > 0) { // an instalment of the card
+        m_owed -= part;
+        pay(part, tr("Δόση κάρτας", "Instalment of the card"));
+    }
+}
+bool GarageSystem::payCard(double price, const std::string& what) {
+    if (!career() || price <= 0) return true;
+    if (!canCard(price)) return false;
+    const double now = std::ceil(price / 3);
+    pay(now, what + tr("  (1η δόση)", "  (1st instalment)"));
+    m_owed += price - now;
+    return true;
+}
+void GarageSystem::settle() {
+    const double part = std::min(m_owed, std::floor(m_money));
+    if (part <= 0) return;
+    m_owed -= part;
+    pay(part, tr("Εξόφληση κάρτας", "Card paid off"));
 }
 
 bool GarageSystem::owns(const std::string& id) const {
@@ -227,6 +246,7 @@ void GarageSystem::load(const Ini& f) {
     if (m_mode != Mode::None) {
         auto real = [&](const std::string& s, const char* n, double otherwise) { return f.has(s, n) ? std::strtod(f.text(s, n).c_str(), nullptr) : otherwise; };
         m_money = std::clamp(real("garage", "money", 0), 0.0, 1e9);
+        m_owed = std::clamp(real("garage", "owed", 0), 0.0, kCardLimit * 2);
         m_earned = real("garage", "earned", 0);
         m_spent = real("garage", "spent", 0);
         m_clean = f.number("garage", "clean", 0);
@@ -290,6 +310,7 @@ void GarageSystem::save(Ini& f) const {
     if (m_mode == Mode::None) return;
     f.set("garage", "mode", std::string(career() ? "career" : "free"));
     f.set("garage", "money", format("%.2f", m_money));
+    f.set("garage", "owed", format("%.2f", m_owed));
     f.set("garage", "earned", format("%.2f", m_earned));
     f.set("garage", "spent", format("%.2f", m_spent));
     f.set("garage", "clean", m_clean);

@@ -75,7 +75,14 @@ Skin plainWall(House h, Spot q, float top, bool foundation) {
     int k = h.style;
     bool bumps = q.pixel < 0.02;
     float4 wide = pattern(q, 23), middle = pattern(q, 5.3);
-    if (foundation) {
+    if (foundation && (k == kFlats || k == kOffice || k == kHotel || k == kSchool)) { // the base of a block in the town: slabs, cement or paint
+        if (h.a < 0.42) return slabs(q, float2(0.62, 0.42), h.b < 0.5 ? float3(0.42, 0.40, 0.36) : float3(0.30, 0.29, 0.28), 0.42);
+        Layer c = lay(T_CONCRETE, T_CONCRETE_N, q, 3, bumps);
+        Skin s = fromLayer(c, 0.8);
+        s.colour = lerp(lum(c.colour) / lum(mean_concrete_a), 1, 0.3) * lerp(float3(0.30, 0.29, 0.27), h.paint * 0.72, h.b) * (0.75 + 0.35 * wide.g);
+        return s;
+    }
+    if (foundation && k != kIsland && k != kIslandChurch) {
         Skin s = fromLayer(lay(T_STONE, T_STONE_N, q, 2.4, bumps), 1.2);
         s.colour *= float3(0.92, 0.95, 1.0) * (0.75 + 0.4 * wide.g);
         return s;

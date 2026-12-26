@@ -87,21 +87,57 @@ def uint_(v):
         while x>127: out[w]=(x&127)|128; w+=1; x>>=7
         out[w]=x; w+=1
     return out[:w]
-HW=np.clip(np.rint(hw[SRC]*20),1,255).astype('u1'); st=np.searchsorted(key,np.arange(NI*NJ+1)); mask=np.load('../mask.npy'); style=np.load('../style.npy')
+HW=np.clip(np.rint(hw[SRC]*20),1,255).astype('u1'); O_=np.load('../net_l.npz'); TL=pickle.load(open('../turns.pkl','rb'))
+LN=((np.minimum(C['lf'],15).astype('u1')<<4)|np.minimum(C['lb'],15).astype('u1'))[SRC]; WK=(np.clip(np.rint(C['walk']*10),0,63).astype('u1')|(C['sides']&3)<<6)[SRC].astype('u1'); md=C['median']; ST=(C['park']&3|np.where(md>90,0,np.where(md<1.3,1,np.where(md<3.2,2,3))).astype('u1')<<2|np.where(O_['lit']==2,16,np.where(O_['lit']==1,32,0)).astype('u1')|np.where(O_['mark']==1,64,0).astype('u1')|np.where(O_['bus']>0,128,0).astype('u1'))[SRC].astype('u1'); SF=(np.minimum(O_['surf'],15)|np.minimum(O_['smooth'],8)<<4)[SRC].astype('u1')
+BIT={'left':1,'through':2,'right':4,'slight_left':8,'slight_right':16,'sharp_left':1,'sharp_right':4,'merge_to_left':32,'merge_to_right':64,'reverse':128}
+def arrows(v): return bytes([min(sum({BIT.get(q,0) for q in l.split(';')}),255) for l in v.split('|')][:8]) if v else b''
+TB_=[arrows(v) for v in TL]; first_=np.concatenate([[True],SRC[1:]!=SRC[:-1]]); TF,TR=O_['tf'][SRC],O_['tb'][SRC]
+TF=np.where(EB==nb_[SRC],TF,0); TR=np.where(EA==na[SRC],TR,0)      # of a road that was cut only the last piece has arrows
+st=np.searchsorted(key,np.arange(NI*NJ+1)); mask=np.load('../mask.npy'); style=np.load('../style.npy')
 G=np.load('../bake_ground.npy',mmap_mode='r'); SDF=np.load('../bake_sdf.npy',mmap_mode='r'); K=np.load('../bake_cls.npy',mmap_mode='r'); COL=np.load('../bake_col.npy',mmap_mode='r')
-b=np.load('../bld_a.npz'); b2=np.load('../bld_b.npz'); src_=np.concatenate([np.arange(len(b['nv'])),b2['src']]); bk=(b['tj'].astype(int)*NI+b['ti'])[src_]; keepb=~b2['gone']; bo=np.concatenate([[0],np.cumsum(b2['nv'])]); cen=b['cen'][src_]; bx=b2['xy']; BF,BU,BR,BC,BH=[b[k][src_] for k in('floors','use','roof','rgb','hm')];
+PNT=np.load('../paint.npz'); PH=dict(zip(PNT['house'].tolist(),range(len(PNT['house'])))); PW,PR=PNT['wall'],PNT['roof']; b=np.load('../bld_a.npz'); b2=np.load('../bld_b.npz'); src_=np.concatenate([np.arange(len(b['nv'])),b2['src']]); bk=(b['tj'].astype(int)*NI+b['ti'])[src_]; keepb=~b2['gone']&~np.load('../bld_x.npy')[src_]; bo=np.concatenate([[0],np.cumsum(b2['nv'])]); cen=b['cen'][src_]; bx=b2['xy']; BF,BU,BR,BC,BH=[b[k][src_] for k in('floors','use','roof','rgb','hm')];
 q_=np.load('../park.npz'); pn=len(q_['nv']); bk=np.concatenate([bk,((q_['cen'][:,1]-OZ)//T).astype(int)*NI+((q_['cen'][:,0]-OX)//T).astype(int)]); keepb=np.concatenate([keepb,np.ones(pn,bool)]); bx=np.concatenate([bx,q_['xy']]); cen=np.concatenate([cen,q_['cen']]); BF=np.concatenate([BF,q_['bays']]); BU=np.concatenate([BU,q_['use']]); BR=np.concatenate([BR,np.zeros(pn,'u1')]); BC=np.concatenate([BC,np.zeros((pn,3),'u1')]); BH=np.concatenate([BH,np.zeros(pn,'f4')]); bnv=np.concatenate([b2['nv'],q_['nv']]); bo=np.concatenate([[0],np.cumsum(bnv)])      # parking areas
 order=np.lexsort((cen[:,0]//64,cen[:,1]//64,bk)); order=order[keepb[order]]; bs=np.searchsorted(bk[order],np.arange(NI*NJ+1)); L('buildings kept',len(order))
 P=np.load('../points.npy'); pi=((P['x']-OX)//T).astype(int); pj=((P['z']-OZ)//T).astype(int); ok=(pi>=0)&(pj>=0)&(pi<NI)&(pj<NJ); P=P[ok]; pk=(pj*NI+pi)[ok]; po=np.argsort(pk,kind='stable'); P=P[po]; ps=np.searchsorted(pk[po],np.arange(NI*NJ+1))
-TOT=np.zeros(7)
+TOT=np.zeros(7); NB=len(src_)
+def painted(B_):                                                         # colours of single houses
+    q=[(k,PH[int(src_[v])]) for k,v in enumerate(B_) if v<NB and int(src_[v]) in PH]; return struct.pack('<H',len(q))+b''.join(struct.pack('<H',k)+PW[e].tobytes()+PR[e].tobytes() for k,e in q)
+def turns_(a,e):
+    k=np.nonzero((TF[a:e]>0)|(TR[a:e]>0))[0]; o=struct.pack('<H',len(k))
+    for q in k:
+        for bit,v in((0,TF[a+q]),(1,TR[a+q])):
+            t=TB_[v]; o+=struct.pack('<HB',int(q),len(t)|bit<<7)+t if t else struct.pack('<HB',int(q),bit<<7)
+    return o
+LQ=np.load('../lines.npz'); lxy=LQ['xy']; lnv=LQ['nv'].astype('i8'); lk_=((LQ['cen'][:,1]-OZ)//T).astype(int)*NI+((LQ['cen'][:,0]-OX)//T).astype(int); lo_=np.argsort(lk_,kind='stable'); ls_=np.searchsorted(lk_[lo_],np.arange(NI*NJ+1)); lof=np.concatenate([[0],np.cumsum(lnv)]); LQK,LQH,LQW=LQ['kind'],np.clip(np.rint(LQ['h']*10),0,255).astype('u1'),np.clip(np.rint(LQ['w']*10),0,255).astype('u1')
+def lines_(id,x0,z0):                                                     # walls, fences, steps: behind the points of the square
+    q=lo_[ls_[id]:ls_[id+1]]
+    if not len(q): return struct.pack('<I',0)
+    c=np.concatenate([lxy[lof[k]:lof[k+1]] for k in q]); v=np.rint((c-(x0,z0))*20).astype('i8'); return struct.pack('<I',len(q))+LQK[q].tobytes()+LQH[q].tobytes()+LQW[q].tobytes()+uint_(lnv[q]).tobytes()+vint(np.diff(v[:,0],prepend=0)).tobytes()+vint(np.diff(v[:,1],prepend=0)).tobytes()
+KEEP='keep' in sys.argv; OLD={}                                              # ground, coast, land use and colours of the last file are used again
+if KEEP:
+    import mmap; of=open('../greece_new.map','rb'); om=mmap.mmap(of.fileno(),0,access=mmap.ACCESS_READ); toc_,sz_=struct.unpack('<QQ',om[8:24]); tq=om[toc_:toc_+sz_]
+    for k in range(struct.unpack('<I',tq[:4])[0]):
+        nm_,o_,c_,u_=struct.unpack('<8sQQQ',tq[4+k*32:36+k*32])
+        if nm_.rstrip(b'\0')==b'INDEX': ix_=zstandard.ZstdDecompressor().decompress(om[o_:o_+c_],max_output_size=u_)
+    for k in range(struct.unpack('<I',ix_[:4])[0]):
+        r_=struct.unpack('<III'+'QII'*7,ix_[4+k*124:128+k*124]); OLD[r_[0]]=[r_[3+q*3:6+q*3] for q in range(4)]
+    L('ground of the last file',len(OLD))
 def tile(id):
     j,i=divmod(id,NI); zc=zstandard.ZstdCompressor(level=12); R=[]; x0=OX+i*T; z0=OZ+j*T
+    if id in OLD: return id,[(c_,u_,om[o_:o_+c_]) if o_ else (c_,u_,b'') for o_,c_,u_ in OLD[id]]+finish(id,i,j,x0,z0,zc)
+    ground(id,i,j,R); out=[]
+    for k,v in enumerate(R):
+        if isinstance(v,int): out.append((v,0,b''))
+        elif k==3: out.append((len(v),len(v),v))
+        elif len(v)==0: out.append((0,0,b''))
+        else: q=zc.compress(v); out.append((len(q),len(v),q))
+    return id,out+finish(id,i,j,x0,z0,zc)
+def ground(id,i,j,R):
     q=np.rint(np.asarray(G[j*64:j*64+64,i*64:i*64+64])*4).astype('i4'); d=q.copy(); d[:,1:]-=q[:,:-1]; d[1:,1:]-=q[:-1,1:]-q[:-1,:-1]; d[1:,0]=q[1:,0]-q[:-1,0]; u=d.astype('i2').view('u2') if 0 else (d&0xffff).astype('u2'); R.append(np.concatenate([(u&255).ravel(),(u>>8).ravel()]).astype('u1').tobytes() if q.any() else b'')
     s=np.asarray(SDF[j,i]).astype('i4'); 
     if (s==s[0,0]).all() and abs(s[0,0])==127: R.append(1 if s[0,0]>0 else 0)
     else: d=s.copy(); d[:,1:]-=s[:,:-1]; d[1:,0]-=s[:-1,0]; R.append((d&255).astype('u1').tobytes())
     R.append(np.asarray(K[j,i]).tobytes())
-    a,e=st[id],st[id+1]
     c=np.zeros((196,196,3),'u1')
     for dj in(-1,0,1):
         for di in(-1,0,1):
@@ -112,26 +148,26 @@ def tile(id):
     sf=np.asarray(SDF[j,i]).astype('f4'); u=np.clip((np.arange(196)-1.5)/192*128,0,127.99); a0=u.astype(int); f0=u-a0; w=(sf[a0][:,a0]*(1-f0)+sf[a0][:,a0+1]*f0)*(1-f0[:,None])+(sf[a0+1][:,a0]*(1-f0)+sf[a0+1][:,a0+1]*f0)*f0[:,None]; lowg=np.asarray(G[j*64:j*64+65:8,i*64:i*64+65:8]).max()<1.5 or (sf<0).mean()>.35; q=np.clip((-w-45)/70,0,1)[...,None]*(1. if lowg else 0.); c=(c*(1-q)+np.array([26,46,60])*q+.5).astype('u1')
     if z[0].any() or z[-1].any() or z[:,0].any() or z[:,-1].any(): c[:2]=np.where(z[:2,:,None],c[2],c[:2]); c[-2:]=np.where(z[-2:,:,None],c[-3],c[-2:]); c[:,:2]=np.where(z[:,:2,None],c[:,2:3],c[:,:2]); c[:,-2:]=np.where(z[:,-2:,None],c[:,-3:-2],c[:,-2:])
     f=io.BytesIO(); Image.fromarray(c).save(f,'WEBP',quality=58,method=4); R.append(f.getvalue())
+def finish(id,i,j,x0,z0,zc):
+    a,e=st[id],st[id+1]; R=[]
     if e>a:
-        w=np.concatenate([np.arange(O0[k],O1[k]) for k in range(a,e)]); X_=QX[w]-i*T*10; Z_=QZ[w]-j*T*10; R.append(struct.pack('<I',e-a)+uint_(O1[a:e]-O0[a:e]).tobytes()+HW[a:e].tobytes()+vint(np.diff(X_,prepend=0)).tobytes()+vint(np.diff(Z_,prepend=0)).tobytes()+vint(np.diff(QY[w],prepend=0)).tobytes())
+        w=np.concatenate([np.arange(O0[k],O1[k]) for k in range(a,e)]); X_=QX[w]-i*T*10; Z_=QZ[w]-j*T*10; R.append(struct.pack('<I',e-a)+uint_(O1[a:e]-O0[a:e]).tobytes()+HW[a:e].tobytes()+vint(np.diff(X_,prepend=0)).tobytes()+vint(np.diff(Z_,prepend=0)).tobytes()+vint(np.diff(QY[w],prepend=0)).tobytes()+LN[a:e].tobytes()+WK[a:e].tobytes()+ST[a:e].tobytes()+SF[a:e].tobytes()+turns_(a,e))
     else: R.append(b'')
     B_=order[bs[id]:bs[id+1]]
     if len(B_):
         nv=b_nv[B_]; o_=np.concatenate([np.arange(bo[k],bo[k+1]-1) for k in B_]); nv=nv-1; V=np.rint((bx[o_]-(x0,z0))*5).astype('i8'); fs=np.concatenate([[0],np.cumsum(nv)[:-1]]); D=np.diff(V,axis=0,prepend=0); F=V[fs]; D[fs]=np.diff(F,axis=0,prepend=0); tint=np.clip((BC[B_].astype(int).sum(1)//6),0,127); hm=np.nonzero(BH[B_]>0)[0]; ex=[len(hm)]
         for k in hm: ex+=[int(k),int(round(BH[B_[k]]*10))]
-        R.append(struct.pack('<I',len(B_))+nv.astype('u1').tobytes()+BF[B_].tobytes()+BU[B_].tobytes()+BR[B_].tobytes()+tint.astype('u1').tobytes()+vint(D.ravel()).tobytes()+uint_(np.array(ex,'i8')).tobytes())
+        R.append(struct.pack('<I',len(B_))+nv.astype('u1').tobytes()+BF[B_].tobytes()+BU[B_].tobytes()+BR[B_].tobytes()+tint.astype('u1').tobytes()+vint(D.ravel()).tobytes()+uint_(np.array(ex,'i8')).tobytes()+painted(B_))
     else: R.append(b'')
     p=P[ps[id]:ps[id+1]]
-    if len(p): r=np.zeros(len(p),dtype=[('k','u1'),('p','u1'),('x','<u2'),('z','<u2'),('n','<u4')]); r['k']=p['k']; r['p']=p['p']; r['x']=np.clip(np.rint((p['x']-x0)*20),0,40959); r['z']=np.clip(np.rint((p['z']-z0)*20),0,40959); r['n']=p['n']; R.append(struct.pack('<I',len(p))+r.tobytes())
-    else: R.append(b'')
+    if len(p): r=np.zeros(len(p),dtype=[('k','u1'),('p','u1'),('x','<u2'),('z','<u2'),('n','<u4')]); r['k']=p['k']; r['p']=p['p']; r['x']=np.clip(np.rint((p['x']-x0)*20),0,40959); r['z']=np.clip(np.rint((p['z']-z0)*20),0,40959); r['n']=p['n']; R.append(struct.pack('<I',len(p))+r.tobytes()+lines_(id,x0,z0))
+    else: R.append(struct.pack('<I',0)+lines_(id,x0,z0) if ls_[id+1]>ls_[id] else b'')
     out=[]
     for k,v in enumerate(R):
-        if isinstance(v,int): out.append((v,0,b''))
-        elif k==3: out.append((len(v),len(v),v))
-        elif len(v)==0: out.append((0,0,b''))
+        if len(v)==0: out.append((0,0,b''))
         else: q=zc.compress(v); out.append((len(q),len(v),q))
-    return id,out
-b_nv=bnv; META='meta' in sys.argv; ids=np.nonzero((mask>0).ravel()|(np.diff(st)>0)|(np.diff(bs)>0))[0]; AREA=next((a[5:] for a in sys.argv if a.startswith('area=')),''); OUT='../area.map' if AREA else '../greece_new.map'      # area=x0,z0,x1,z1: only the squares of a part of the country, for tests
+    return out
+b_nv=bnv; META='meta' in sys.argv; ids=np.nonzero((mask>0).ravel()|(np.diff(st)>0)|(np.diff(bs)>0))[0]; AREA=next((a[5:] for a in sys.argv if a.startswith('area=')),''); OUT='../area.map' if AREA else ('../greece_next.map' if KEEP else '../greece_new.map')      # area=x0,z0,x1,z1: only the squares of a part of the country, for tests
 if AREA: x0_,z0_,x1_,z1_=map(float,AREA.split(',')); cx_,cz_=ids%NI*T+OX,ids//NI*T+OZ; ids=ids[(cx_+T>x0_-T)&(cx_<x1_+T)&(cz_+T>z0_-T)&(cz_<z1_+T)]
 F=open(OUT,'r+b' if META else 'wb'); F.write(b'GRMP'+struct.pack('<I',1)+b'\0'*56); pos=64; IDX=[struct.pack('<I',len(ids))]
 if META: IDX,pos=pickle.load(open('../pack_idx.pkl','rb')); F.seek(pos); F.truncate()

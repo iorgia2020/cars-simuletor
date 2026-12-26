@@ -56,6 +56,12 @@ public:
     bool can(double price) const { return !career() || m_money >= price; }
     void pay(double price, const std::string& what);  // nothing in the free mode
     void earn(double amount, const std::string& what);
+    // With the card a third is paid at once; the rest goes off by itself with the next earnings
+    static constexpr double kCardLimit = 15000;
+    double owed() const { return m_owed; }
+    bool canCard(double price) const { return !career() || (m_money >= std::ceil(price / 3) && m_owed + price - std::ceil(price / 3) <= kCardLimit); }
+    bool payCard(double price, const std::string& what); // false: the limit is reached or there is not even a third
+    void settle();                                       // pays what is owed, as far as the money is enough
     const std::deque<Booking>& bookings() const { return m_bookings; } // the newest first
     double earned() const { return m_earned; }
     double spent() const { return m_spent; }
@@ -100,7 +106,7 @@ private:
     void book(const std::string& text, double amount);
     const CarCatalogue* m_cars = nullptr;
     Mode m_mode = Mode::None;
-    double m_money = 0, m_earned = 0, m_spent = 0;
+    double m_money = 0, m_earned = 0, m_spent = 0, m_owed = 0;
     std::vector<OwnedCar> m_owned;
     std::vector<EcuPreset> m_presets;
     int m_active = 0, m_date = 0;

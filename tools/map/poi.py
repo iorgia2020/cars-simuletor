@@ -21,9 +21,10 @@ for c,k in I.items():
         s=nm(N[a]); add(K[k],0,x[a],z[a],nid(s) if s and k in('PARK','VIEW','PORT') else 0xffffffff)
         if k=='PORT' and s: SE.append((s,both(N[a])[1],'port',x[a],z[a],2000))
 m=T.filter(pc.equal(T['class'],'generator')); 
-T=pq.read_table('../gr/land.parquet',columns=['subtype','class','geometry','names','source_tags','elevation']); m=T.filter(pc.equal(T['class'],'tree')); g,x,z=cen(m); tg=[dict(v) if v else {} for v in m['source_tags'].to_pylist()]
-def tk(t): s=(t.get('species','')+t.get('genus','')+t.get('taxon','')).lower(); return 1 if 'pinus' in s or t.get('leaf_type')=='needleleaved' else 2 if 'platan' in s else 3 if any(w in s for w in('phoenix','washingt','palm')) or 'palm' in t.get('leaf_type','') else 4 if 'olea' in s else 5 if 'cupress' in s else 0
-for a in range(len(x)): add(K['TREE'],tk(tg[a]),x[a],z[a])
+T=pq.read_table('../gr/land.parquet',columns=['subtype','class','geometry','names','source_tags','elevation']); m=T.filter(pc.equal(T['class'],'tree')); g,x,z=cen(m); own=np.load('../trees.npy'); rows=np.load('../rows.npy'); far=cKDTree(own[:,:2]).query(np.column_stack([x,z]))[0]>1; other=cKDTree(own[:,:2]).query(rows[:,:2])[0]>2.5      # kinds of the trees: areas.py
+for a,b_,k in own: add(K['TREE'],k,a,b_)
+for a in np.nonzero(far)[0]: add(K['TREE'],0,x[a],z[a])
+for a,b_,k in rows[other]: add(K['TREE'],k,a,b_)
 print('trees',len(x)); m=T.filter(pc.or_(pc.equal(T['class'],'beach'),pc.or_(pc.equal(T['class'],'peak'),pc.is_in(T['class'],pa.array(['island','volcano']))))); g,x,z=cen(m); c=m['class'].to_pylist(); N=m['names'].to_pylist(); ar=shapely.area(g)
 for a in range(len(x)):
     s,e=both(N[a]); 

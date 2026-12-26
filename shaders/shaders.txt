@@ -66,6 +66,8 @@ wall_ps           wall.hlsl         ps               ps_6_0
 envwall_ps        wall.hlsl         psLit            ps_6_0
 roof_ps           roof.hlsl         ps               ps_6_0
 envroof_ps        roof.hlsl         psLit            ps_6_0
+landmark_ps       landmark.hlsl     ps               ps_6_0
+envlandmark_ps    landmark.hlsl     psLit            ps_6_0
 structure_ps      structure.hlsl    ps               ps_6_0
 envstructure_ps   structure.hlsl    psLit            ps_6_0
 railshadow_vs     structure.hlsl    vsShadow         vs_6_0

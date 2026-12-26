@@ -52,7 +52,7 @@ Surface groundSurface(WorldVertex i) {
     float3 s = seasonColour(satelliteColour(draw.tile.xy + local + (middle.rg - 0.5) * 9), height);
     float slope = 1 - wn.y, steep = smoothstep(0.20, 0.36, slope), close = 1 - smoothstep(70, 420, distance);
     float3 colour, bump = float3(0, 0, 1);
-    float roughness = 0.95;
+    float roughness = 0.95, laid = 0;
 
     if (draw.flags & 1) {
         float4 fine = pattern(p, 1171); // 7 m
@@ -70,6 +70,12 @@ Surface groundSurface(WorldVertex i) {
         float beach = (1 - smoothstep(3, 9, toWater + middle.r * 4)) * step(height, 5) * (1 - A.w) * (1 - steep);
         B.y = max(B.y, beach);
         A.xyz *= 1 - B.y * 0.8;
+        // Lawns, parks and beaten earth with their real outlines
+        laid = i.colour.a;
+        float earth = smoothstep(0.08, 0.20, laid) * (1 - smoothstep(0.30, 0.45, laid)), park = smoothstep(0.30, 0.45, laid) * (1 - smoothstep(0.65, 0.80, laid)), lawn = smoothstep(0.65, 0.80, laid);
+        A = lerp(A, float4(0.04, 0.45, 0.04, 0), earth), B = lerp(B, 0, earth);
+        A = lerp(A, float4(0.50, 0.10, 0.22, 0), park), B = lerp(B, float4(0.02, 0, 0.30, 0), park);
+        A = lerp(A, float4(1, 0, 0, 0), lawn), B = lerp(B, float4(0, 0, 1, 0), lawn);
 
         float u1 = smoothstep(0.06, 0.94, wide.r * 0.42 + middle.r * 0.43 + fine.r * 0.15 + grain * 0.12), u2 = smoothstep(0.06, 0.94, wide.g * 0.35 + middle.g * 0.45 + fine.g * 0.2 + grain * 0.15);
         float u3 = smoothstep(0.04, 0.96, middle.b * 0.65 + fine.r * 0.35);
@@ -159,7 +165,7 @@ Surface groundSurface(WorldVertex i) {
 
         // Edge of the road and pavement
         if (toRoad < 40) {
-            if (pavement < 0.01) { // gravel and dust beside the asphalt
+            if (pavement < 0.01 && pavement > -0.5 && i.colour.b < 0.3) { // gravel and dust beside the asphalt
                 float edge = 1 - smoothstep(0.35, 1.5, toRoad + middle.g * 0.9 + grain * 0.6 - 0.35);
                 if (edge > 0.01) {
                     Layer x = lay(T_GRAVEL, T_GRAVEL_N, g, 5461, bumps);
@@ -168,7 +174,7 @@ Surface groundSurface(WorldVertex i) {
                     bump = lerp(bump, x.normal, edge);
                     roughness = lerp(roughness, x.roughness, edge);
                 }
-            } else if (toRoad < pavement + 0.06) {
+            } else if (toRoad < pavement + 0.06 && pavement < 35 && laid < 0.1) {
                 float2 slab;
                 float line_ = joints(q, 0.4, 0.012, slab);
                 float3 concrete = look(T_CONCRETE, p, 2731).rgb / mean_concrete_a;
@@ -194,13 +200,13 @@ Surface groundSurface(WorldVertex i) {
             } else if (town > 0.5) { // concrete yards along the street
                 float city = step(0.5, bigCity) * (B.z > 0.6 || A.z > 0.5 ? 0 : 1);
                 float y = 1 - smoothstep(pavement + lerp(3, 9, city), pavement + lerp(9, 24, city), toRoad + (middle.r - 0.5) * 5 * city);
-                y *= lerp(0.55, 0.94, city);
+                y *= lerp(0.55, 0.94, city) * (1 - saturate(laid * 8));
                 float3 concrete = look(T_CONCRETE, p, 2731).rgb / mean_concrete_a;
                 colour = lerp(colour, float3(0.27, 0.255, 0.235) * concrete * (1 - 0.3 * middle.g * fine.r), y);
                 bump = lerp(bump, float3(0, 0, 1), y * city);
                 roughness = lerp(roughness, 0.84, y);
             }
-            float hold = pavement > 0.01 ? smoothstep(0.24, 0.34, slope) * (1 - smoothstep(pavement + 4, pavement + 9, toRoad)) : 0;
+            float hold = pavement > 0.01 && pavement < 35 ? smoothstep(0.24, 0.34, slope) * (1 - smoothstep(pavement + 4, pavement + 9, toRoad)) : 0;
             if (hold > 0.01) { // a wall of concrete holds the ground beside a street that goes down
                 float2 wall = abs(wn.x) > abs(wn.z) ? float2(q.y, height) : float2(q.x, height), wx = ddx(wall), wy = ddy(wall), panel;
                 float3 a = gTex[tex(T_CONCRETE)].SampleGrad(sWrap, wall / 2.7, wx / 2.7, wy / 2.7).rgb / mean_concrete_a, b = gTex[tex(T_CONCRETE)].SampleGrad(sWrap, wall / 11 + 0.4, wx / 11, wy / 11).rgb / mean_concrete_a;
@@ -210,6 +216,44 @@ Surface groundSurface(WorldVertex i) {
                 bump = lerp(bump, float3(0, 0, 1), hold);
                 roughness = lerp(roughness, 0.86, hold);
             }
+        }
+        if (i.colour.b > 0.01) { // squares, pedestrian streets, courts: the kind is in the width of the pavement
+            float seen = smoothstep(0.42, 0.58, i.colour.b), kerb = 1 - smoothstep(0.15, 0.17, toRoad), grime = middle.r * fine.g;
+            float3 concrete = look(T_CONCRETE, p, 2731).rgb / mean_concrete_a, c0, plate = float3(0, 0, 1);
+            float smoothness = 0.78;
+            float2 slab;
+            if (pavement < 45) { // slabs of concrete or stone, rows of a darker kind between them
+                float line_ = joints(q, 0.5, 0.010, slab), row = step(frac(q.x / 6), 0.0833) + step(frac(q.y / 6), 0.0833);
+                float3 e = look(T_PAVING, p, 3413).rgb / mean_paving_a;
+                c0 = lerp(float3(0.40, 0.385, 0.35), float3(0.45, 0.43, 0.385), hash21(slab)) * lerp(e, lum(e), 0.6) * (1 - 0.42 * line_) * (1 - 0.32 * grime) * (1 - 0.34 * saturate(row));
+            } else if (pavement < 55) { // marble
+                float line_ = joints(q + float2(0, 0), float2(0.9, 0.6), 0.006, slab);
+                float vein = smoothstep(0.45, 0.62, middle.g * 0.5 + fine.b * 0.5);
+                c0 = lerp(float3(0.56, 0.54, 0.50), float3(0.64, 0.62, 0.575), hash21(slab)) * lerp(1, concrete, 0.25) * (1 - 0.16 * vein) * (1 - 0.35 * line_) * (1 - 0.22 * grime);
+                smoothness = 0.42;
+            } else if (pavement < 65) { // cobbles
+                float3 e = look(T_COBBLE, p, 5851).rgb / mean_cobble_a;
+                c0 = lerp(e, lum(e), 0.45) * float3(0.29, 0.27, 0.24) * (0.8 + 0.4 * middle.r);
+                plate = unpackNormal(look(T_COBBLE_N, p, 5851));
+            } else if (pavement < 75) { // painted courts
+                float3 green = float3(0.055, 0.17, 0.10), blue = float3(0.05, 0.12, 0.24), red = float3(0.26, 0.075, 0.05);
+                float pickOne = hash21(floor(q / 90) + 4);
+                c0 = (pickOne < 0.45 ? green : (pickOne < 0.7 ? blue : red)) * lerp(1, concrete, 0.3) * (0.85 + 0.25 * middle.g);
+                smoothness = 0.7;
+            } else {
+                c0 = float3(0.30, 0.115, 0.060) * (0.75 + 0.45 * middle.g) * lerp(1, concrete, 0.25); // clay
+                smoothness = 0.9;
+            }
+            c0 = lerp(c0, float3(0.47, 0.455, 0.42) * (0.5 + 0.5 * concrete), kerb);
+            colour = lerp(colour, c0, seen);
+            roughness = lerp(roughness, smoothness, seen);
+            bump = lerp(bump, plate, seen * (1 - smoothstep(20, 60, distance)));
+        }
+        if (pavement < -0.5) { // between two carriageways: a kerb, then earth with weeds and bushes
+            float3 concrete = look(T_CONCRETE, p, 2731).rgb / mean_concrete_a;
+            float kerb = 1 - smoothstep(0.17, 0.20, toRoad);
+            colour = lerp(lerp(l.colour, l.colour * float3(0.9, 0.95, 0.8), 0.5), float3(0.47, 0.455, 0.42) * (0.5 + 0.5 * concrete), kerb);
+            roughness = lerp(0.95, 0.8, kerb);
         }
     } else { // kilometres away
         colour = lerp(s * (0.80 + 0.40 * middle.r * wide.g + 0.1), lum(s) * float3(1.05, 1.0, 0.92), steep * 0.4);

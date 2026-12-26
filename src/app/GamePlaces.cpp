@@ -121,7 +121,7 @@ void Game::openShop(const std::string& id) {
     m_footMenu = false;
     m_shopKind = m_venue->kind;
     enter(State::Shop);
-    m_ui.open(m_shopKind == 1 ? UIManager::Page::Dealer : UIManager::Page::Workshop);
+    m_ui.open(m_shopKind == 1 ? UIManager::Page::Dealer : UIManager::Page::Tune);
     m_ui.showOpen = false;
     m_ui.shopOffer(m_catalogue, id);
 }

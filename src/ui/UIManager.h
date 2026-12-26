@@ -14,6 +14,8 @@
 
 namespace gcs {
 
+class AssetManager;
+
 struct StartPlace {
     const char *greek, *english, *text, *textEnglish;
     double x, z;
@@ -47,6 +49,7 @@ struct UiContext { // what the pages show and change
     CarLook shown;           // the car that stands in the world
     bool m4 = true;
     int shop = 0;            // 1 at a dealer, 2 at a workshop
+    std::string shopName;    // of this place
     const Camera* camera = nullptr;
     double station = 1e9;    // m to the next petrol pump
     DVec3 target;            // end of the way
@@ -68,6 +71,7 @@ public:
                        Bought, RepairHere, TyresHere, ToDealer, ToWorkshop, ToFuel, Saved };
 
     void init(Device& device, GraphicsPipeline& pipelines);
+    void pictures(AssetManager& assets); // of the parts, for the workshop
     void destroy() { m_draw.destroy(); }
     UiDraw& draw() { return m_draw; }
 
@@ -125,8 +129,18 @@ private:
     void balance(UiContext& c);
     void carPanel(const CarOffer& o, const CarOffer* other);
     void work(UiContext& c, float dt); // over the driving picture: task, next turn, end of the way
-    void tunePage(UiContext& c, float x, float y, float w, float bottom);
-    void tunePanel(const CarOffer& o, const CarTuning& now, double cost);
+    // TunePage.cpp: cards with pictures, the basket, the payment
+    void tunePage(UiContext& c, float dt);
+    bool tuneBack();
+    void tuneBars(const CarOffer& o, const CarTuning& now, float low);
+    bool cardPicture(const std::string& name, float x, float y, float w, float h, Colour c = {});
+    static constexpr int kNoPlace = -100;
+    int m_group = -1, m_place = kNoPlace; // the open group and the open place of the car; places: numbers of Tune, -1 paint, -2 leather
+    float m_tuneShift = 0;
+    bool m_tuneFresh = true;
+    const Texture* m_cards = nullptr;
+    int m_cardColumns = 8;
+    std::map<std::string, int> m_cardOf;
     void paintRow(const std::string& id, int& paint);
     void ecuPage(UiContext& c, float x, float y, float w, float bottom);
     void curves(const CarOffer& o, const CarTuning& now, const CarTuning& then);

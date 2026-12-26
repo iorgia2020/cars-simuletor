@@ -2,7 +2,7 @@
 #include "envlight.hlsli"
 #include "world.hlsli"
 
-static const int kSteel = 0, kConcrete = 1, kKerb = 2, kTunnel = 3, kPainted = 4, kLamp = 5, kBars = 6, kPanes = 7, kAwning = 8, kBeam = 9, kFarBeam = 10; // written in src/world/map
+static const int kSteel = 0, kConcrete = 1, kKerb = 2, kTunnel = 3, kPainted = 4, kLamp = 5, kBars = 6, kPanes = 7, kAwning = 8, kBeam = 9, kFarBeam = 10, kDryStone = 11, kStoneWall = 12, kWire = 13, kPath = 14, kEarthPath = 15; // written in src/world/map
 
 float2 wallPlace(float3 p, float3 n) { return abs(n.y) > 0.6 ? p.xz * float2(1, -1) : float2(p.x * -n.z + p.z * n.x, p.y); }
 
@@ -38,7 +38,7 @@ GBuffer ps(WorldVertex i) {
     int kind = int(i.uv.z + 0.5);
     float3 eye = normalize(vEye - i.world), n = normalize(i.normal), paint = i.colour.rgb * i.colour.rgb, place = i.world - draw.offset;
     if (dot(n, eye) < 0) n = -n; // thin things are seen from both sides
-    float2 at = kind == kTunnel || kind == kBars || kind == kPanes || kind == kAwning || kind == kBeam || kind == kFarBeam ? i.uv.xy : wallPlace(place, n);
+    float2 at = kind == kTunnel || kind == kBars || kind == kPanes || kind == kAwning || kind == kBeam || kind == kFarBeam || kind == kWire ? i.uv.xy : wallPlace(place, n);
     Spot q = spotOn(at, 0);
     bool bumps = q.pixel < 0.02;
     float4 wide = pattern(q, 13), middle = pattern(q, 3.1);
@@ -62,6 +62,33 @@ GBuffer ps(WorldVertex i) {
         l.colour *= 1 - 0.35 * joint;
         l.roughness = 0.86;
         o.specular = 0.35;
+    } else if (kind == kDryStone || kind == kStoneWall) {
+        bool dry = kind == kDryStone;
+        l = lay(dry ? T_DRYSTONE : T_STONE, dry ? T_DRYSTONE_N : T_STONE_N, q, dry ? 2.3 : 2.6, bumps);
+        float3 mean = dry ? mean_drystone_a : mean_stone_a;
+        l.colour = lerp(lum(l.colour) / lum(mean), l.colour / mean, 0.45) * paint * (dry ? 0.62 : 0.70) * (0.78 + 0.42 * wide.g);
+        l.colour = lerp(l.colour, float3(0.34, 0.31, 0.20) * (0.6 + 0.6 * middle.a), covers(0.18, middle.g * 0.6 + wide.b * 0.4, 0.3) * 0.5); // lichen
+        l.roughness = 0.93;
+        strength = 1.7;
+        o.specular = 0.3;
+    } else if (kind == kPath) { // slabs, or beton
+        l = lay(T_PAVING, T_PAVING_N, q, 2.4, bumps);
+        l.colour = lerp(lum(l.colour) / lum(mean_paving_a), l.colour / mean_paving_a, 0.5) * paint * 0.66 * (0.8 + 0.35 * wide.g) * (1 - 0.3 * smoothstep(0.35, 0.8, middle.g));
+        l.roughness = 0.85;
+        o.specular = 0.35;
+    } else if (kind == kEarthPath) {
+        l = lay(T_GRAVEL, T_GRAVEL_N, q, 2.0, bumps);
+        float side = saturate(abs(i.uv.y) - 0.2);
+        cut = noise < smoothstep(0.45, 0.95, side + (middle.r - 0.5) * 0.5) * 0.9;
+        l.colour *= float3(0.86, 0.80, 0.70) * (0.8 + 0.35 * wide.g);
+        l.roughness = 0.95;
+    } else if (kind == kWire) { // diamonds of wire
+        float2 g = float2(at.x + at.y, at.x - at.y) / 0.085, d = abs(frac(g) - 0.5) * 0.085;
+        float w = max(q.pixel, 0.0011), there = saturate((0.0014 + w - (0.0425 - max(d.x, d.y))) / w) * saturate(0.0030 / w);
+        cut = max(there, at.y < 0.03 ? 1 : 0) < max(noise, 0.02);
+        l.colour = 0.42;
+        l.roughness = 0.45;
+        o.metal = 0.6;
     } else if (kind == kKerb) {
         l = lay(T_CONCRETE, T_CONCRETE_N, q, 1.6, bumps);
         float x = abs(frac(at.x) - 0.5);
@@ -154,6 +181,8 @@ void psShadow(float4 position : SV_Position, float2 at : PLACE, nointerpolation 
     float2 bend, w = max(abs(ddx(at)), abs(ddy(at)));
     if (int(look.x + 0.5) == kBars) {
         if (railing(at, look.y, max(w.x, w.y), bend) < 0.4 + 0.2 * ditherNoise(position.xy)) discard;
+    } else if (int(look.x + 0.5) == kWire) {
+        if (ditherNoise(position.xy) > 0.10) discard;
     } else if (int(look.x + 0.5) == kPanes) {
         if (at.y < 0.96 && at.y > 0.05 && ditherNoise(position.xy) < 0.55) discard;
     }
@@ -169,6 +198,7 @@ float4 psLit(WorldVertex i) : SV_Target {
     float3 n = normalize(i.normal), c = i.colour.rgb * i.colour.rgb * 0.7;
     if (dot(n, vEye - i.world) < 0) n = -n;
     if (kind == kPanes) c = 0.12;
+    if (kind == kWire) discard;
     if (kind == kLamp) return float4(float3(1.0, 0.72, 0.40) * 5, 1);
     float2 bend;
     if (kind == kBars && railing(i.uv.xy, c, 0.03, bend) < 0.5) discard;

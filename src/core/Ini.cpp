@@ -68,6 +68,13 @@ float Ini::number(const std::string& section, const std::string& name, float oth
 }
 int Ini::integer(const std::string& section, const std::string& name, int otherwise) const { return int(number(section, name, float(otherwise))); }
 bool Ini::flag(const std::string& section, const std::string& name, bool otherwise) const { return number(section, name, otherwise ? 1.0f : 0.0f) != 0; }
+std::vector<std::string> Ini::names(const std::string& section) const {
+    std::vector<std::string> r;
+    if (auto s = m_sections.find(section); s != m_sections.end())
+        for (auto& [name, value] : s->second) r.push_back(name);
+    return r;
+}
+
 std::vector<float> Ini::numbers(const std::string& section, const std::string& name) const {
     std::vector<float> out;
     const std::string* v = find(section, name);

@@ -503,6 +503,8 @@ void buildings(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>
                     if (inside(p, (i - L.m) * L.st, (j - L.m) * L.st)) c.solid[j * L.N + i] = 1;
         }
     }
+    std::unordered_map<uint32_t, const BldTile::Paint*> known; // houses whose colours are on the map
+    for (const BldTile::Paint& q : B.paint) known[q.house] = &q;
     for (uint32_t k = 0; k < B.n; k++) {
         uint32_t o0 = B.off[k], o1 = B.off[k + 1];
         if (o1 - o0 < 3) continue;
@@ -547,6 +549,9 @@ void buildings(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>
         uint8_t col[4] = {pc[0], pc[1], pc[2], 255};
         if (sty != 2)
             for (int q = 0; q < 3; q++) col[q] = (uint8_t)clampf(col[q] * (.93f + .12f * ((s >> (8 + q)) & 15) / 15.f), 0, 255);
+        const auto real = known.find(k);
+        const BldTile::Paint* own = real == known.end() ? nullptr : real->second;
+        if (own && own->wall[0] + own->wall[1] + own->wall[2] > 90) memcpy(col, own->wall, 3);
         Obb ob = obb(p);
         if (use == 11) {
             static const uint8_t PW[4] = {60, 170, 200, 255}, RM[4] = {226, 220, 206, 255};
@@ -581,6 +586,7 @@ void buildings(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>
             tl[1] = 116;
             tl[2] = 112;
         }
+        if (own && own->roof[0] + own->roof[1] + own->roof[2] > 90 && rf >= 2) memcpy(tl, own->roof, 3);
         if (use == 9 && std::any_of(L.stations.begin(), L.stations.end(), [&](const Station& o) { return std::hypot(o.q.x - cx, o.q.z - cz) < 16; })) continue; // the station has a roof of its own
         if (use == 9) {
             uint8_t RC[4] = {196, 196, 194, 255};
@@ -635,7 +641,7 @@ void buildings(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>
         for (size_t i = 0; i < n; i++) {
             V2 q = p[i], r = p[(i + 1) % n];
             float l = std::hypot(r.x - q.x, r.y - q.y);
-            bool real = false;
+            bool real_ = false;
             if (!lod && code != 12 && l > 1.4f) {
                 float ux = (r.x - q.x) / l, uz = (r.y - q.y) / l;
                 int free = 0;
@@ -644,13 +650,13 @@ void buildings(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>
                     int ii = (int)std::floor(px / L.st + L.m + .5f), jj = (int)std::floor(pz / L.st + L.m + .5f);
                     if (ii < 0 || jj < 0 || ii >= L.N || jj >= L.N || !c.solid[jj * L.N + ii]) free++;
                 }
-                real = free > 0;
-                if (real) {
+                real_ = free > 0;
+                if (real_) {
                     fronts(c, q, r, l, g, wt, code, shop, fl, (int)seed);
                     c.fronts.push_back({q, r, g, code, (int)seed, shop});
                 }
             }
-            wall(c.wall, q, r, y0 - .6f, wt + pw, g, col, cd, seed, real);
+            wall(c.wall, q, r, y0 - .6f, wt + pw, g, col, cd, seed, real_);
             if (lod) continue;
             colq(c, {r.x, y0 - .6f, r.y}, {q.x, y0 - .6f, q.y}, {q.x, wt, q.y}, {r.x, wt, r.y});
             if (code == 1 || code == 5 || (code == 0 && fl == 2) || (code == 3 && fl >= 2)) {
@@ -674,7 +680,7 @@ void buildings(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>
                     if (l < 60)
                         for (int f = f0; f < nf; f++)
                             balcony(c, A, D, g + (shop ? .9f : 0) + f * fh, dep, s + (uint32_t)i * 77, col,
-                                    code == 1 && street && (hash(s + f * 13 + i) % 5 < 2), f == nf - 1 && !setb);
+                                    code == 1 && (street ? hash(s + f * 13 + i) % 8 < (sty == 1 ? 5u : 3u) : hash(s + f * 13 + i) % 8 < 2), f == nf - 1 && !setb);
                 }
             }
             if (shop && code != 2 && lod == 0 && l > 5) {

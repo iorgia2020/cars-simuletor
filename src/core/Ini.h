@@ -18,6 +18,7 @@ public:
     int integer(const std::string& section, const std::string& name, int otherwise = 0) const;
     bool flag(const std::string& section, const std::string& name, bool otherwise = false) const;
     std::vector<float> numbers(const std::string& section, const std::string& name) const; // separated by spaces or commas
+    std::vector<std::string> names(const std::string& section) const;
 
     void set(const std::string& section, const std::string& name, const std::string& value);
     void set(const std::string& section, const std::string& name, float value);

@@ -437,6 +437,7 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
         WZ[k] = h / w;
     }
     houses.load(core, ox, oz, x0 - 32, x0 + (N - 1) * st + 32);
+    lay_grounds(core, size);
     if (fine && apron >= 0) find_stations(core, *this, E, size);
     auto pave = [&](float ax, float az, float bx, float bz, int edge, const std::function<float(float, float)>& distance) { // more ground that belongs to the road
         for (int j = std::max(0, (int)std::ceil((az - 3 - x0) / st)); j <= std::min(N - 1, (int)std::floor((bz + 3 - x0) / st)); j++)
@@ -583,6 +584,38 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
                 const float lz = (px - vx) * s + (pz - vz) * c - o->deep() * .5f;
                 const float own = 1 - sstep(1.5f, o->yard() + .8f, lz); // 1 at the building, 0 at the road
                 z[k] = mixf(z[k], o->y - .03f, own * (1 - sstep(.4f, 5.f, d)));
+            }
+    }
+    for (const Ground& g : grounds) { // sports grounds are level
+        if (g.kind < 21) continue;
+        for (int j = std::max(0, (int)std::ceil((g.z0 - 5 - x0) / st)); j <= std::min(N - 1, (int)std::floor((g.z1 + 5 - x0) / st)); j++)
+            for (int i = std::max(0, (int)std::ceil((g.x0 - 5 - x0) / st)); i <= std::min(N - 1, (int)std::floor((g.x1 + 5 - x0) / st)); i++) {
+                const int k = j * N + i;
+                if (ne[k] >= 0 && sd[k] < 1.f) continue;
+                const float x = x0 + i * st, y = x0 + j * st;
+                float best = 1e9f;
+                if (cover[k] == g.kind) best = 0;
+                else
+                    for (size_t a = 0, b = g.p.size() - 1; a < g.p.size(); b = a++) {
+                        const V2 &u = g.p[b], &v = g.p[a];
+                        const float dx = v.x - u.x, dz = v.y - u.y, l = dx * dx + dz * dz, t = l > 0 ? clampf(((x - u.x) * dx + (y - u.y) * dz) / l, 0, 1) : 0;
+                        best = std::min(best, std::hypot(x - u.x - dx * t, y - u.y - dz * t));
+                    }
+                if (best < 5) z[k] = mixf(z[k], g.y, (1 - sstep(1.f, 5.f, best)) * (ne[k] >= 0 ? sstep(1.f, 4.f, sd[k]) : 1.f));
+            }
+    }
+    sites.clear();
+    core->sites_near(ox + (double)x0, oz + (double)x0, ox + x0 + (N - 1) * (double)st, oz + x0 + (N - 1) * (double)st, sites);
+    for (const Site* o : sites) { // level ground below real buildings
+        if (!o->level) continue;
+        const float vx = (float)(o->x - ox), vz = (float)(o->z - oz), m1 = o->blend + 1;
+        for (int j = std::max(0, (int)std::ceil((vz + o->z0 - m1 - x0) / st)); j <= std::min(N - 1, (int)std::floor((vz + o->z1 + m1 - x0) / st)); j++)
+            for (int i = std::max(0, (int)std::ceil((vx + o->x0 - m1 - x0) / st)); i <= std::min(N - 1, (int)std::floor((vx + o->x1 + m1 - x0) / st)); i++) {
+                const int k = j * N + i;
+                const float d = o->distance(ox + (double)(x0 + i * st), oz + (double)(x0 + j * st));
+                if (d > o->blend || (ne[k] >= 0 && sd[k] < 1.f && d > -1.5f)) continue;
+                const float road = ne[k] >= 0 ? sstep(1.f, 4.f, sd[k]) : 1.f; // the street beside it keeps its height
+                z[k] = mixf(z[k], o->y - .04f, (1 - sstep(.2f, std::max(o->blend, .3f), d)) * (d < 0 ? 1.f : road));
             }
     }
     auto beside = [&](const Above& o) { // is the middle of the road on the ground outside of the bridge or tunnel?
@@ -811,6 +844,70 @@ static void strip(Cell& c, const Lat& L, const std::vector<Edge>& E, int ei, con
     }
 }
 
+// Paint of any shape on the ground: corners in order
+static void paint(Cell& c, const Lat& L, V3 p0, V3 p1, V3 p2, V3 p3, const uint8_t* col = WHITE) {
+    V3 q[4] = {p0, p1, p2, p3};
+    for (V3& v : q) v.y = L.bil(L.z, clampf(v.x, -14, c.size + 14.f), clampf(v.z, -14, c.size + 14.f)) + .009f;
+    if (cross(q[3] - q[0], q[1] - q[0]).y < 0 || cross(q[2] - q[0], q[1] - q[0]).y < 0) std::swap(q[1], q[3]);
+    qd(c.mark, q[0], q[1], q[2], q[3], col, .2f, 0, .8f, 1, 0, 0);
+}
+
+// Arrows as the Greek road code draws them, 5 m long; o: their foot, f: the way of the traffic, way: see Edge::turns
+static void arrow(Cell& c, const Lat& L, V3 o, V3 f, uint8_t way) {
+    const V3 r{-f.z, 0, f.x};
+    auto at = [&](float x, float y) { return o + r * x + f * y; };
+    auto quad4 = [&](float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3) { paint(c, L, at(x0, y0), at(x1, y1), at(x2, y2), at(x3, y3)); };
+    auto head = [&](float x, float y, float dx, float dy, float length, float half) { // a triangle, its tip at x + dx * length
+        quad4(x - dy * half, y + dx * half, x + dx * length * .5f - dy * half * .5f, y + dy * length * .5f + dx * half * .5f, x + dx * length, y + dy * length, x + dy * half, y - dx * half);
+    };
+    const float w = .075f;
+    const bool left = way & (1 | 8), right = way & (4 | 16), on = way & 2, back = way & 128, merge = way & (32 | 64);
+    if (merge && !left && !right) { // this lane ends
+        const float s = way & 32 ? -1.f : 1.f;
+        quad4(-w * 1.6f, 0, w * 1.6f, 0, s * .75f + w * 1.6f, 3.1f, s * .75f - w * 1.6f, 3.1f);
+        head(s * .75f, 3.1f, s * .24f, .97f, 1.7f, .42f);
+        return;
+    }
+    if (back && !on && !left && !right) {
+        quad4(-w + .35f, 0, w + .35f, 0, w + .35f, 3.2f, -w + .35f, 3.2f);
+        quad4(-.35f - w, 3.2f - 2 * w, .35f + w, 3.2f - 2 * w, .35f + w, 3.2f, -.35f - w, 3.2f);
+        quad4(-w - .35f, 2.1f, w - .35f, 2.1f, w - .35f, 3.2f, -w - .35f, 3.2f);
+        head(-.35f, 2.1f, 0, -1, 1.3f, .34f);
+        return;
+    }
+    const float top = on ? 3.3f : 2.75f;
+    quad4(-w, 0, w, 0, w, top, -w, top);
+    if (on || !(left || right)) head(0, top, 0, 1, 1.75f, .40f);
+    for (float s : {-1.f, 1.f}) {
+        if (!(s < 0 ? left : right)) continue;
+        const bool slight = !(way & (s < 0 ? 1 : 4));
+        const float y = on ? 1.5f : 2.6f;
+        if (slight) {
+            quad4(-w, y - .1f, w, y + .1f, s * .55f + w, y + .95f, s * .55f - w, y + .75f);
+            head(s * .5f, y + .8f, s * .62f, .78f, 1.1f, .34f);
+        } else {
+            quad4(0, y - w * 1.6f, 0, y + w * 1.6f, s * .42f, y + .16f + w * 1.6f, s * .42f, y + .16f - w * 1.6f);
+            head(s * .42f, y + .16f, s, 0, .72f, .62f);
+        }
+    }
+}
+
+// Do other roads cross at this end of the road?
+static bool crossing(const std::vector<Edge>& E, int ei, bool end) {
+    const Edge& e = E[ei];
+    if (e.p.size() < 2) return false;
+    const uint32_t node = end ? e.b : e.a;
+    const V3 d = end ? e.p.back() - e.p[e.p.size() - 2] : e.p.front() - e.p[1];
+    const float l = std::max(std::hypot(d.x, d.z), 1e-4f);
+    for (int i = 0; i < (int)E.size(); i++) {
+        const Edge& g = E[i];
+        if (i == ei || g.cls > TERTIARY || g.p.size() < 2 || (g.a != node && g.b != node)) continue;
+        const V3 q = g.a == node ? g.p[1] - g.p[0] : g.p[g.p.size() - 2] - g.p.back();
+        if (std::fabs(d.x * q.x + d.z * q.z) < .77f * l * std::max(std::hypot(q.x, q.z), 1e-4f)) return true;
+    }
+    return false;
+}
+
 static void markings(Cell& c, const Lat& L, const std::vector<Edge>& E, int ei, const Line& l, bool deck, int lod) {
     const Edge& e = E[ei];
     if (e.cls == RUNWAY) {
@@ -830,74 +927,79 @@ static void markings(Cell& c, const Lat& L, const std::vector<Edge>& E, int ei, 
             }
         return;
     }
-    if (e.cls > TERTIARY && !(e.cls <= RESID && (e.fl & F_ONEWAY) && e.hw > 3.2f)) return;
-    if (e.fl & F_UNPAVED || (e.fl & F_TOLL && e.cls > RESID)) return;
-    float hw = e.hw;
-    bool one = e.fl & F_ONEWAY, rev = e.fl & F_REVERSE, urb = e.fl & F_URBAN;
-    float A = 0, B = e.len_;
-    float lw = e.cls <= TRUNK ? .16f : .12f;
+    if (e.cls > RESID || e.fl & (F_UNPAVED | F_DRIVE | F_STONES) || (e.bare && e.cls > PRIMARY)) return;
+    if (e.fl & F_TOLL && e.cls > RESID) return;
+    const LanePlan p = lane_plan(e);
+    const bool one = e.fl & F_ONEWAY, rev = e.fl & F_REVERSE, urb = e.fl & F_URBAN, link = e.fl & F_LINK;
+    const float A = 0, B = e.len_;
+    const int n = p.n[0] + p.n[1];
+    if (e.cls > TERTIARY && (n < 2 || (!one && n < 3))) return; // small streets have no lines
+    float lw = e.cls <= TRUNK ? .15f : .12f;
     if (lod) lw *= 1.7f;
     if (e.fl & F_TOLL) { // before a toll station the lanes are free
-        for (float s : {-1.f, 1.f}) strip(c, L, E, ei, l, s * (hw - .4f), lw, 1, 0, deck, A, B);
+        for (float s : {-1.f, 1.f}) strip(c, L, E, ei, l, s * (e.hw - .4f), lw, 1, 0, deck, A, B);
         return;
     }
-    if (e.cls == MOTORWAY && one) {
-        if (e.fl & F_LINK || hw < 4.5f) {
-            strip(c, L, E, ei, l, -(hw - .5f), lw, 1, 0, deck, A, B);
-            strip(c, L, E, ei, l, hw - .5f, lw, 1, 0, deck, A, B);
-            return;
+    // Before a junction the lines between lanes are solid: nobody changes the lane there any more
+    const bool lines = !lod && e.cls <= SECONDARY && !(e.cls == MOTORWAY && !link);
+    const float ahead = lines && p.n[0] > 1 && crossing(E, ei, true) ? std::min(22.f, B * .45f) : 0, behind = lines && p.n[1] > 1 && crossing(E, ei, false) ? std::min(22.f, B * .45f) : 0;
+    const float dash = e.cls == MOTORWAY && !link ? 6.f : (urb ? 3.f : 4.5f), gap = e.cls == MOTORWAY && !link ? 12.f : (urb ? 4.5f : 7.5f);
+    for (int way = 0; way < 2; way++)
+        for (int k = 1; k < p.n[way]; k++) {
+            const float o = way ? p.edge[0] + p.width * k : p.edge[1] - p.width * k, a = way ? behind : 0, b = way ? B : B - ahead;
+            strip(c, L, E, ei, l, o, lw, dash, gap, deck, a, b);
+            if (way ? behind > 0 : ahead > 0) strip(c, L, E, ei, l, o, lw, 1, 0, deck, way ? 0 : B - ahead, way ? behind : B);
         }
-        float sg = rev ? -1.f : 1.f;
-        float x = -hw + .8f;
-        strip(c, L, E, ei, l, x * sg, lw, 1, 0, deck, A, B);
-        int n = std::max(1, (int)std::floor((2 * hw - 1.4f) / 3.75f));
-        if (2 * hw - .8f - n * 3.75f < 1.2f && n > 2) n--;
-        for (int k = 1; k < n; k++) strip(c, L, E, ei, l, (x + 3.75f * k) * sg, lw, 6, 12, deck, A, B);
-        strip(c, L, E, ei, l, (x + 3.75f * n) * sg, lw * 1.35f, 1, 0, deck, A, B);
-        return;
+    if (e.cls <= TRUNK || (!urb && e.cls <= SECONDARY)) { // borders of the lanes
+        const float right = one && e.cls == MOTORWAY && !link ? 1.35f : 1.f;
+        strip(c, L, E, ei, l, p.edge[0], lw * (one && rev ? right : 1.f), 1, 0, deck, A, B);
+        strip(c, L, E, ei, l, p.edge[1], lw * (one && !rev ? right : 1.f), 1, 0, deck, A, B);
     }
-    if (one) {
-        int n = std::max(1, (int)std::floor((2 * hw - .4f) / 3.1f));
-        for (int k = 1; k < n; k++) strip(c, L, E, ei, l, -hw + 2 * hw * k / n, lw, 3, 4.5f, deck, A, B);
-        if (e.cls <= PRIMARY && !urb) {
-            strip(c, L, E, ei, l, -(hw - .35f), lw, 1, 0, deck, A, B);
-            strip(c, L, E, ei, l, hw - .35f, lw, 1, 0, deck, A, B);
+    if (!lod && !deck && !(e.fl & F_ROUND)) // where the lanes go
+        for (int way = 0; way < 2; way++) {
+            const int m = e.turnLanes[way];
+            if (!m || m != p.n[way]) continue;
+            for (int turn = 0; turn < 2; turn++) {
+                const float s = turn ? B - 45.f : B - 9.f; // from the start of the road in the direction of travel to the foot of the arrow
+                if (s < (turn ? 8.f : 1.f)) break;
+                const float at = way ? B - s : s;
+                size_t q = (size_t)(std::upper_bound(l.s.begin(), l.s.end(), at) - l.s.begin());
+                q = std::min(std::max<size_t>(q, 1), l.s.size() - 1);
+                const float t = clampf((at - l.s[q - 1]) / std::max(l.s[q] - l.s[q - 1], 1e-3f), 0, 1);
+                const V3 mid = l.p[q - 1] + (l.p[q] - l.p[q - 1]) * t, side = l.n[q];
+                if (!own(c, mid) || L.bil(L.jn, mid.x, mid.z) > .3f) continue;
+                const V3 f = V3{side.z, 0, -side.x} * (way ? -1.f : 1.f);
+                for (int k = 0; k < m; k++) // turns are written from left to right
+                    if (e.turns[way][k]) arrow(c, L, mid + side * p.centre(way, m - 1 - k), f, e.turns[way][k]);
+            }
         }
+    if (one || !n || e.hw < 2.5f || (e.fl & F_ROUND)) return;
+    // Between the two directions
+    if (n > 2 || (urb && e.cls <= PRIMARY && n == 2 && p.width > 3.6f)) { // two solid lines
+        for (float s : {-1.f, 1.f}) strip(c, L, E, ei, l, p.middle + s * .14f, lw, 1, 0, deck, A, B);
         return;
     }
-    if (hw < 2.7f || e.fl & F_ROUND) return;
-    bool edgel = !urb && e.cls <= SECONDARY;
-    float eo = e.cls <= TRUNK ? hw - 1.0f : hw - .35f;
-    if (edgel) {
-        strip(c, L, E, ei, l, -eo, lw, 1, 0, deck, A, B);
-        strip(c, L, E, ei, l, eo, lw, 1, 0, deck, A, B);
-    }
-    if (hw > 6.2f) {
-        for (float s : {-1.f, 1.f}) {
-            strip(c, L, E, ei, l, s * .14f, lw, 1, 0, deck, A, B);
-            strip(c, L, E, ei, l, s * hw * .5f, lw, 3, 4.5f, deck, A, B);
-        }
-        return;
-    }
-    // centre line: solid on bends and crests, broken elsewhere
-    size_t n = l.p.size();
-    std::vector<char> sol(n, 0);
-    for (size_t q = 1; q + 1 < n; q++) {
+    // solid on bends, crests and before junctions, broken elsewhere
+    const size_t count = l.p.size();
+    std::vector<char> sol(count, 0);
+    for (size_t q = 1; q + 1 < count; q++) {
         float cr = std::fabs(l.n[q + 1].x * l.n[q - 1].z - l.n[q + 1].z * l.n[q - 1].x), ds = l.s[q + 1] - l.s[q - 1];
-        float g0 = (l.p[q].y - l.p[q - 1].y) / std::max(l.s[q] - l.s[q - 1], .1f),
-              g1 = (l.p[q + 1].y - l.p[q].y) / std::max(l.s[q + 1] - l.s[q], .1f);
-        if (cr / ds > 1 / 230.f || g0 - g1 > .012f)
+        float g0 = (l.p[q].y - l.p[q - 1].y) / std::max(l.s[q] - l.s[q - 1], .1f), g1 = (l.p[q + 1].y - l.p[q].y) / std::max(l.s[q + 1] - l.s[q], .1f);
+        if (!urb && (cr / ds > 1 / 230.f || g0 - g1 > .012f))
             for (int d = -9; d <= 9; d++) {
                 int r = (int)q + d;
-                if (r >= 0 && r < (int)n) sol[r] = 1;
+                if (r >= 0 && r < (int)count) sol[r] = 1;
             }
     }
-    for (size_t q = 0; q < n;) {
+    if (!lod && e.cls <= TERTIARY)
+        for (int end = 0; end < 2; end++)
+            if (crossing(E, ei, end))
+                for (size_t q = 0; q < count; q++)
+                    if ((end ? B - l.s[q] : l.s[q]) < std::min(18.f, B * .4f)) sol[q] = 1;
+    for (size_t q = 0; q < count;) {
         size_t r = q;
-        while (r + 1 < n && sol[r + 1] == sol[q]) r++;
-        float a = q ? l.s[q - 1] + .001f : 0, b = l.s[r];
-        if (q) a = l.s[q - 1];
-        strip(c, L, E, ei, l, 0, lw, sol[q] && !urb ? 1.f : (urb ? 3.f : 4.5f), sol[q] && !urb ? 0.f : (urb ? 4.f : 7.5f), deck, a, b);
+        while (r + 1 < count && sol[r + 1] == sol[q]) r++;
+        strip(c, L, E, ei, l, p.middle, lw, sol[q] ? 1.f : (urb ? 3.f : 4.5f), sol[q] ? 0.f : (urb ? 4.5f : 7.5f), deck, q ? l.s[q - 1] : 0, l.s[r]);
         q = r + 1;
     }
 }
@@ -1177,9 +1279,12 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
     Bld b(c, L);
     auto raise = [&](int k) -> float {
         int e = L.ne[k];
-        if (e < 0 || lod) return 0;
+        if (lod) return 0;
+        if (e < 0) return !L.cover.empty() && L.cover[k] >= 14 ? .13f : 0.f;
         const Edge& g = E[e];
-        float sw = walk(g);
+        if (median(g, L.lat[k]) && L.sd[k] < 9) return .14f;
+        if (!L.cover.empty() && L.cover[k] >= 14) return .13f;
+        float sw = walk(g, L.lat[k]);
         if (sw <= 0 || L.sd[k] < -1.5f) return sw > 0 ? .13f : 0.f;
         return .13f * (1 - sstep(sw + 1.f, sw + 3.5f, L.sd[k]));
     };
@@ -1219,18 +1324,20 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
         q[2] = e >= 0 && E[e].p.empty() ? 0 : (uint8_t)(255 * (1 - clampf(L.jn[k], 0, 1))); // no wheel tracks on parking areas
         q[3] = 255;
     };
+    const int region = core->style[std::min(std::max((int)std::floor((double)c.oz / T) - J0, 0), NJ - 1) * NI + std::min(std::max((int)std::floor((double)c.ox / T) - I0, 0), NI - 1)];
+    const uint8_t city = region == 1 || region == 8 ? 255 : (region == 2 ? 100 : (region == 3 ? 85 : 0)); // for the shader of the ground: blocks of flats, bare islands
     auto gval = [&](int k, float* o) {
         int e = L.ne[k];
         o[0] = std::min(L.sd[k], 60.f);
-        o[1] = e >= 0 ? walk(E[e]) : 0;
+        o[1] = e >= 0 ? walk(E[e], L.lat[k]) : 0;
+        if (const int v = L.cover.empty() ? 0 : L.cover[k]; v >= 14 && v != 17 && v != 18 && v != 19 && v != 21) o[1] = 40.f + 10 * (v <= 16 ? v - 14 : v - 19); // 40 slabs 50 marble 60 cobbles 70 courts 80 tennis
+        if (int between = e >= 0 && L.sd[k] < 9 ? median(E[e], L.lat[k]) : 0) o[1] = between == 1 ? 3.f : -2.f; // slabs, or earth and plants inside a kerb
         o[2] = e >= 0 && E[e].fl & F_URBAN ? 1.f : 0.f;
     };
-    const uint8_t city = (core->style[std::min(std::max((int)std::floor((double)c.oz / T) - J0, 0), NJ - 1) * NI +
-                                      std::min(std::max((int)std::floor((double)c.ox / T) - I0, 0), NI - 1)] == 1 ||
-                          core->style[std::min(std::max((int)std::floor((double)c.oz / T) - J0, 0), NJ - 1) * NI +
-                                      std::min(std::max((int)std::floor((double)c.ox / T) - I0, 0), NI - 1)] == 8)
-                             ? 255
-                             : 0;
+    auto gcol = [&](int k, float town, uint8_t* q) { // colour.b: paved, colour.a: 60 beaten earth, 140 park, 255 lawn; the kind of the pavement is in its width
+        const int v = L.cover.empty() ? 0 : L.cover[k];
+        q[0] = (uint8_t)(town * 255), q[1] = city, q[2] = v >= 14 && v <= 16 ? 255 : (v >= 22 ? 255 : 0), q[3] = v == 17 || v == 21 ? 255 : (v == 19 ? 140 : (v == 18 ? 60 : 0));
+    };
     auto gvert = [&](int k) {
         if (b.gv[k] < 0) {
             b.gv[k] = (int)c.ground.nv();
@@ -1239,7 +1346,8 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
             if (L.hole[k] & 2) p.y -= .22f; /* under the first metres of a bridge deck */
             float o[3];
             gval(k, o);
-            uint8_t q[4] = {(uint8_t)(o[2] * 255), city, 0, 255};
+            uint8_t q[4];
+            gcol(k, o[2], q);
             vert(c.ground, p, L.normal(k % N, k / N), o[0], o[1], q, L.wsd[k], 0);
         }
         return b.gv[k];
@@ -1250,7 +1358,7 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
             uint8_t q[4];
             rcol(k, q);
             int e = L.ne[k];
-            vert(c.road, pos(k), L.normal(k % N, k / N), L.lat[k], e >= 0 ? E[e].half(L.al[k]) : 3, q, L.sd[k], e < 0 ? -1.f : (walk(E[e]) > 0 ? L.al[k] : -1.f - L.al[k]));
+            vert(c.road, pos(k), L.normal(k % N, k / N), L.lat[k], e >= 0 ? E[e].half(L.al[k]) : 3, q, L.sd[k], e < 0 ? -1.f : (walk(E[e], L.lat[k]) > 0 || median(E[e], L.lat[k]) ? L.al[k] : -1.f - L.al[k]));
         }
         return b.rv[k];
     };
@@ -1286,13 +1394,14 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
             rcol(in, q);
             int e = L.ne[in];
             float hw = e >= 0 ? E[e].half(L.al[in]) : 3;
-            vert(c.road, p, n, L.lat[in] > 0 ? hw : -hw, hw, q, 0, e < 0 ? -1.f : (walk(E[e]) > 0 ? L.al[in] : -1.f - L.al[in]));
+            vert(c.road, p, n, L.lat[in] > 0 ? hw : -hw, hw, q, 0, e < 0 ? -1.f : (walk(E[e], L.lat[in]) > 0 || median(E[e], L.lat[in]) ? L.al[in] : -1.f - L.al[in]));
         } else {
             tab[id] = (int)c.ground.nv();
             float o[3], w[3];
             gval(a, o);
             gval(d, w);
-            uint8_t q[4] = {(uint8_t)(mixf(o[2], w[2], t) * 255), city, 0, 255};
+            uint8_t q[4];
+            gcol(L.sd[a] < 0 ? d : a, mixf(o[2], w[2], t), q);
             p.y += mixf(rz[a], rz[d], t);
             vert(c.ground, p, n, 0, L.sd[a] < 0 ? w[1] : o[1], q, mixf(L.wsd[a], L.wsd[d], t), 0);
         }
@@ -1327,7 +1436,7 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                     } else {
                         float g[3];
                         gval(k, g);
-                        col[0] = (uint8_t)(g[2] * 255), col[1] = city, col[2] = 0, col[3] = 255;
+                        gcol(k, g[2], col);
                         c.ground.i.push_back((int)c.ground.nv());
                         vert(c.ground, o[w], {0, 1, 0}, std::max(g[0], 0.f), g[1], col, L.wsd[k], 0);
                     }
@@ -1346,7 +1455,8 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                         if (w == up) o[w].y = low;
                         float g[3];
                         gval(k, g);
-                        const uint8_t col[4] = {(uint8_t)(g[2] * 255), city, 0, 255};
+                        uint8_t col[4];
+                        gcol(k, g[2], col);
                         c.ground.i.push_back((int)c.ground.nv());
                         vert(c.ground, o[w], {0, 1, 0}, std::max(g[0], 0.f), g[1], col, L.wsd[k], 0);
                     }
@@ -1647,12 +1757,14 @@ std::shared_ptr<Cell> Core::build(int lod, int ci, int cj, int flags) const {
         c.n = c.size / (int)st + 1;
         surface(c, this, L, E, lod);
         furniture(c, this, L, E, lod);
-        if (!lod) parking_areas(c, L, E);
+        if (!lod) parking_areas(c, L, E), sports(c, L);
         if (flags & 1) buildings(c, this, L, E, lod);
         if (flags & 2) scatter(c, this, L, E, lod);
         if (flags & 4) points(c, this, L, E, lod);
+        if (flags & 4) lines(c, this, L, E, lod);
         landmarks(c);
         if (lod <= 1) clear_venues(c, L);
+        clear_sites(c, this);
         if (lod) {
             c.raise.clear();
             c.sd.clear();
@@ -1661,6 +1773,7 @@ std::shared_ptr<Cell> Core::build(int lod, int ci, int cj, int flags) const {
     }
     distant(c, this, lod, ci, cj, flags);
     landmarks(c);
+    if (lod == 2) clear_sites(c, this);
     return C;
 }
 } // namespace gr

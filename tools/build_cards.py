@@ -1,0 +1,517 @@
+"""Pictures of the parts for the cards of the workshop: the real models of the game under studio lamps, on a clear background.
+Writes assets/textures/tune_cards.png and game/data/ui/tune_cards.ini. usage: build_cards.py [name ...]  (with names: single pictures into out/cards)"""
+import os
+import re
+import struct
+import sys
+
+import numba as nb
+import numpy as np
+from PIL import Image
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import meshkit as mk  # noqa: E402
+import raytrace as rt  # noqa: E402
+
+CARS = os.path.join(ROOT, 'game', 'data', 'cars')
+MAT = {m: i for i, m in enumerate(re.findall(r'^CAR_MATERIAL\((\w+)\)', open(os.path.join(ROOT, 'shaders', 'carmaterials.inc')).read(), re.M))}
+VERTEX = np.dtype([('p', '<f4', 3), ('n', '<i2', 2), ('c', 'u1', 4), ('a', '<f4', 2), ('b', '<f4', 2)])
+CELL = 256
+# colour (linear), metal, roughness, clear coat, light of its own
+LOOK = dict(PAINT=(0.50, 0.012, 0.012, 0.25, 0.32, 1, 0), GLOSS=(0.010, 0.010, 0.011, 0, 0.25, 1, 0), CARBON=(0.030, 0.031, 0.034, 0.3, 0.38, 1, 0), PLASTIC=(0.030, 0.030, 0.032, 0, 0.6, 0, 0), RUBBER=(0.018, 0.018, 0.018, 0, 0.7, 0, 0),
+            TYRE=(0.022, 0.022, 0.023, 0, 0.75, 0, 0), RIM=(0.34, 0.35, 0.37, 0.9, 0.24, 0.6, 0), DISC=(0.42, 0.42, 0.42, 1, 0.28, 0, 0), CALIPER=(0.52, 0.02, 0.015, 0, 0.3, 1, 0), EXHAUST=(0.62, 0.60, 0.57, 1, 0.16, 0, 0),
+            CHROME=(0.75, 0.75, 0.76, 1, 0.06, 0, 0), SEAT=(0.30, 0.045, 0.03, 0, 0.5, 0, 0), LEATHER=(0.026, 0.026, 0.028, 0, 0.5, 0, 0), CLOTH=(0.10, 0.10, 0.11, 0, 0.9, 0, 0), CARPET=(0.03, 0.03, 0.03, 0, 1, 0, 0), TRIM=(0.035, 0.036, 0.038, 0, 0.45, 0, 0),
+            ALU=(0.60, 0.61, 0.62, 1, 0.30, 0, 0), BELT=(0.03, 0.03, 0.03, 0, 0.8, 0, 0), PIPING=(0.5, 0.5, 0.5, 0, 0.6, 0, 0), SYMBOL=(0.8, 0.8, 0.8, 0, 0.6, 0, 0), PEDAL=(0.5, 0.5, 0.5, 1, 0.4, 0, 0), BADGE=(0.7, 0.7, 0.72, 0.6, 0.2, 1, 0),
+            MIRROR=(0.8, 0.8, 0.8, 1, 0.02, 0, 0), LED_DAY=(0.9, 0.9, 1.0, 0, 0.3, 0, 1.2), LED_LOW=(0.7, 0.7, 0.75, 0.5, 0.1, 0, 0), LED_HIGH=(0.7, 0.7, 0.75, 0.5, 0.1, 0, 0), LAMP_INSIDE=(0.02, 0.02, 0.02, 0, 0.3, 0, 0), LAMP_REAR=(0.5, 0.01, 0.01, 0, 0.15, 1, 0.1),
+            LAMP_THIRD=(0.4, 0.01, 0.01, 0, 0.2, 1, 0), LAMP_TURN=(0.7, 0.3, 0.02, 0, 0.2, 1, 0), LAMP_REVERSE=(0.7, 0.7, 0.7, 0, 0.2, 1, 0), REFLECTOR=(0.4, 0.02, 0.02, 0, 0.2, 1, 0), WINDSCREEN=(0.012, 0.014, 0.016, 0, 0.03, 1, 0), WINDOW=(0.010, 0.012, 0.014, 0, 0.03, 1, 0),
+            HEADGLASS=(0.10, 0.11, 0.12, 0, 0.04, 1, 0), REARGLASS=(0.20, 0.01, 0.01, 0, 0.06, 1, 0),
+            STEEL=(0.46, 0.46, 0.47, 1, 0.34, 0, 0), IRON=(0.20, 0.195, 0.19, 1, 0.5, 0, 0), RED=(0.55, 0.018, 0.014, 0, 0.3, 1, 0), BLUE=(0.02, 0.10, 0.50, 0, 0.3, 1, 0), YELLOW=(0.75, 0.45, 0.02, 0, 0.35, 1, 0), BLACK=(0.02, 0.02, 0.022, 0, 0.4, 1, 0),
+            GOLD=(0.80, 0.52, 0.20, 1, 0.25, 0, 0), GREEN=(0.02, 0.30, 0.08, 0, 0.4, 1, 0), GLOW=(0.10, 0.62, 1.0, 0, 0.5, 0, 2.2), HOT=(1.0, 0.45, 0.10, 0, 0.5, 0, 2.0), WHITE=(0.75, 0.75, 0.74, 0, 0.4, 0.5, 0))
+KINDS = list(LOOK)
+TABLE = np.array([LOOK[k] for k in KINDS], np.float32)
+OF = {k: i for i, k in enumerate(KINDS)}
+CARMAT = np.array([OF.get(m, OF['TRIM']) for m in MAT], np.int64)
+
+
+def undo_octahedral(n):
+    n = n.astype(np.float64) / 32767
+    z = 1 - np.abs(n).sum(1)
+    x = np.where(z < 0, (1 - np.abs(n[:, 1])) * np.where(n[:, 0] < 0, -1, 1), n[:, 0])
+    y = np.where(z < 0, (1 - np.abs(n[:, 0])) * np.where(n[:, 1] < 0, -1, 1), n[:, 1])
+    v = np.stack([x, y, z], 1)
+    return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
+
+
+class Scene:
+    def __init__(self):
+        self.t, self.n, self.m = [], [], []
+
+    def add(self, tri, nor, mat):
+        self.t.append(np.asarray(tri, np.float32)), self.n.append(np.asarray(nor, np.float32)), self.m.append(np.asarray(mat, np.int64))
+        return self
+
+    def part(self, car, file, *names, only=None, swap=None, where=None, at=(0, 0, 0)):
+        """Pieces of a car's model; only: materials that are kept, swap: {material: other}, where: function of the middles"""
+        b = open(os.path.join(CARS, car, file), 'rb').read()
+        _, _, n, nv, ni = struct.unpack('<5I', b[:20])
+        v = np.frombuffer(b, VERTEX, nv, 20 + n * 152)
+        i = np.frombuffer(b, '<u4', ni, 20 + n * 152 + nv * 36)
+        for k in range(n):
+            r = b[20 + k * 152:20 + (k + 1) * 152]
+            if r[:48].split(b'\0')[0].decode() not in names:
+                continue
+            fi, ci, fv, cv = struct.unpack('<4I', r[96:112])
+            t = i[fi:fi + ci].reshape(-1, 3).astype(np.int64) + fv
+            m = CARMAT[np.minimum(v['c'][t[:, 0], 1], len(CARMAT) - 1)]
+            keep = np.ones(len(t), bool)
+            if only:
+                keep &= np.isin(m, [OF[o] for o in only])
+            if where is not None:
+                keep &= where(v['p'][t].mean(1))
+            for a, c in (swap or {}).items():
+                m = np.where(m == OF[a], OF[c], m)
+            t, m = t[keep], m[keep]
+            self.add(v['p'][t] + np.asarray(at, np.float32), undo_octahedral(v['n'][t.ravel()]).reshape(-1, 3, 3), m)
+        return self
+
+    def kit(self, k, kind, at=(0, 0, 0), rot=None):
+        p, n, _, _, _, t = k.arrays()
+        r = np.eye(3) if rot is None else rot
+        p, n = p @ r.T + np.asarray(at, float), n @ r.T
+        return self.add(p[t], n[t], np.full(len(t), OF[kind]))
+
+    def done(self):
+        return np.concatenate(self.t), np.concatenate(self.n), np.concatenate(self.m)
+
+
+@nb.njit(fastmath=True)
+def studio(d0, d1, d2):  # the lamps around the thing
+    g = 0.5 * (d1 + 1)
+    r = 0.035 + 0.16 * g * g
+    c0, c1, c2 = r, r * 1.03, r * 1.10
+    for x, y, z, edge, power, a, b, c in ((0.1, 0.96, 0.25, 0.74, 3.4, 1.0, 0.99, 0.97), (-0.80, 0.36, 0.48, 0.90, 7.0, 1.0, 0.96, 0.90), (0.86, 0.22, -0.46, 0.93, 9.0, 0.72, 0.86, 1.0), (0.55, 0.18, 0.81, 0.965, 3.2, 1.0, 0.98, 0.95), (-0.5, 0.1, -0.86, 0.95, 5.0, 1.0, 0.70, 0.55)):
+        t = d0 * x + d1 * y + d2 * z
+        if t > edge:
+            s = min((t - edge) / 0.02, 1.0) * power
+            c0, c1, c2 = c0 + a * s, c1 + b * s, c2 + c * s
+    return c0, c1, c2
+
+
+@nb.njit(parallel=True, fastmath=True)
+def render(box, link, tri, nor, mat, table, eye, right, up, forward, size, spp, floor_, seed):
+    out = np.zeros((size, size, 4), np.float32)
+    for j in nb.prange(size):
+        np.random.seed(seed + j * 7919)
+        o, d = np.empty(3, np.float32), np.empty(3, np.float32)
+        for i in range(size):
+            R, G, B, A = 0.0, 0.0, 0.0, 0.0
+            for s in range(spp):
+                x, y = (i + np.random.random()) / size * 2 - 1, 1 - (j + np.random.random()) / size * 2
+                l = 0.0
+                for k in range(3):
+                    o[k] = eye[k]
+                    d[k] = forward[k] + right[k] * x + up[k] * y
+                    l += d[k] * d[k]
+                l = l ** 0.5
+                for k in range(3):
+                    d[k] /= l
+                t0, t1, t2, a = 1.0, 1.0, 1.0, 0.0
+                r, g, b = 0.0, 0.0, 0.0
+                for bounce in range(5):
+                    t, w = rt.nearest(box, link, tri, o, d)
+                    if w < 0:
+                        if bounce == 0:
+                            if d[1] < -1e-3 and floor_ > -1e8:  # its shadow on the ground
+                                h = (floor_ - o[1]) / d[1]
+                                p0, p1, p2 = o[0] + d[0] * h, floor_ + 1e-4, o[2] + d[2] * h
+                                u, v = np.random.random(), np.random.random() * 6.2831853
+                                q = u ** 0.5
+                                o[0], o[1], o[2] = p0, p1, p2
+                                d[0], d[1], d[2] = q * np.cos(v), (1 - u) ** 0.5, q * np.sin(v)
+                                _, w = rt.nearest(box, link, tri, o, d)
+                                if w >= 0:
+                                    a = 0.62
+                            break
+                        e0, e1, e2 = studio(d[0], d[1], d[2])
+                        r, g, b = r + t0 * e0, g + t1 * e1, b + t2 * e2
+                        break
+                    a = 1.0
+                    T, N = tri[w], nor[w]
+                    p0, p1, p2 = o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t
+                    ax, ay, az = T[1, 0] - T[0, 0], T[1, 1] - T[0, 1], T[1, 2] - T[0, 2]
+                    bx, by, bz = T[2, 0] - T[0, 0], T[2, 1] - T[0, 1], T[2, 2] - T[0, 2]
+                    cx, cy, cz = p0 - T[0, 0], p1 - T[0, 1], p2 - T[0, 2]
+                    d00, d01, d11 = ax * ax + ay * ay + az * az, ax * bx + ay * by + az * bz, bx * bx + by * by + bz * bz
+                    d20, d21 = cx * ax + cy * ay + cz * az, cx * bx + cy * by + cz * bz
+                    den = max(d00 * d11 - d01 * d01, 1e-20)
+                    v = (d11 * d20 - d01 * d21) / den
+                    u = (d00 * d21 - d01 * d20) / den
+                    n0 = N[0, 0] * (1 - u - v) + N[1, 0] * v + N[2, 0] * u
+                    n1 = N[0, 1] * (1 - u - v) + N[1, 1] * v + N[2, 1] * u
+                    n2 = N[0, 2] * (1 - u - v) + N[1, 2] * v + N[2, 2] * u
+                    g0, g1, g2 = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+                    if g0 * d[0] + g1 * d[1] + g2 * d[2] > 0:
+                        g0, g1, g2 = -g0, -g1, -g2
+                    if n0 * g0 + n1 * g1 + n2 * g2 < 0:
+                        n0, n1, n2 = -n0, -n1, -n2
+                    l = max((n0 * n0 + n1 * n1 + n2 * n2) ** 0.5, 1e-9)
+                    n0, n1, n2 = n0 / l, n1 / l, n2 / l
+                    M = table[mat[w]]
+                    if M[6] > 0:
+                        r, g, b = r + t0 * M[0] * M[6], g + t1 * M[1] * M[6], b + t2 * M[2] * M[6]
+                    c = min(max(-(n0 * d[0] + n1 * d[1] + n2 * d[2]), 0.02), 1.0)
+                    f5 = (1 - c) ** 5
+                    coat = (0.04 + 0.96 * f5) * M[5]
+                    z = np.random.random()
+                    rough, spec = M[4], False
+                    if z < coat:
+                        rough, spec = 0.03, True
+                    else:
+                        z = (z - coat) / max(1 - coat, 1e-6)
+                        pm = M[3] if M[3] > 0.99 else M[3] + (1 - M[3]) * (0.04 + 0.96 * f5) * (1 - 0.7 * M[4])
+                        if z < pm:
+                            spec = True
+                            if M[3] > 0.05:
+                                k = f5 * (1 - M[4])
+                                t0, t1, t2 = t0 * (M[0] + (1 - M[0]) * k), t1 * (M[1] + (1 - M[1]) * k), t2 * (M[2] + (1 - M[2]) * k)
+                        else:
+                            t0, t1, t2 = t0 * M[0], t1 * M[1], t2 * M[2]
+                    q0, q1 = np.random.random(), np.random.random() * 6.2831853
+                    if spec:  # a mirror whose direction is a little uncertain
+                        al = rough * rough
+                        ct = ((1 - q0) / (1 + (al * al - 1) * q0)) ** 0.5
+                        st = max(1 - ct * ct, 0.0) ** 0.5
+                    else:
+                        st, ct = q0 ** 0.5, (1 - q0) ** 0.5
+                    sg = 1.0 if n2 >= 0 else -1.0
+                    aa = -1.0 / (sg + n2)
+                    bb = n0 * n1 * aa
+                    hx, hy = st * np.cos(q1), st * np.sin(q1)
+                    h0 = (1 + sg * n0 * n0 * aa) * hx + bb * hy + n0 * ct
+                    h1 = sg * bb * hx + (sg + n1 * n1 * aa) * hy + n1 * ct
+                    h2 = -sg * n0 * hx - n1 * hy + n2 * ct
+                    if spec:
+                        k = 2 * (d[0] * h0 + d[1] * h1 + d[2] * h2)
+                        h0, h1, h2 = d[0] - k * h0, d[1] - k * h1, d[2] - k * h2
+                        if h0 * n0 + h1 * n1 + h2 * n2 < 0:
+                            k = 2 * (h0 * n0 + h1 * n1 + h2 * n2)
+                            h0, h1, h2 = h0 - k * n0, h1 - k * n1, h2 - k * n2
+                    l = max((h0 * h0 + h1 * h1 + h2 * h2) ** 0.5, 1e-9)
+                    d[0], d[1], d[2] = h0 / l, h1 / l, h2 / l
+                    l = max((g0 * g0 + g1 * g1 + g2 * g2) ** 0.5, 1e-12)
+                    o[0], o[1], o[2] = p0 + g0 / l * 2e-4, p1 + g1 / l * 2e-4, p2 + g2 / l * 2e-4
+                    if t0 + t1 + t2 < 0.01:
+                        break
+                m = max(r, max(g, b))  # single very bright paths would leave dots
+                if m > 6:
+                    r, g, b = r * 6 / m, g * 6 / m, b * 6 / m
+                R, G, B, A = R + r, G + g, B + b, A + a
+            out[j, i, 0], out[j, i, 1], out[j, i, 2], out[j, i, 3] = R / spp, G / spp, B / spp, A / spp
+    return out
+
+
+def picture(scene, turn, pitch, fov=26, fill=0.90, spp=140, floor_=True, size=CELL, shift=(0, 0), focus=None):
+    """turn: degrees, 0 looks at the front (-z side), 90 at the right side; the whole thing fills the picture"""
+    t, n, m = scene.done()
+    if focus is not None:
+        lo, hi = np.array(focus[0], float), np.array(focus[1], float)
+    else:
+        lo, hi = t.reshape(-1, 3).min(0).astype(float), t.reshape(-1, 3).max(0).astype(float)
+    c = (lo + hi) / 2
+    a, e = np.radians(turn), np.radians(pitch)
+    back = np.array([np.sin(a) * np.cos(e), np.sin(e), -np.cos(a) * np.cos(e)])
+    f = -back
+    r = np.cross(f, [0, 1, 0])
+    r /= np.linalg.norm(r)
+    u = np.cross(r, f)
+    q = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]) - c
+    if focus is None:
+        s = t.reshape(-1, 3)[:: max(1, len(t) // 20000)].astype(float) - c
+        q = s
+    k = np.tan(np.radians(fov / 2))
+    dist = max((np.abs(q @ r) / k + q @ back).max(), (np.abs(q @ u) / k + q @ back).max()) / fill
+    # centred in the picture, not around the middle of the box
+    x, y = (q @ r) / (dist - q @ back) / k, (q @ u) / (dist - q @ back) / k
+    c = c + (r * (x.max() + x.min()) / 2 + u * (y.max() + y.min()) / 2) * k * dist
+    eye = c + back * dist
+    box, link, order = rt.build_bvh(t)
+    lift = float(t[..., 1].min()) if floor_ else -1e9
+    im = render(box, link, t[order], n[order], m[order], TABLE, eye.astype(np.float32), (r * k).astype(np.float32), (u * k).astype(np.float32), f.astype(np.float32), size, spp, lift, 11)
+    c, a = im[..., :3] / np.maximum(im[..., 3:], 1e-3), im[..., 3:]
+    c = c * 1.15
+    c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14)  # like the picture of the game
+    c = np.where(c < 0.0031308, c * 12.92, 1.055 * np.clip(c, 0, 1) ** (1 / 2.4) - 0.055)
+    return Image.fromarray((np.clip(np.concatenate([c, a], -1), 0, 1) * 255 + 0.5).astype('u1'), 'RGBA')
+
+
+# ------------------------------------------------ things that the cars do not have as single parts
+def gear(teeth, r, h, bore):
+    k = mk.Mesh()
+    n = teeth * 8
+    a = np.arange(n) * 2 * np.pi / n
+    p = np.arange(n) % 8
+    rad = np.where((p >= 1) & (p <= 3), r * 1.10, np.where((p == 0) | (p == 4), r * 1.02, r * 0.93))
+    ring = lambda q, y: np.c_[np.cos(a) * q, np.full(n, y), np.sin(a) * q]
+    k.loft([ring(rad, 0), ring(rad, h)], (1, 1, 1), 0, caps=False)
+    for y, s in ((0, -1), (h, 1)):
+        o, i = ring(rad, y), ring(np.full(n, bore), y)
+        v = np.vstack([o, i])
+        t = []
+        for j in range(n):
+            q = [j, (j + 1) % n, n + (j + 1) % n, n + j]
+            t += [[q[0], q[2], q[1]], [q[0], q[3], q[2]]] if s > 0 else [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]
+        k.put(v, (0, s, 0), t, (1, 1, 1), 0)
+    k.loft([ring(np.full(n, bore), h), ring(np.full(n, bore), 0)], (1, 1, 1), 0, caps=False)
+    return k
+
+
+def coilover(s, at=(0, 0, 0), spring='RED'):
+    k = mk.Mesh()
+    k.lathe([(0.001, 0.0), (0.016, 0.0), (0.016, 0.03), (0.026, 0.035), (0.026, 0.23), (0.020, 0.235)], (1, 1, 1), 0, sides=40)
+    s.kit(k, 'YELLOW', at)
+    k = mk.Mesh()
+    k.lathe([(0.0085, 0.23), (0.0085, 0.42)], (1, 1, 1), 0, sides=24)
+    s.kit(k, 'CHROME', at)
+    k = mk.Mesh()
+    for y in (0.115, 0.135):
+        k.lathe([(0.026, y), (0.046, y), (0.046, y + 0.012), (0.026, y + 0.012)], (1, 1, 1), 0, sides=36)
+    k.lathe([(0.001, 0.405), (0.058, 0.405), (0.062, 0.412), (0.062, 0.424), (0.030, 0.432), (0.026, 0.448), (0.001, 0.448)], (1, 1, 1), 0, sides=48)
+    s.kit(k, 'BLACK', at)
+    k = mk.Mesh()
+    f = np.linspace(0, 1, 220)
+    w = f * 2 * np.pi * 6.2
+    k.tube(np.c_[np.cos(w) * 0.044, 0.155 + f * 0.245, np.sin(w) * 0.044], 0.0062, (1, 1, 1), 0, sides=12)
+    return s.kit(k, spring, at)
+
+
+def brake(s, at=(0, 0, 0), caliper='RED'):
+    k = mk.Mesh()
+    k.lathe([(0.075, -0.016), (0.175, -0.016), (0.175, -0.004), (0.168, -0.003), (0.168, 0.003), (0.175, 0.004), (0.175, 0.016), (0.075, 0.016), (0.075, -0.016)], (1, 1, 1), 0, sides=96)
+    r = mk.turn((1, 0, 0), 90)
+    s.kit(k, 'DISC', at, r)
+    k = mk.Mesh()
+    k.lathe([(0.034, -0.012), (0.078, -0.012), (0.078, 0.045), (0.034, 0.045), (0.034, -0.012)], (1, 1, 1), 0, sides=64)
+    s.kit(k, 'BLACK', at, r)
+    k = mk.Mesh()
+    for ring in range(4):  # drilled
+        for i in range(24):
+            a = (i + ring * 0.29) * 2 * np.pi / 24
+            q = 0.094 + ring * 0.0215
+            k.lathe([(0.001, 0.0163), (0.0032, 0.0163), (0.0032, 0.0166), (0.001, 0.0166)], (1, 1, 1), 0, sides=10, at=(np.cos(a) * q, 0, np.sin(a) * q))
+            k.lathe([(0.001, -0.0166), (0.0032, -0.0166), (0.0032, -0.0163), (0.001, -0.0163)], (1, 1, 1), 0, sides=10, at=(np.cos(a) * q, 0, np.sin(a) * q))
+    s.kit(k, 'BLACK', at, r)
+    k = mk.Mesh()
+    A = np.radians(np.linspace(18, 92, 15))
+    rows = []
+    for a in A:
+        e = 0.7 + 0.3 * np.sin((a - A[0]) / (A[-1] - A[0]) * np.pi) ** 0.5
+        rows.append([[np.cos(a) * q, np.sin(a) * q, z] for q, z in ((0.108 + 0.02 * (1 - e), -0.040), (0.196 * (0.96 + 0.04 * e), -0.040), (0.202 * (0.96 + 0.04 * e), -0.020), (0.202 * (0.96 + 0.04 * e), 0.020), (0.196 * (0.96 + 0.04 * e), 0.040), (0.108 + 0.02 * (1 - e), 0.040), (0.108, 0.021), (0.182, 0.019), (0.182, -0.019), (0.108, -0.021))])
+    k.loft(rows, (1, 1, 1), 0)
+    s.kit(k, caliper, at)
+    k = mk.Mesh()
+    for a in (35, 55, 75):
+        q = np.radians(a)
+        for z in (-1, 1):
+            k.lathe([(0.001, 0), (0.017, 0), (0.017, 0.004), (0.013, 0.006), (0.001, 0.006)], (1, 1, 1), 0, sides=24, at=(np.cos(q) * 0.142, np.sin(q) * 0.142, z * 0.040), rot=mk.turn((1, 0, 0), 90 * z))
+    return s.kit(k, 'STEEL', at)
+
+
+def exhaust(s, tips='EXHAUST', body='STEEL'):
+    k = mk.Mesh()
+    k.loft([[[x, 0.06 * np.sin(a) * e, 0.13 * np.cos(a) * e + 0.0] for a in np.linspace(0, 2 * np.pi, 40, False)] for x, e in ((-0.30, 0.72), (-0.285, 0.95), (-0.27, 1.0), (0.27, 1.0), (0.285, 0.95), (0.30, 0.72))], (1, 1, 1), 0)
+    s.kit(k, body)
+    k = mk.Mesh()
+    for x in (-0.36, -0.36):
+        pass
+    k.tube([(0.05, 0, 0.12), (0.06, 0.01, 0.24), (0.02, 0.03, 0.38), (-0.10, 0.04, 0.50), (-0.16, 0.04, 0.70)], 0.030, (1, 1, 1), 0, sides=24)
+    k.tube([(-0.02, 0, 0.12), (-0.03, 0.01, 0.24), (-0.10, 0.03, 0.36), (-0.24, 0.04, 0.48), (-0.28, 0.04, 0.70)], 0.030, (1, 1, 1), 0, sides=24)
+    s.kit(k, body)
+    k = mk.Mesh()
+    for x in (-0.23, -0.12, 0.12, 0.23):
+        k.tube([(x * 0.95, 0, -0.10), (x, 0.004, -0.17), (x, 0.01, -0.21)], 0.030, (1, 1, 1), 0, sides=28, caps=False)
+        k.lathe([(0.030, 0.0), (0.046, 0.004), (0.049, 0.020), (0.049, 0.115), (0.046, 0.118), (0.043, 0.115), (0.043, 0.02), (0.030, 0.012)], (1, 1, 1), 0, sides=40, at=(x, 0.01, -0.19), rot=mk.turn((1, 0, 0), -90))
+    return s.kit(k, tips)
+
+
+def ecu(s):
+    k = mk.Mesh()
+    k.box((0, 0.02, 0), (0.20, 0.030, 0.15), (1, 1, 1), 0, bevel=0.004)
+    for i in range(11):
+        k.box((-0.085 + i * 0.017, 0.040, 0.012), (0.006, 0.014, 0.115), (1, 1, 1), 0, bevel=0.0015)
+    s.kit(k, 'ALU')
+    k = mk.Mesh()
+    k.box((-0.045, 0.022, -0.084), (0.075, 0.030, 0.030), (1, 1, 1), 0, bevel=0.003)
+    k.box((0.050, 0.022, -0.084), (0.085, 0.030, 0.030), (1, 1, 1), 0, bevel=0.003)
+    s.kit(k, 'BLACK')
+    k = mk.Mesh()
+    for x0, n in ((-0.075, 9), (0.016, 10)):
+        for i in range(n):
+            for j in range(3):
+                k.box((x0 + i * 0.0072, 0.014 + j * 0.008, -0.1005), (0.003, 0.003, 0.004), (1, 1, 1), 0)
+    s.kit(k, 'GOLD')
+    k = mk.Mesh()
+    k.box((0, 0.0485, 0.012), (0.10, 0.004, 0.055), (1, 1, 1), 0, bevel=0.001)
+    s.kit(k, 'BLACK')
+    k = mk.Mesh()
+    x = np.linspace(-0.042, 0.042, 40)
+    k.tube(np.c_[x, np.full(40, 0.0512), 0.030 - 0.034 * np.clip((x + 0.042) / 0.05, 0, 1) ** 0.7 + 0.012 * np.clip((x - 0.01) / 0.03, 0, 1) ** 2], 0.0012, (1, 1, 1), 0, sides=6)
+    return s.kit(k, 'GLOW')
+
+
+def gearbox(s):
+    for teeth, r, x, z, y, m in ((26, 0.090, -0.06, 0.0, 0.0, 'STEEL'), (17, 0.058, 0.093, 0.035, 0.0, 'IRON'), (15, 0.052, -0.06, 0.0, 0.040, 'STEEL'), (28, 0.096, 0.093, 0.035, 0.040, 'STEEL')):
+        s.kit(gear(teeth, r, 0.030, 0.020), m, (x, y, z))
+    k = mk.Mesh()
+    k.lathe([(0.001, -0.03), (0.020, -0.03), (0.020, 0.13), (0.016, 0.134), (0.001, 0.134)], (1, 1, 1), 0, sides=28, at=(-0.06, 0, 0))
+    k.lathe([(0.001, -0.03), (0.020, -0.03), (0.020, 0.10), (0.016, 0.104), (0.001, 0.104)], (1, 1, 1), 0, sides=28, at=(0.093, 0, 0.035))
+    return s.kit(k, 'CHROME')
+
+
+def service(s):
+    k = mk.Mesh()  # an open-end wrench and a ratchet
+    k.box((0, 0.012, 0), (0.030, 0.010, 0.26), (1, 1, 1), 0, bevel=0.004)
+    k.lathe([(0.020, 0.004), (0.036, 0.004), (0.038, 0.008), (0.038, 0.016), (0.036, 0.020), (0.020, 0.020), (0.020, 0.004)], (1, 1, 1), 0, sides=40, at=(0, 0, 0.155))
+    for a in (-1, 1):
+        k.box((a * 0.022, 0.012, -0.150), (0.018, 0.016, 0.050), (1, 1, 1), 0, bevel=0.005, rot=mk.turn((0, 1, 0), a * 12))
+    k.box((0, 0.012, -0.128), (0.050, 0.016, 0.026), (1, 1, 1), 0, bevel=0.006)
+    s.kit(k, 'CHROME', (-0.05, 0.0, 0), mk.turn((0, 1, 0), 32))
+    k = mk.Mesh()
+    k.lathe([(0.001, 0.0), (0.019, 0.0), (0.020, 0.004), (0.020, 0.030), (0.017, 0.034), (0.001, 0.034)], (1, 1, 1), 0, sides=36, at=(0, 0.004, -0.10))
+    k.box((0, 0.020, -0.03), (0.014, 0.012, 0.11), (1, 1, 1), 0, bevel=0.004)
+    s.kit(k, 'CHROME', (0.05, 0.022, 0), mk.turn((0, 1, 0), -38))
+    k = mk.Mesh()
+    k.box((0, 0.020, 0.075), (0.026, 0.022, 0.125), (1, 1, 1), 0, bevel=0.010)
+    s.kit(k, 'RED', (0.05, 0.022, 0), mk.turn((0, 1, 0), -38))
+    k = mk.Mesh()
+    k.lathe([(0.001, 0.0), (0.040, 0.0), (0.041, 0.004), (0.041, 0.100), (0.036, 0.112), (0.014, 0.116), (0.014, 0.135), (0.001, 0.135)], (1, 1, 1), 0, sides=48, at=(0.02, 0, 0.12))
+    return s.kit(k, 'YELLOW')
+
+
+M4, E46 = 'bmw_m4_competition_2022', 'bmw_m3_e46_2003'
+WHOLE = ('body', 'body_glass', 'door_l', 'door_l_glass', 'door_r', 'door_r_glass', 'hood', 'trunk', 'trunk_glass', 'bumper_f', 'bumper_f_glass', 'bumper_r', 'mirror_l', 'mirror_r', 'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr')
+
+
+def car(paint=(0.50, 0.012, 0.012), rough=0.32, coat=1.0, extra=()):
+    TABLE[OF['PAINT']] = (*paint, 0.25, rough, coat, 0)
+    s = Scene().part(E46, 'car.gcm', *WHOLE)
+    if extra:
+        s.part(E46, 'tuning.gcm', *extra)
+    return s
+
+
+def standard_paint():
+    TABLE[OF['PAINT']] = LOOK['PAINT']
+
+
+def jobs():
+    """name -> function that gives the picture"""
+    S = Scene
+    wheel = dict(turn=-62, pitch=8, fov=22)
+    J = {}
+    J['wheels'] = J['wheels_0'] = lambda: picture(S().part(M4, 'car.gcm', 'wheel_fl'), **wheel)
+    for k in (1, 2, 3):
+        J['wheels_%d' % k] = lambda k=k: picture(S().part(M4, 'tuning.gcm', 'rim%d_fl' % k).part(M4, 'car.gcm', 'wheel_fl', only=('TYRE',)), **wheel)
+    J['tyres'] = lambda: picture(S().part(M4, 'car.gcm', 'wheel_fl', only=('TYRE',)), -50, 14, 24)
+    J['splitter'] = lambda: picture(S().part(M4, 'tuning.gcm', 'splitter'), 28, 22)
+    J['skirts'] = lambda: picture(S().part(M4, 'tuning.gcm', 'skirts'), 52, 20)
+    J['bumper'] = lambda: picture(S().part(E46, 'car.gcm', 'bumper_f', 'bumper_f_glass').part(E46, 'tuning.gcm', 'canards'), 28, 12)
+    J['bumper_0'] = lambda: picture(S().part(E46, 'car.gcm', 'bumper_f', 'bumper_f_glass'), 28, 12)
+    J['spoiler'] = J['spoiler_2'] = lambda: picture(S().part(M4, 'tuning.gcm', 'wing'), 152, 14)
+    J['spoiler_1'] = lambda: picture(S().part(M4, 'tuning.gcm', 'lip'), 152, 22)
+    J['spoiler_0'] = lambda: picture(S().part(E46, 'car.gcm', 'trunk'), 152, 24)
+    J['diffuser'] = lambda: picture(S().part(M4, 'tuning.gcm', 'diffuser'), 156, -6)
+    J['hood_0'] = J['hood_3'] = lambda: picture(S().part(E46, 'car.gcm', 'hood'), 30, 30)
+    J['hood'] = J['hood_1'] = J['hood_2'] = lambda: picture(S().part(E46, 'car.gcm', 'hood', swap=dict(PAINT='CARBON')), 30, 30)
+    J['fenders'] = lambda: picture(S().part(E46, 'car.gcm', *WHOLE), 58, 8, 30, focus=((0.2, 0.05, -2.05), (0.95, 0.95, -0.65)), fill=0.86)
+    J['tint'] = lambda: picture(S().part(E46, 'car.gcm', 'door_r', 'door_r_glass', 'mirror_r'), 76, 8)
+    J['tips'] = lambda: picture(exhaust(S()), 24, 8, focus=((-0.30, -0.05, -0.32), (-0.05, 0.07, -0.12)), fill=0.74)
+    J['tips_1'] = lambda: picture(exhaust(S(), 'BLACK'), 24, 8, focus=((-0.30, -0.05, -0.32), (-0.05, 0.07, -0.12)), fill=0.74)
+    J['tips_2'] = lambda: picture(exhaust(S(), 'BLUE'), 24, 8, focus=((-0.30, -0.05, -0.32), (-0.05, 0.07, -0.12)), fill=0.74)
+    J['exhaust'] = J['exhaust_1'] = lambda: picture(exhaust(S()), 34, 26)
+    J['exhaust_0'] = lambda: picture(exhaust(S(), 'EXHAUST', 'IRON'), 34, 26)
+    J['exhaust_2'] = lambda: picture(exhaust(S(), 'BLUE', 'EXHAUST'), 34, 26)
+    J['engine'] = lambda: picture(S().part(M4, 'car.gcm', 'bay'), 14, 46, 26, floor_=False)
+    J['swap'] = lambda: picture(S().part(M4, 'car.gcm', 'bay'), -38, 34, 22, floor_=False, focus=((-0.42, 0.45, -2.0), (0.42, 0.95, -1.0)))
+    J['charger'] = J['charger_2'] = lambda: picture(S().part(E46, 'tuning.gcm', 'turbo'), 40, 24)
+    J['charger_1'] = lambda: picture(S().part(E46, 'tuning.gcm', 'super'), 40, 24)
+    J['charger_3'] = lambda: picture(S().part(E46, 'tuning.gcm', 'turbos'), 20, 30)
+    J['cooler'] = J['cooler_1'] = lambda: picture(S().part(M4, 'tuning.gcm', 'cooler1'), 28, 16)
+    J['cooler_2'] = lambda: picture(S().part(M4, 'tuning.gcm', 'cooler2'), 28, 16)
+    J['ecu'] = lambda: picture(ecu(S()), 28, 38)
+    J['gearbox'] = lambda: picture(gearbox(S()), 20, 36)
+    J['height'] = lambda: picture(coilover(S()), 20, 8)
+    J['height_0'] = lambda: picture(coilover(S(), spring='IRON'), 20, 8)
+    J['height_2'] = lambda: picture(coilover(S(), spring='BLUE'), 20, 8)
+    J['height_3'] = lambda: picture(coilover(coilover(S(), (-0.075, 0, 0), 'RED'), (0.075, 0, 0.03), 'RED'), 20, 8)
+    J['brakes'] = J['brakes_2'] = lambda: picture(brake(S()), 36, 12)
+    J['brakes_0'] = lambda: picture(brake(S(), caliper='IRON'), 36, 12)
+    J['brakes_1'] = lambda: picture(brake(S(), caliper='YELLOW'), 36, 12)
+    for k, (rough, coat) in enumerate(((0.32, 1.0), (0.30, 0.0), (0.55, 0.0))):
+        J['finish_%d' % k] = lambda rough=rough, coat=coat: picture(car((0.02, 0.10, 0.42), rough, coat), 34, 9, 24)
+    J['service'] = lambda: picture(service(S()), 20, 34)
+    J['group_look'] = lambda: picture(car((0.50, 0.012, 0.012), extra=('splitter', 'wing', 'canards', 'skirts')), 34, 9, 24)
+    J['group_paint'] = lambda: picture(car((0.62, 0.10, 0.01)), 34, 9, 24)
+    J['group_upgrades'] = lambda: picture(S().part(E46, 'tuning.gcm', 'turbos'), 20, 30)
+    J['group_wheels'] = lambda: picture(S().part(M4, 'tuning.gcm', 'rim2_fl').part(M4, 'car.gcm', 'wheel_fl', only=('TYRE',)), **wheel)
+    J['group_fit'] = lambda: picture(coilover(brake(S()), (0.27, -0.16, 0.02)), 24, 9)
+    seat = lambda p: (np.abs(p[:, 0] + 0.37) < 0.30) & (p[:, 1] > 0.18) & (p[:, 1] < 1.25) & (p[:, 2] > -0.15) & (p[:, 2] < 0.95)
+    J['group_cabin'] = lambda: picture(S().part(M4, 'car.gcm', 'body', only=('SEAT', 'LEATHER', 'PIPING', 'TRIM', 'CARBON', 'ALU'), where=seat), 28, 12)
+    return J
+
+
+def with_colours(im):  # the picture of the paint booth: the car in many colours at once
+    import colorsys
+    a = np.asarray(im).astype(float)
+    h, w = a.shape[:2]
+    out = a.copy()
+    y, x = np.mgrid[0:h, 0:w]
+    wave = (x / w * 1.1 + 0.18 * np.sin(y / h * 7 + x / w * 5) + 0.10 * np.sin(x / w * 23)) % 1.0
+    red = np.clip((a[..., 0] - a[..., 2]) / 90, 0, 1)
+    v = a[..., 0] / 255
+    rgb = np.array([[colorsys.hsv_to_rgb(k / 64, 0.85, 1.0)] for k in range(64)]).reshape(64, 3)[(wave * 64).astype(int) % 64]
+    for c in range(3):
+        out[..., c] = a[..., c] * (1 - red) + red * np.clip(rgb[..., c] * v * 255 * 1.1 + 40 * v * v, 0, 255)
+    return Image.fromarray(out.astype('u1'), 'RGBA')
+
+
+if __name__ == '__main__':
+    J = jobs()
+    out = os.path.join(ROOT, 'out', 'cards')
+    os.makedirs(out, exist_ok=True)
+    names = sys.argv[1:] or list(J)
+    done = {}
+    for k in names:
+        f = J[k]
+        same = next((q for q in done if J[q] is f), None)
+        if same:
+            done[k] = done[same]
+            continue
+        standard_paint()
+        im = f()
+        if k == 'group_paint':
+            im = with_colours(im)
+        im.save(os.path.join(out, k + '.png'))
+        done[k] = im
+        print(k, flush=True)
+    if sys.argv[1:]:
+        sys.exit()
+    for k in ('mechanic',):  # photographed in the game
+        p = os.path.join(ROOT, 'assets', 'textures', 'card_%s.png' % k)
+        if os.path.exists(p):
+            done[k] = Image.open(p).convert('RGBA').resize((CELL, CELL), Image.LANCZOS)
+    cells, pictures = {}, []
+    for k, im in done.items():
+        i = next((i for i, q in enumerate(pictures) if q is im), None)
+        if i is None:
+            i = len(pictures)
+            pictures.append(im)
+        cells[k] = i
+    atlas = Image.new('RGBA', (8 * CELL, 8 * CELL), (16, 21, 29, 0))
+    for i, im in enumerate(pictures):
+        atlas.paste(im, (i % 8 * CELL, i // 8 * CELL))
+    atlas.save(os.path.join(ROOT, 'assets', 'textures', 'tune_cards.png'))
+    os.makedirs(os.path.join(ROOT, 'game', 'data', 'ui'), exist_ok=True)
+    with open(os.path.join(ROOT, 'game', 'data', 'ui', 'tune_cards.ini'), 'w') as f:
+        f.write('# Pictures of the workshop in textures/tune_cards.dds. Written by tools/build_cards.py\n[cards]\ncolumns = 8\n[cells]\n' + ''.join('%s = %d\n' % (k, v) for k, v in sorted(cells.items())))
+    print(len(pictures), 'pictures')
