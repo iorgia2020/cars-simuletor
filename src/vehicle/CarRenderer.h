@@ -148,6 +148,7 @@ private:
     std::vector<Part> m_parts;
     Vec3 m_wheelCentre[4], m_axis{0, 0.38f, 0.92f};
     std::vector<const Texture*> m_textures;
+    const Texture* m_signs2 = nullptr;
     CarPose m_pose, m_before;
     CarLamps m_lamps;
     int m_paint = 0, m_leather = 0;

@@ -8,7 +8,7 @@ enum CarMaterial {
 #undef CAR_MATERIAL
     M_COUNT
 };
-enum CarTexture { C_LEATHER_N, C_GRAIN_N, C_CARBON, C_CARBON_N, C_CLOTH_N, C_CARPET, C_CARPET_N, C_BADGES, C_TYRE, C_TYRE_N, C_TYRE_SIDE_N, C_SYMBOLS, C_DIAL, C_MID };
+enum CarTexture { C_LEATHER_N, C_GRAIN_N, C_CARBON, C_CARBON_N, C_CLOTH_N, C_CARPET, C_CARPET_N, C_BADGES, C_TYRE, C_TYRE_N, C_TYRE_SIDE_N, C_SYMBOLS, C_DIAL, C_MID, C_SYMBOLS_2 };
 
 cbuffer Car : register(b3) {
     float4x4 cWorld; // object -> world of this part
@@ -95,7 +95,10 @@ CarPixel vs(CarVertex v) {
 float4 vsShadow(CarVertex v) : SV_Position { return mul(vViewProj, mul(cWorld, float4(dented(v), 1))); }
 
 // Signs lie on the buttons like a print: beside the lines the button shows. Soft edges come from the noise and the anti-aliasing over time
-float4 signOf(CarPixel i) { return gTex[carTexture(C_SYMBOLS)].Sample(sAnisoClamp, i.data.zw); }
+float4 signOf(CarPixel i) { // from 2 on: the second picture, for what stands in the engine bay of the M4
+    const bool second = i.data.z > 1.5;
+    return gTex[carTexture(second ? C_SYMBOLS_2 : C_SYMBOLS)].Sample(sAnisoClamp, i.data.zw - float2(second ? 2 : 0, 0));
+}
 void clipSign(CarPixel i) {
     if (i.material == M_SYMBOL) clip(signOf(i).a - 0.03 - 0.94 * ditherNoise(i.position.xy));
 }
@@ -469,7 +472,7 @@ CarOutput ps(CarPixel i) {
         light += sun * (diffuse * burley(nv, nl, saturate(dot(v, h)), f.roughness) * nl + sunSpecular(f0, f.roughness, n, v, fSunDir, fSunSize));
         if (f.flakes > 0) light += sun * nl * glitter(i.object, n, v, fSunDir, f0, distance);
     }
-    if (f.sheen > 0) light += (irradiance / PI + sun * nl * 0.3) * f.sheen * 0.04 * pow(1 - nv, 3);
+    if (f.sheen > 0) light += (irradiance / PI + sun * nl * 0.3) * f.sheen * 0.04 * pow(saturate(1 - nv), 3); // nv may be a little over 1: below 0 the power is not a number and sparkles white
     // ---- lamps of the street
     LampList lamps = lampsNear(p);
     [loop] for (uint k = 0; k < lamps.count; k++) {
@@ -486,9 +489,10 @@ CarOutput ps(CarPixel i) {
     }
     light += f.emission * (i.material == M_LED_LOW || i.material == M_LED_HIGH ? 4 + 900 * pow(saturate(dot(v, -normalize(mul((float3x3)cWorld, float3(0, 0.02, 1))))), 60) : 1);
     if (i.material == M_MIRROR && fTexMirror != 0xFFFFFFFF && !cPart.w) light = behind(p, v, i.object.x);
+    light = max(light, 0); // also catches what is not a number
     // ---- clear coat
     if (f.coat > 0) {
-        float fresnelCoat = (0.04 + 0.96 * pow5(1 - gv)) * f.coat;
+        float fresnelCoat = (0.04 + 0.96 * pow5(saturate(1 - gv))) * f.coat;
         float3 c = reflect(-v, g);
         float seenCoat = smoothstep(cone - 0.14, cone + 0.08, dot(c, bent)) * lerp(1, screen, 0.35);
         float3 coat = (lerp(hidden, environment(c, f.coatRoughness), seenCoat) + roomMirror(p, c, f.coatRoughness) * lerp(1, screen, 0.7) * (cabin ? 0.3 : 1)) * fresnelCoat;

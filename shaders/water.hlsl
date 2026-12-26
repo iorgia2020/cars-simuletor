@@ -86,7 +86,7 @@ Output ps(WaterVertex i) {
     float3 sun = fSunColour * shadow, sky = skyIrradiance(float3(0, 1, 0));
 
     // Mirror. Small waves tilt towards the viewer and show a higher, darker part of the sky
-    float mirrored = 0.02 + 0.98 * pow(1 - nv, 5 * exp(-2.69 * rough)) / (1 + 22.7 * pow(rough, 1.5));
+    float mirrored = 0.02 + 0.98 * pow(saturate(1 - nv), 5 * exp(-2.69 * rough)) / (1 + 22.7 * pow(rough, 1.5));
     float3 r = reflect(-v, n);
     r = normalize(float3(r.x, abs(r.y) + rough * 1.1, r.z));
     float3 light = environment(r, saturate(0.10 + rough * 1.1)) * mirrored;

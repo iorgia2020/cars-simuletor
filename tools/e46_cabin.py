@@ -193,6 +193,9 @@ def picture(name, w, h):
             p.area([((a + 0.045) * w, 0.10 * h), ((a + 0.092) * w, 0.10 * h), ((a + 0.047) * w, 0.90 * h), (a * w, 0.90 * h)], COLOURS[c])
         p.text('M', 0.285 * w, 0.5 * h, 0.17 * w, 0.80 * h)
         p.text('POWER', 0.69 * w, 0.5 * h, 0.58 * w, 0.62 * h)
+    elif name == 'TWINPOWER':
+        p = symbols.Pen(w, h)
+        p.text('BMW M TwinPower Turbo')
     elif name == 'FUSES':
         p = symbols.Pen(w, h)
         p.box(0, 0, w, h, 0.08 * h, (208, 206, 196))
@@ -235,7 +238,7 @@ def picture(name, w, h):
 
 def prints(B):
     """Draws all signs into one picture and gives every one its place in it."""
-    sizes, keys = {}, []
+    sizes, keys = {'TWINPOWER': (170, 16), 'S58': (60, 14)}, []  # signs of the bay of the M4 (tools/build_bay.py) stand in the same picture
     for name, w, h, *_ in SIGNS:
         k = name
         while k in sizes and abs(np.log(sizes[k][0] / sizes[k][1] / (w / h))) > 0.12:
@@ -245,6 +248,8 @@ def prints(B):
         keys.append(k)
     symbols.DENSITY = 11  # small signs: a finer picture would only be blurred
     places = symbols.build(sizes, 'e46_symbols_a.png', 1024, picture)
+    import json
+    json.dump({k.strip(): [*places[k], sizes[k][0] / sizes[k][1]] for k in sorted(sizes, key=lambda k: -len(k))}, open(symbols.os.path.join(symbols.ROOT, 'assets', 'textures', 'e46_symbols.json'), 'w'), indent=0)
     for (name, w, h, t, q, part, cabin), k in zip(SIGNS, keys):
         x0, y0, x1, y1 = places[k]
         B.make(t, 'SYMBOL', part, cabin, np.stack([x0 + q[..., 0] * (x1 - x0), y0 + q[..., 1] * (y1 - y0)], -1), 60)
@@ -876,18 +881,16 @@ def overhead(B, box, turned):
 
 
 # ---------------------------------------------------------------- engine bay
-def engine(B, box, turned):
-    """S54: straight six, leaned to the right; intake with six throttles on the left, exhaust on the right, and everything around it."""
-    make = lambda t, m, angle=35: B.make(t, m, cabin=False, angle=angle)
-    lean = 0.16
-    r = np.array([[np.cos(lean), np.sin(lean), 0], [-np.sin(lean), np.cos(lean), 0], [0, 0, 1]])
-    shift = np.array([0.02, 0, 0])
-    tilt = lambda t: np.asarray(t, float) @ r + shift
-    leant = lambda f: (f[0] @ r, f[1] @ r + shift)  # a frame on the leaning engine
+def kit(B, box, turned):
+    """What every engine bay is made of: bolts, hoses with clamps, wires, tanks, a fan."""
+    def make(t, m, angle=35):
+        if m == 'RED':  # painted red, not a lamp
+            return SIGNS.append(('colour red', 3, 3, np.asarray(t, float), np.full((len(t), 3, 2), 0.5), 'body', False))
+        B.make(t, m, cabin=False, angle=angle)
+
     up = lambda x, y, z: frame((x, y, z), (1, 0, 0), (0, 0, -1))  # lies flat, read from the front of the car
     up = lambda x, y, z: (np.array([[-1.0, 0, 0], [0, 0, 1.0], [0, 1.0, 0]]), np.array([x, y, z], float))
     mark = lambda f, w, h, name, x=0.0, y=0.0, lift=0.0004: sign(B, f, x, y, w, h, name, 'body', lift, False)
-    cylinder = [-1.535 + k * 0.121 for k in range(6)]
 
     def bolt(at, way, size=0.0055, high=0.006, mat='CHROME'):
         at, way = np.asarray(at, float), np.asarray(way, float) / np.linalg.norm(way)
@@ -921,6 +924,38 @@ def engine(B, box, turned):
             c, q = np.cos(a), np.sin(a)
             rings.append(np.stack([x + w * np.sign(c) * np.abs(c) ** e, y + h * np.sign(q) * np.abs(q) ** e, np.full(64, z)], 1))
         return out(bc.extrude(rings))
+
+    tank = lambda lo_, hi_: (make(box(lo_, hi_, 0.020), 'LAMP_REVERSE'), make(box((lo_[0] - 0.002, (lo_[1] + hi_[1]) / 2 - 0.004, lo_[2] - 0.002), (hi_[0] + 0.002, (lo_[1] + hi_[1]) / 2 + 0.004, hi_[2] + 0.002), 0.003), 'LAMP_REVERSE'))
+
+    def fan_of(fan):
+        hoop = [(0.196, -0.022), (0.203, -0.022), (0.205, 0.0), (0.203, 0.022), (0.196, 0.022), (0.194, 0.0), (0.196, -0.022)]
+        e = np.linspace(0, 2 * np.pi, 72)
+        g = np.array([[fan + [q * np.cos(t), q * np.sin(t), z] for t in e] for q, z in hoop])
+        make(sheet(g[2:], fan), 'PLASTIC', 60), make(sheet(g[:4], fan + [0, 0, 5]), 'PLASTIC', 60)
+        make(put(turned([(0.002, -0.012), (0.052, -0.012), (0.056, 0.0), (0.052, 0.020), (0.030, 0.026), (0.002, 0.026)], 40), (np.eye(3), fan)), 'PLASTIC')
+        for k in range(9):
+            t0 = k * 2 * np.pi / 9
+            rows_ = [[fan + [q * np.cos(t0 + w * 0.30 + 0.5 * (q - 0.05)), q * np.sin(t0 + w * 0.30 + 0.5 * (q - 0.05)), 0.013 * (2 * w - 1) * (1.1 - 2 * q)] for w in np.linspace(0, 1, 6)] for q in np.linspace(0.048, 0.188, 8)]
+            make(sheet(rows_, fan + [0, 0, 1]), 'PLASTIC', 60)
+            make(sheet(rows_, fan - [0, 0, 1]), 'PLASTIC', 60)
+        for k in range(4):  # arms of the shroud
+            t = k * np.pi / 2 + 0.78
+            make(out(tube([fan + [0.05 * np.cos(t), 0.05 * np.sin(t), 0.030], fan + [0.275 * np.cos(t), 0.235 * np.sin(t), 0.012]], 0.0075, 8)), 'PLASTIC')
+
+    from types import SimpleNamespace
+    return SimpleNamespace(make=make, up=up, mark=mark, bolt=bolt, hose=hose, wire=wire, corrugated=corrugated, rounded=rounded, tank=tank, fan=fan_of)
+
+
+def engine(B, box, turned):
+    """S54: straight six, leaned to the right; intake with six throttles on the left, exhaust on the right, and everything around it."""
+    k_ = kit(B, box, turned)
+    make, up, mark, bolt, hose, wire, corrugated, rounded, tank = k_.make, k_.up, k_.mark, k_.bolt, k_.hose, k_.wire, k_.corrugated, k_.rounded, k_.tank
+    lean = 0.16
+    r = np.array([[np.cos(lean), np.sin(lean), 0], [-np.sin(lean), np.cos(lean), 0], [0, 0, 1]])
+    shift = np.array([0.02, 0, 0])
+    tilt = lambda t: np.asarray(t, float) @ r + shift
+    leant = lambda f: (f[0] @ r, f[1] @ r + shift)  # a frame on the leaning engine
+    cylinder = [-1.535 + k * 0.121 for k in range(6)]
 
     # ---- block, head, sump: cast aluminium with ribs
     make(tilt(box((-0.150, 0.300, -1.580), (0.150, 0.505, -0.860), 0.014)), 'ALU')
@@ -963,7 +998,7 @@ def engine(B, box, turned):
     mark(cap, 0.034, 0.018, 'OIL', lift=0.0213)
     hose([tilt([-0.085, 0.690, -0.930]), tilt([-0.120, 0.735, -0.945]), (-0.235, 0.720, -0.960)], 0.0095, 16)
     wire([tilt([0.150, 0.500, -1.100]), tilt([0.185, 0.620, -1.105]), tilt([0.188, 0.700, -1.110])], 0.0040, 'CHROME')
-    make(out(tube([tilt([0.188, 0.700, -1.110]) + 0.012 * np.array([np.cos(t), np.sin(t), 0]) + [0, 0.012, 0] for t in np.linspace(0, 2 * np.pi, 25)], 0.0030, 8)), 'LAMP_THIRD', 60)
+    make(out(tube([tilt([0.188, 0.700, -1.110]) + 0.012 * np.array([np.cos(t), np.sin(t), 0]) + [0, 0.012, 0] for t in np.linspace(0, 2 * np.pi, 25)], 0.0030, 8)), 'RED', 60)
 
     # ---- intake side: throttles with boots and clamps, rail with injectors, plenum
     for k, z in enumerate(cylinder):
@@ -1077,19 +1112,7 @@ def engine(B, box, turned):
     for k in range(40):
         make(box((-0.300, 0.255 + k * 0.0101, -1.8700), (0.300, 0.2575 + k * 0.0101, -1.8655), 0.0), 'ALU')
     fan = np.array([0.02, 0.455, -1.835])
-    hoop = [(0.196, -0.022), (0.203, -0.022), (0.205, 0.0), (0.203, 0.022), (0.196, 0.022), (0.194, 0.0), (0.196, -0.022)]
-    e = np.linspace(0, 2 * np.pi, 72)
-    g = np.array([[fan + [q * np.cos(t), q * np.sin(t), z] for t in e] for q, z in hoop])
-    make(sheet(g[2:], fan), 'PLASTIC', 60), make(sheet(g[:4], fan + [0, 0, 5]), 'PLASTIC', 60)
-    make(put(turned([(0.002, -0.012), (0.052, -0.012), (0.056, 0.0), (0.052, 0.020), (0.030, 0.026), (0.002, 0.026)], 40), (np.eye(3), fan)), 'PLASTIC')
-    for k in range(9):
-        t0 = k * 2 * np.pi / 9
-        rows_ = [[fan + [q * np.cos(t0 + w * 0.30 + 0.5 * (q - 0.05)), q * np.sin(t0 + w * 0.30 + 0.5 * (q - 0.05)), 0.013 * (2 * w - 1) * (1.1 - 2 * q)] for w in np.linspace(0, 1, 6)] for q in np.linspace(0.048, 0.188, 8)]
-        make(sheet(rows_, fan + [0, 0, 1]), 'PLASTIC', 60)
-        make(sheet(rows_, fan - [0, 0, 1]), 'PLASTIC', 60)
-    for k in range(4):  # arms of the shroud
-        t = k * np.pi / 2 + 0.78
-        make(out(tube([fan + [0.05 * np.cos(t), 0.05 * np.sin(t), 0.030], fan + [0.275 * np.cos(t), 0.235 * np.sin(t), 0.012]], 0.0075, 8)), 'PLASTIC')
+    k_.fan(fan)
     hose([(0.255, 0.675, -1.860), (0.245, 0.712, -1.800), (0.170, 0.700, -1.715), (0.095, 0.640, -1.645), (0.080, 0.610, -1.605)], 0.0215, 34, (0.07, 0.93))
     hose([(-0.270, 0.300, -1.860), (-0.240, 0.330, -1.780), (-0.140, 0.350, -1.690), (-0.090, 0.370, -1.600)], 0.0215, 24, (0.08, 0.92))
     for s in (-1, 1):  # front beam with the lock of the hood
@@ -1098,7 +1121,6 @@ def engine(B, box, turned):
     make(out(tube([(-0.018, 0.716, -1.898), (-0.018, 0.735, -1.898), (0.018, 0.735, -1.898), (0.018, 0.716, -1.898)], 0.0040, 10)), 'CHROME', 60)
 
     # ---- tanks: cooling water with its blue cap, washer, brake fluid
-    tank = lambda lo_, hi_: (make(box(lo_, hi_, 0.020), 'LAMP_REVERSE'), make(box((lo_[0] - 0.002, (lo_[1] + hi_[1]) / 2 - 0.004, lo_[2] - 0.002), (hi_[0] + 0.002, (lo_[1] + hi_[1]) / 2 + 0.004, hi_[2] + 0.002), 0.003), 'LAMP_REVERSE'))
     tank((0.365, 0.500, -1.865), (0.485, 0.690, -1.735))
     lid = up(0.425, 0.690, -1.800)
     make(put(turned([(0.030, -0.004), (0.030, 0.006), (0.027, 0.008), (0.027, 0.026), (0.024, 0.029), (0.001, 0.029)], 36), lid), 'PIPING')
@@ -1129,9 +1151,9 @@ def engine(B, box, turned):
     for k in range(9):
         make(box((0.372 + k * 0.0275, 0.721, -1.010), (0.379 + k * 0.0275, 0.7265, -0.950), 0.0015), 'PLASTIC')
     mark(up(0.485, 0.7222, -0.900), 0.150, 0.034, 'FUSES')
-    make(box((0.300, 0.665, -0.905), (0.345, 0.700, -0.860), 0.006), 'LAMP_THIRD')
+    make(box((0.300, 0.665, -0.905), (0.345, 0.700, -0.860), 0.006), 'RED')
     mark(up(0.3225, 0.7002, -0.8825), 0.024, 0.024, 'plus')
-    wire([(0.322, 0.690, -0.905), (0.310, 0.660, -0.960), (0.285, 0.560, -1.05), (0.240, 0.400, -1.30)], 0.0070, 'LAMP_THIRD')
+    wire([(0.322, 0.690, -0.905), (0.310, 0.660, -0.960), (0.285, 0.560, -1.05), (0.240, 0.400, -1.30)], 0.0070, 'RED')
     # looms: from the box along the fire wall to the engine, along the wing to the lamps
     wire([(0.360, 0.660, -0.880), (0.250, 0.740, -0.850), (0.060, 0.755, -0.845), (-0.150, 0.745, -0.850), (-0.215, 0.720, -0.880)], 0.0105)
     for s in (-1, 1):
@@ -1182,14 +1204,69 @@ def engine(B, box, turned):
 
 
 def boot(B, box):
-    """Floor, sides and wheel well of the boot."""
+    """Boot: carpet all around, back of the rear seats, cover of the battery, tools, first aid, covers of the lamps in the lid, lock, lamp."""
+    k = kit(B, box, turned_)
+    make = lambda t, m, angle=35, part='body': k.make(t, m, angle) if m == 'RED' else B.make(t, m, part, cabin=False, angle=angle)
     rows = []
-    for z in np.linspace(1.27, 2.24, 24):
-        k = np.clip((z - 1.27) / 0.97, 0, 1)
+    for z in np.linspace(1.27, 2.24, 40):
+        q = np.clip((z - 1.27) / 0.97, 0, 1)
         arch = 0.17 * np.exp(-((z - 1.3655) / 0.36) ** 4)
-        w = 0.66 - 0.10 * k ** 3
-        rows.append([(-w, 0.88, z), (-w + 0.01, 0.70, z), (-w + 0.03 + arch, 0.58, z), (-w + 0.05 + arch, 0.44, z), (-0.3, 0.425, z), (0, 0.425, z), (0.3, 0.425, z), (w - 0.05 - arch, 0.44, z), (w - 0.03 - arch, 0.58, z), (w - 0.01, 0.70, z), (w, 0.88, z)])
-    B.make(sheet(rows, (0, 1.6, 1.8)), 'CARPET', cabin=False, angle=50)
-    B.make(sheet([[(x, y, z) for x in np.linspace(-0.60, 0.60, 9)] for y, z in ((0.42, 1.27), (0.70, 1.28), (0.95, 1.30))], (0, 0.8, 3)), 'CARPET', cabin=False)
-    B.make(sheet([[(x, y, z) for x in np.linspace(-0.58, 0.58, 9)] for y, z in ((0.42, 2.22), (0.60, 2.235), (0.655, 2.25))], (0, 0.8, 1)), 'PLASTIC', cabin=False)
-    B.make(box((-0.45, 0.426, 1.45), (0.45, 0.434, 2.10), 0.003), 'CARPET', cabin=False)
+        w = 0.690 - 0.115 * q ** 3
+        side = spline([(w + 0.030, 0.930), (w, 0.880), (w - 0.012, 0.700), (w - 0.032 - arch, 0.580), (w - 0.052 - arch, 0.455), (w - 0.080 - arch, 0.428), (0.3, 0.425)], 30)
+        rows.append([(-x, y, z) for x, y in side] + [(0, 0.425, z)] + [(x, y, z) for x, y in side[::-1]])
+    make(sheet(rows, (0, 1.6, 1.8)), 'CARPET', 60)
+    make(sheet([[(x, y, z) for x in np.linspace(-0.740, 0.740, 25)] for y, z in ((0.42, 1.285), (0.60, 1.290), (0.80, 1.300), (0.985, 1.312))], (0, 0.8, 3)), 'CARPET')
+    for x0, x1 in ((-0.560, -0.075), (-0.055, 0.560)):  # backs of the seats that fold down, their edges and releases
+        make(box((x0, 0.445, 1.296), (x1, 0.925, 1.318), 0.008), 'CARPET')
+        make(box((x0 + 0.03, 0.470, 1.314), (x1 - 0.03, 0.900, 1.322), 0.004), 'CLOTH')
+        x = (x0 + x1) / 2
+        make(box((x - 0.045, 0.885, 1.316), (x + 0.045, 0.915, 1.330), 0.004), 'PLASTIC')
+        make(box((x - 0.030, 0.893, 1.326), (x + 0.030, 0.907, 1.336), 0.003), 'TRIM')
+    # floor that can be lifted, with its handle; rings to tie things down
+    make(box((-0.480, 0.427, 1.400), (0.480, 0.440, 2.130), 0.005), 'CARPET')
+    f = k.up(0, 0.4405, 2.050)
+    make(put(box((-0.055, -0.022, -0.002), (0.055, 0.022, 0.0020), 0.0015), f), 'PLASTIC')
+    make(out(tube(spline([(-0.040, 0.443, 2.050), (-0.036, 0.452, 2.050), (0.036, 0.452, 2.050), (0.040, 0.443, 2.050)], 20), 0.0035, 10)), 'CHROME', 60)
+    for x in (-0.455, 0.455):
+        for z in (1.430, 2.100):
+            make(put(turned_([(0.002, 0.003), (0.016, 0.003), (0.018, 0.001), (0.018, -0.002)], 24), k.up(x, 0.4400, z)), 'PLASTIC')
+            make(out(tube([(x + 0.0125 * np.cos(t), 0.4445 + 0.0125 * abs(np.sin(t)), z + 0.004 * np.sin(t)) for t in np.linspace(0, 2 * np.pi, 25)], 0.0023, 8)), 'CHROME', 60)
+    # right: cover of the battery; left: tools with the sign, first aid, warning triangle
+    make(box((0.385, 0.438, 1.640), (0.535, 0.640, 2.000), 0.022), 'CARPET')
+    make(box((0.381, 0.500, 1.700), (0.387, 0.590, 1.940), 0.003), 'PLASTIC')
+    f = (np.array([[0, 0, 1.0], [0, 1.0, 0], [-1.0, 0, 0]]), np.array([0.3808, 0.545, 1.820]))
+    sign(B, f, 0, 0, 0.150, 0.040, 'warning', lift=0.0004, cabin=False)
+    make(box((-0.520, 0.440, 1.560), (-0.360, 0.545, 1.900), 0.020), 'CLOTH')
+    f = (np.array([[0, 0, -1.0], [0, 1.0, 0], [1.0, 0, 0]]), np.array([-0.3598, 0.492, 1.730]))
+    sign(B, f, 0, 0, 0.170, 0.0265, 'MPOWER', lift=0.0006, cabin=False)
+    make(box((-0.522, 0.488, 1.558), (-0.358, 0.493, 1.902), 0.001), 'CHROME')
+    make(box((-0.500, 0.440, 1.950), (-0.340, 0.500, 2.110), 0.012), 'RED')
+    f = k.up(-0.420, 0.5003, 2.030)
+    sign(B, f, 0, 0, 0.060, 0.060, 'plus', lift=0.0005, cabin=False)
+    make(box((-0.130, 0.440, 2.145), (0.330, 0.475, 2.190), 0.006), 'RED')
+    # net between two bars on the left side
+    for y in (0.520, 0.660):
+        make(out(tube(spline([(-0.560, y, 1.70), (-0.585, y, 1.90), (-0.560, y, 2.12)], 16), 0.0045, 10)), 'RUBBER', 60)
+    for i in range(12):
+        z = 1.72 + i * 0.034
+        for d in (0.034, -0.034):
+            make(out(tube([(-0.578, 0.520, z), (-0.578, 0.660, z + d)], 0.0014, 6)), 'RUBBER')
+    # sill with grooves and the striker of the lock
+    rows = [[(x, y, z) for x in np.linspace(-0.600, 0.600, 41)] for y, z in ((0.425, 2.200), (0.600, 2.214), (0.655, 2.222), (0.668, 2.236), (0.668, 2.262))]
+    make(sheet(rows, (0, 1.5, 0)), 'PLASTIC', 40)
+    for i in range(17):
+        x = -0.480 + i * 0.060
+        make(box((x - 0.018, 0.666, 2.242), (x + 0.018, 0.6705, 2.256), 0.0018), 'TRIM')
+    make(box((-0.045, 0.560, 2.200), (0.045, 0.640, 2.212), 0.004), 'ALU')
+    make(out(tube(spline([(-0.018, 0.640, 2.205), (-0.018, 0.672, 2.200), (0.018, 0.672, 2.200), (0.018, 0.640, 2.205)], 20), 0.0045, 10)), 'CHROME', 60)
+    # lid: backs of the lamps, handle, its lock, lamp
+    for s in (-1, 1):
+        a, b = sorted((s * 0.285, s * 0.556))
+        make(box((a, 0.668, 1.935), (b, 0.850, 2.165), 0.016), 'CARPET', part='trunk')
+        x = s * 0.420
+        make(box((x - 0.060, 0.720, 1.928), (x + 0.060, 0.800, 1.940), 0.005), 'PLASTIC', part='trunk')
+        make(box((x - 0.016, 0.752, 1.922), (x + 0.016, 0.768, 1.932), 0.003), 'TRIM', part='trunk')
+        make(out(tube([(s * 0.640, 0.900, 1.520), (s * 0.610, 0.950, 1.640)], 0.0075, 12)), 'PLASTIC')  # spring of the lid
+    make(box((-0.055, 0.700, 2.140), (0.055, 0.780, 2.190), 0.010), 'PLASTIC', part='trunk')
+    make(box((-0.070, 0.8450, 1.985), (0.070, 0.8550, 2.045), 0.004), 'PLASTIC', part='trunk')
+    make(box((0.470, 0.848, 1.560), (0.560, 0.862, 1.610), 0.004), 'LAMP_REVERSE')

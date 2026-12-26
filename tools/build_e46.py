@@ -198,6 +198,7 @@ def source(B):
             continue
         if name == 'tail-light-frame':
             m = MAT['LAMP_REAR'] if 'Red' in material else MAT['LAMP_TURN']
+            m = np.where((n[:, 2] > 0.20) | (np.abs(x) > 0.545), m, MAT['PLASTIC'])  # in the lid only what looks to the back shines
             B.add(P, N, m, np.where(np.abs(x) < 0.545, PN['trunk'], PN['body']))
             continue
         if name not in RULES:
@@ -395,6 +396,11 @@ def main():
     held = part != PN['hood']
     bx, lk, od = raytrace.build_bvh(P[held].astype(np.float32))
     vis[under] = raytrace.sky_visibility(bx, lk, P[held][od].astype(np.float32), clear[held][od], vp[under].astype(np.float32), vn[under].astype(np.float32), dirs, 0.0, rect)
+    under2 = (np.abs(vp[:, 0]) < 0.75) & (vp[:, 2] > 1.27) & (vp[:, 2] < 2.27) & (vp[:, 1] > 0.41) & (vp[:, 1] < 1.0) & np.isin(vpart, [PN['body'], PN['trunk']]) & ~vin & (vis[:, 0] < 0.40)  # and the boot without its lid
+    held = part != PN['trunk']
+    bx, lk, od = raytrace.build_bvh(P[held].astype(np.float32))
+    vis[under2] = raytrace.sky_visibility(bx, lk, P[held][od].astype(np.float32), clear[held][od], vp[under2].astype(np.float32), vn[under2].astype(np.float32), dirs, 0.0, rect)
+    under = under | under2
     vin = vin | under  # smoothed like the cabin; the finish of the corners is written from `cabined`
     # The rays are few: every corner of the cabin takes the mean of its neighbours that look the same way
     inner = np.nonzero(vin)[0]

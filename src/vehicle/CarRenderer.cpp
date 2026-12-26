@@ -94,6 +94,7 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
     m_model = AssetManager::model(folder + "car");
     for (const char* t : kTextures) m_textures.push_back(assets.texture(t));
     if (car == CarCatalogue::kM3) m_textures.back() = assets.texture("e46_symbols_a"); // its own signs
+    m_signs2 = assets.texture("e46_symbols_a");
     static const char* const wheels[4] = {"wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"};
     for (const ModelPart& s : m_model.parts) m_pieces |= s.name == "door_l";
     static const struct { const char* name; CarPiece piece; float most; } hinges[] = {{"@hinge_hood", CarPiece::Hood, 0.95f}, {"@hinge_trunk", CarPiece::Trunk, -1.15f}, {"@hinge_door_l", CarPiece::DoorLeft, -1.10f}, {"@hinge_door_r", CarPiece::DoorRight, 1.10f}};
@@ -111,6 +112,7 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
         p.pivot = {s.extra[0], s.extra[1], s.extra[2]};
         if (s.name == "body_glass") p.kind = Kind::Glass;
         if (s.name == "steering") p.kind = Kind::Steering;
+        if (s.name == "hood_lining") p.piece = CarPiece::Hood; // tools/build_bay.py
         for (int w = 0; w < 4; w++)
             if (s.name == wheels[w]) {
                 p.kind = Kind::Wheel;
@@ -147,7 +149,7 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
     m_dialAxis = markerDirection("dials");
     pipes(pipelines);
     if (m_pieces) return extras(folder);
-    m_hinge[int(CarPiece::Hood)] = {true, {0, 0.95f, -0.80f}, {1, 0, 0}, 0.90f};
+    m_hinge[int(CarPiece::Hood)] = {true, {0, 0.95f, -0.80f}, {1, 0, 0}, 1.12f};
     m_hinge[int(CarPiece::Trunk)] = {true, {0, 1.02f, 1.74f}, {1, 0, 0}, -1.05f};
     extras(folder);
 }
@@ -599,6 +601,7 @@ void CarRenderer::bind(const Part& p, const Mat4& world, const Mat4& previous) {
     for (size_t i = 0; i < m_textures.size(); i++) c.textures[i] = m_textures[i]->srv;
     c.textures[m_textures.size()] = m_dial;
     c.textures[m_textures.size() + 1] = m_middle;
+    c.textures[m_textures.size() + 2] = m_signs2 ? m_signs2->srv : 0;
     std::copy(std::begin(m_mirror), std::end(m_mirror), c.mirror);
     m_device->setObject(&c, sizeof c);
 }
