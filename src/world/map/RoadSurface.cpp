@@ -311,6 +311,15 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
     for (const Lot& l : lots) pave(l.x0, l.z0, l.x1, l.z1, l.edge, [&](float x, float z) { return std::max(l.distance(x, z), .4f - houses.distance(x, z, 3)); });
     for (const Station& o : stations) pave(o.q.x - 14, o.q.z - 14, o.q.x + 14, o.q.z + 14, apron, [&](float x, float z) { return o.distance(x, z); });
     raw = sd;
+    if (fine) // the asphalt ends at the walls of houses; a lane in the middle stays, except where the road ends at the house
+        for (int k = 0; k < NN; k++) {
+            if (sd[k] > .2f || ne[k] < 0 || E[ne[k]].p.empty()) continue;
+            const Edge& e = E[ne[k]];
+            const bool last = (al[k] < 7 && nodes[e.a].size() == 1) || (al[k] > e.len_ - 7 && nodes[e.b].size() == 1);
+            if (std::fabs(lat[k]) < 1.2f && !last) continue;
+            const float d = houses.distance(x0 + (k % N) * st, x0 + (k / N) * st, 3);
+            if (d < 3) sd[k] = std::max(sd[k], .15f - d);
+        }
     // junction corner radii
     for (auto& q : nodes) {
         auto& v = q.second;
@@ -966,6 +975,12 @@ static void deck(Cell& c, const Core* core, const Lat& L, const std::vector<Edge
             for (float w : {-W, 0.f, W})
                 for (float o : {0.f, 2.5f}) high = std::max(high, ground(back + m * w - f * o));
             float H = clampf(high - p.y + 1, roof + .5f, 8.4f);
+            for (float o = -U; o <= O; o += .5f) // the wall ends below a road that starts right here
+                for (float w : {-.3f, 1.f, 2.f}) {
+                    const V3 v = p + m * o - f * w;
+                    const float up = ground(v) - p.y;
+                    if (up > roof + .1f && L.bil(L.sd, v.x, v.z) < .3f) H = std::min(H, up - .06f);
+                }
             auto P = [&](float x, float y) { return p + m * x + up * y; };
             auto Q = [&](V3 a, V3 b, V3 cc, V3 d) {
                 V3 nn = norm(cross(d - a, b - a));
@@ -1152,6 +1167,29 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                 }
                 tri_col(c, o[0], o[1], o[2]);
                 if (mouths < 3) return;
+            } else {
+                int up = -1, down = -1;
+                for (int w = 0; w < 3; w++)
+                    if (!(L.hole[v[w]] & 4)) (L.z[v[w]] > low + 2.6f ? up : down) = w;
+                if (up >= 0 && down >= 0) { // beside the mouth: the floor goes on, and the ground ends in a wall
+                    V3 o[3];
+                    for (int w = 0; w < 3; w++) {
+                        const int k = v[w];
+                        o[w] = pos(k);
+                        if (w == up) o[w].y = low;
+                        float g[3];
+                        gval(k, g);
+                        const uint8_t col[4] = {(uint8_t)(g[2] * 255), city, 0, 255};
+                        c.ground.i.push_back((int)c.ground.nv());
+                        vert(c.ground, o[w], {0, 1, 0}, std::max(g[0], 0.f), g[1], col, L.wsd[k], 0);
+                    }
+                    tri_col(c, o[0], o[1], o[2]);
+                    const V3 a = pos(v[down]), b = pos(v[up]), d = o[up];
+                    static const uint8_t WALL[4] = {96, 95, 92, 255};
+                    qd(c.detail, a, d, b, b, WALL, 0, 0, 2.8f, 3, 1);
+                    qd(c.detail, d, a, b, b, WALL, 0, 0, 2.8f, 3, 1);
+                    return;
+                }
             }
             tri_col(c, pos(p), pos(q), pos(r));
         }

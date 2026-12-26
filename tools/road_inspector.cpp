@@ -589,7 +589,6 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
         for (int k = 0; k < 3; k++) p[k] = {c.col[t + size_t(k) * 3], c.col[t + size_t(k) * 3 + 1], c.col[t + size_t(k) * 3 + 2]};
         V3 n = norm(cross(p[1] - p[0], p[2] - p[0]));
         if (std::fabs(n.y) > 0.75f) continue; // decks and roofs; the space under bridges is measured below
-        float y0 = std::min({p[0].y, p[1].y, p[2].y}), y1 = std::max({p[0].y, p[1].y, p[2].y});
         // the longest side seen from above
         int a = 0, b = 1;
         float best = -1;
@@ -601,7 +600,20 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
         for (int s = 0; s <= steps; s++) {
             V3 q = p[a] + (p[b] - p[a]) * (float(s) / float(steps));
             const bool slope = std::fabs(n.y) > 0.1f; // of the ground: its height is only that of the point
-            obstacle(q.x, q.z, slope ? q.y : y0, slope ? q.y : y1, t < rails ? RAIL_ON_ROAD : HOUSE_ON_ROAD, 0);
+            float low = slope ? q.y : 1e9f, high = slope ? q.y : -1e9f; // of the wall at this point
+            if (!slope) {
+                const float dx = p[b].x - p[a].x, dz = p[b].z - p[a].z, l = std::max(dx * dx + dz * dz, 1e-6f), at = float(s) / float(steps);
+                float u[3];
+                for (int k = 0; k < 3; k++) u[k] = ((p[k].x - p[a].x) * dx + (p[k].z - p[a].z) * dz) / l;
+                for (int k = 0; k < 3; k++) {
+                    const int o = (k + 1) % 3;
+                    if (std::fabs(u[k] - at) < 1e-3f) low = std::min(low, p[k].y), high = std::max(high, p[k].y);
+                    if ((u[k] - at) * (u[o] - at) >= 0) continue;
+                    const float y = p[k].y + (p[o].y - p[k].y) * (at - u[k]) / (u[o] - u[k]);
+                    low = std::min(low, y), high = std::max(high, y);
+                }
+            }
+            obstacle(q.x, q.z, low, high, t < rails ? RAIL_ON_ROAD : HOUSE_ON_ROAD, t < rails && slope ? 1 : 0); // 1: ground at the mouth of a tunnel
         }
     }
     for (auto& [kind, list] : c.inst) {
