@@ -93,6 +93,7 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
     m_geometry = &geometry;
     m_model = AssetManager::model(folder + "car");
     for (const char* t : kTextures) m_textures.push_back(assets.texture(t));
+    if (car == CarCatalogue::kM3) m_textures.back() = assets.texture("e46_symbols_a"); // its own signs
     static const char* const wheels[4] = {"wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"};
     for (const ModelPart& s : m_model.parts) m_pieces |= s.name == "door_l";
     static const struct { const char* name; CarPiece piece; float most; } hinges[] = {{"@hinge_hood", CarPiece::Hood, 0.95f}, {"@hinge_trunk", CarPiece::Trunk, -1.15f}, {"@hinge_door_l", CarPiece::DoorLeft, -1.10f}, {"@hinge_door_r", CarPiece::DoorRight, 1.10f}};

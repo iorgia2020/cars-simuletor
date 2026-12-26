@@ -340,20 +340,20 @@ def draw(name, w, h):
     return p.im.resize((p.im.width // OVER, p.im.height // OVER), Image.LANCZOS)
 
 
-def build(sizes):
+def build(sizes, file='car_symbols_a.png', high=HIGH, draw=draw):
     """sizes: name -> (width, height) in millimetres. Returns the places in the picture: name -> (x0, y0, x1, y1), 0 to 1."""
-    im = Image.new('RGBA', (WIDE, HIGH), WHITE + (0,))
+    im = Image.new('RGBA', (WIDE, high), WHITE + (0,))
     gap, out = 8, {}
     top = np.zeros(WIDE, int)  # how far every column is filled
     pictures = {n: draw(n, *s) for n, s in sizes.items()}
     for n, q in sorted(pictures.items(), key=lambda i: -i[1].height):
         w, h = q.width + gap, q.height + gap
         y, x = min((int(top[x:x + w].max()), x) for x in range(0, WIDE - w, 4))
-        assert y + h <= HIGH, 'the picture of the signs is full'
+        assert y + h <= high, 'the picture of the signs is full'
         im.paste(q, (x, y))
         top[x:x + w] = y + h
-        out[n] = (x / WIDE, y / HIGH, (x + q.width) / WIDE, (y + q.height) / HIGH)
+        out[n] = (x / WIDE, y / high, (x + q.width) / WIDE, (y + q.height) / high)
     a = np.array(im).astype(float)  # the colour also stands beside the lines, so that small versions stay clean
     a[..., :3] = np.where(a[..., 3:] < 250, np.where(a[..., 3:] > 0, a[..., :3], np.array(WHITE)), a[..., :3])
-    Image.fromarray(a.astype(np.uint8), 'RGBA').save(os.path.join(ROOT, 'assets', 'textures', 'car_symbols_a.png'))
+    Image.fromarray(a.astype(np.uint8), 'RGBA').save(os.path.join(ROOT, 'assets', 'textures', file))
     return out

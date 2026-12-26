@@ -13,15 +13,18 @@ CarPlaces Game::carPlaces() const {
     for (int i = 0; i < 4; i++) c.wheel[i] = m_vehicle.pose().wheel[i].centre;
     if (!other()) {
         c.eye = carNow().marker("eye");
-        c.steering = carNow().marker("steering_axis");
-        c.axis = carNow().markerDirection("steering_axis");
-        c.radius = 0.183f;
+        const bool m3 = m_shown.id == CarCatalogue::kM3;
+        c.rim.axis = normalize(carNow().markerDirection("steering_axis"));
+        c.rim.centre = carNow().marker("steering_axis") + (m3 ? Vec3{} : c.rim.axis * -0.020f);
+        c.rim.radius = 0.170f, c.rim.tube = m3 ? 0.0168f : 0.0185f; // measured on the models
         return c;
     }
     const TrafficModel& t = m_world.carModels()[size_t(m_model)];
     c.eye = t.eye;
-    if (dot(t.axis, t.axis) > 0.5f) c.steering = t.steer, c.axis = t.axis * (t.axis.z < 0 ? -1.0f : 1.0f);
-    else c.steering = t.eye + Vec3{0, -0.29f, -0.46f};
+    static const Rim rims[] = {
+#include "world/SteeringRims.inc"
+    };
+    if (size_t(m_model) < std::size(rims)) c.rim = rims[m_model];
     return c;
 }
 

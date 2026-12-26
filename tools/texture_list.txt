@@ -70,6 +70,7 @@ car_tyre_a        colour  1024     car_tyre_a.png
 car_tyre_n        normal  1024     car_tyre_n.png
 car_tyre_side_n   normal  4096     car_tyre_side_n.png
 car_symbols_a     colour  2048     car_symbols_a.png
+e46_symbols_a     colour  2048     e46_symbols_a.png
 
 # signs along the roads, drawn by tools/build_roadsigns.py
 roadsigns         colour  4096     roadsigns.png

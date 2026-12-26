@@ -2,6 +2,7 @@
 import numpy as np
 
 import build_car as bc
+import symbols
 
 EYE = np.array([-0.35, 1.10, 0.20])
 
@@ -59,6 +60,9 @@ def put(t, f):
     return t @ f[0] + f[1]
 
 
+STACK = frame((0, 0.752, -0.412), (1, 0, 0.05), (0, 1.0, -0.26))  # middle of the dashboard
+
+
 def quad(f, w, h, lift=0.0):
     """Rectangle in the plane of a frame, with its picture upright."""
     x, y = w / 2, h / 2
@@ -84,16 +88,154 @@ def vent(B, box, f, w, h, slats=5, part='body'):
 
 
 def knob(B, turned, f, r, depth, mat='TRIM', part='body'):
-    B.make(put(turned([(r * 0.02, 0), (r * 1.08, 0), (r * 1.05, depth * 0.35), (r, depth * 0.85), (r * 0.90, depth), (r * 0.02, depth)], 28), f), mat, part)
-    B.make(put(np.asarray(box_((-0.0010, r * 0.35, depth), (0.0010, r * 0.85, depth + 0.0006))), f), 'CHROME', part)
+    """Turning knob with a ribbed side and a white pointer."""
+    a = np.linspace(0, 2 * np.pi, 96, endpoint=False)
+    rib = 1 - 0.035 * (np.sin(a * 24) > 0)
+    rings = [np.stack([q * w * np.cos(a), q * w * np.sin(a), np.full(96, z)], 1) for q, z, w in ((r * 1.10, 0, 1), (r * 1.08, depth * 0.22, 1), (r, depth * 0.26, rib), (r * 0.97, depth * 0.86, rib), (r * 0.90, depth, 1), (r * 0.80, depth * 1.02, 1))]
+    B.make(put(out(bc.extrude(rings)), f), mat, part, angle=30)
+    sign(B, f, 0, r * 0.52, r * 0.12, r * 0.55, 'full', part, depth * 1.02 + 0.0003)
 
 
-box_ = None
+def holed(B, t, holes, mat, angle, part='body'):
+    """A body with openings for the vents: frames with width and height."""
+    n = bc.smooth_normals(t, angle)
+    for f, w, h in holes:
+        local = (t - f[1]) @ f[0].T
+        near = (np.abs(local[..., 2]).min(1) < 0.035) & (local[..., 0].max(1) > -w / 2) & (local[..., 0].min(1) < w / 2) & (local[..., 1].max(1) > -h / 2) & (local[..., 1].min(1) < h / 2)
+        a, b, _ = bc.subdivide(t[near], n[near], np.zeros((near.sum(), 1)), 0.0045, 9)
+        c = (a.mean(1) - f[1]) @ f[0].T
+        keep = ~((np.abs(c[:, 0]) < w / 2 + 0.002) & (np.abs(c[:, 1]) < h / 2 + 0.002) & (np.abs(c[:, 2]) < 0.035))
+        t, n = np.concatenate([t[~near], a[keep]]), np.concatenate([n[~near], b[keep]])
+    B.add(t, n, bc.MAT[mat], B.number(part), True)
+
+
+SIGNS = []
+
+
+def sign(B, f, x, y, w, h, name, part='body', lift=0.0):
+    """A print lying on the plane of a frame. The picture is made at the end, when all sizes are known."""
+    t, q = quad((f[0], f[1] + np.array([x, y, lift]) @ f[0]), w, h)
+    SIGNS.append((name, w * 1000, h * 1000, t, q, part))
+
+
+def key(B, f, x, y, w, h, name=None, mat='TRIM', part='body', lift=0.0, up=0.0035, fill=0.66, wide=0.80):
+    """One button: dark gap around it, rounded cap, its sign."""
+    B.make(put(box_((x - w / 2 - 0.0009, y - h / 2 - 0.0009, lift - 0.003), (x + w / 2 + 0.0009, y + h / 2 + 0.0009, lift + 0.0003)), f), 'RUBBER', part)
+    B.make(put(box_((x - w / 2, y - h / 2, lift - 0.003), (x + w / 2, y + h / 2, lift + up), min(0.0016, up * 0.45)), f), mat, part)
+    if name:
+        sign(B, f, x, y, w * wide, h * fill, name, part, lift + up + 0.0002)
+
+
+COLOURS = {'red': (198, 26, 38), 'blue': (24, 44, 128), 'light': (62, 150, 214), 'grey': (74, 75, 78), 'black': (13, 13, 14)}
+M_THREAD = ('light', 'blue', 'red')
+
+
+def seam(B, line, up, colours=('black',), part='body', step=0.0056, long_=0.0040, r=0.00050, slant=0.0):
+    """A row of real stitches along a line; up: away from the leather."""
+    p = np.asarray(line, float)
+    up = np.broadcast_to(np.asarray(up, float), p.shape)
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+    at = np.arange(step, s[-1] - step / 2, step)
+    f = lambda q, v: np.stack([np.interp(q, s, v[:, i]) for i in range(3)], 1)
+    c, u = f(at, p), f(at, up)
+    u /= np.linalg.norm(u, axis=1, keepdims=True)
+    way = f(at + 0.001, p) - f(at - 0.001, p)
+    way /= np.linalg.norm(way, axis=1, keepdims=True)
+    side = np.cross(way, u)
+    way = way * np.cos(slant) + side * np.sin(slant)
+    side = np.cross(way, u)
+    ring = []
+    for t, h, w in ((-0.5, -0.9, 0.7), (-0.32, 0.45, 1.0), (0, 0.75, 1.05), (0.32, 0.45, 1.0), (0.5, -0.9, 0.7)):
+        for a in np.arange(5) * 2 * np.pi / 5:
+            ring.append(c + way * (t * long_) + u * (r * (h + w * np.sin(a))) + side * (r * w * np.cos(a)))
+    g = np.stack(ring, 1).reshape(len(c), 5, 5, 3)
+    t = []
+    for i in range(4):
+        for j in range(5):
+            a, b, d, e = g[:, i, j], g[:, i, (j + 1) % 5], g[:, i + 1, (j + 1) % 5], g[:, i + 1, j]
+            t += [np.stack([a, b, d], 1), np.stack([a, d, e], 1)]
+    t = np.stack(t, 1)
+    if (np.cross(t[:, 10, 1] - t[:, 10, 0], t[:, 10, 2] - t[:, 10, 0]) * (t[:, 10].mean(1) - g.mean((1, 2)))).sum() < 0:
+        t = t[:, :, ::-1]
+    for k, name in enumerate(colours):
+        q = t[k::len(colours)].reshape(-1, 3, 3)
+        if len(q):
+            SIGNS.append(('colour ' + name, 3, 3, q, np.full((len(q), 3, 2), 0.5), part))
+
+
+def picture(name, w, h):
+    """Signs that only this car has; everything else comes from symbols.py."""
+    if name.startswith('colour '):
+        p = symbols.Pen(w, h)
+        p.box(0, 0, w, h, 0, COLOURS[name.split()[1]])
+    elif name == 'gears':  # six speeds
+        p = symbols.Pen(w, h)
+        x, y, t = (0.20, 0.44, 0.68), (0.30, 0.70), 0.035 * w
+        for a in x:
+            p.line([(a * w, y[0] * h), (a * w, y[1] * h)], t)
+        p.line([(x[0] * w, h / 2), (0.88 * w, h / 2)], t)
+        p.line([(0.88 * w, h / 2), (0.88 * w, y[1] * h)], t)
+        for a, n in zip(x, ((1, 2), (3, 4), (5, 6))):
+            p.text(str(n[0]), a * w, 0.16 * h, 0.2 * w, 0.17 * h)
+            p.text(str(n[1]), a * w, 0.85 * h, 0.2 * w, 0.17 * h)
+        p.text('R', 0.88 * w, 0.85 * h, 0.2 * w, 0.17 * h)
+    elif name == 'mstripes':
+        p = symbols.Pen(w, h)
+        for k, c in enumerate(('light', 'blue', 'red')):
+            a = 0.02 + k * 0.13
+            p.area([((a + 0.10) * w, 0.12 * h), ((a + 0.21) * w, 0.12 * h), ((a + 0.11) * w, 0.88 * h), (a * w, 0.88 * h)], COLOURS[c])
+        p.text('M', 0.72 * w, 0.5 * h, 0.48 * w, 0.74 * h)
+    elif name == 'dots':  # the scale around a turning knob
+        p = symbols.Pen(w, h)
+        for k in range(11):
+            a = np.radians(-225 + 27 * k)
+            p.disc(w / 2 + 0.44 * w * np.cos(a), h / 2 + 0.44 * h * np.sin(a), 0.018 * w * (1.5 if k in (0, 5, 10) else 1), (70, 130, 220) if k < 4 else (214, 40, 40) if k > 6 else symbols.WHITE)
+    elif name == 'grille':  # holes of a loudspeaker
+        p = symbols.Pen(w, h)
+        n = 25
+        for i in range(-n, n + 1):
+            for j in range(-n, n + 1):
+                x, y = (i + 0.5 * (j % 2)) / n * 0.5, j / n * 0.5 * 0.866
+                if x * x + y * y < 0.235:
+                    p.disc(w * (0.5 + x), h * (0.5 + y), w * 0.0058, (3, 3, 3))
+    elif name == 'press':
+        p = symbols.Pen(w, h)
+        p.box(0, 0, w, h, 0.15 * h, (190, 20, 22))
+        p.text('PRESS', w=0.8 * w, h=0.4 * h)
+    else:
+        return symbols.draw(name, w, h)
+    return p.im.resize((p.im.width // symbols.OVER, p.im.height // symbols.OVER), symbols.Image.LANCZOS)
+
+
+def prints(B):
+    """Draws all signs into one picture and gives every one its place in it."""
+    sizes, keys = {}, []
+    for name, w, h, *_ in SIGNS:
+        k = name
+        while k in sizes and abs(np.log(sizes[k][0] / sizes[k][1] / (w / h))) > 0.12:
+            k += ' '
+        if k not in sizes or sizes[k][0] < w:
+            sizes[k] = (w, h)
+        keys.append(k)
+    symbols.DENSITY = 11  # small signs: a finer picture would only be blurred
+    places = symbols.build(sizes, 'e46_symbols_a.png', 1024, picture)
+    for (name, w, h, t, q, part), k in zip(SIGNS, keys):
+        x0, y0, x1, y1 = places[k]
+        B.make(t, 'SYMBOL', part, True, np.stack([x0 + q[..., 0] * (x1 - x0), y0 + q[..., 1] * (y1 - y0)], -1), 60)
+    print(len(SIGNS), 'signs,', len(sizes), 'pictures')
+    SIGNS.clear()
+
+
+box_ = turned_ = None
+
+
+def move(f, x, y, z=0.0):
+    return f[0], f[1] + np.array([x, y, z]) @ f[0]
 
 
 def cabin(B, box, turned):
-    global box_
-    box_ = box
+    global box_, turned_
+    box_, turned_ = box, turned
     dash(B, box)
     cluster(B, box)
     stack(B, box, turned)
@@ -104,6 +246,9 @@ def cabin(B, box, turned):
         door(B, box, turned, s)
         rear_side(B, box, s)
     overhead(B, box, turned)
+    wheel(B, box, turned)
+    seats(B, box, turned)
+    prints(B)
 
 
 # ---------------------------------------------------------------- dashboard
@@ -121,7 +266,11 @@ def dash(B, box):
 
     xs = np.r_[np.linspace(-0.715, 0.715, 49)]
     grid = np.array([[(x, q[1], q[0]) for q in profile(x)] for x in xs])
-    B.make(sheet(grid, (0, 1.2, 0.8)), 'TRIM', angle=50)
+    sides = [frame((s * 0.634, 0.868, -0.431), (1, 0, -s * 0.10), (0, 1, 0.20)) for s in (-1, 1)]
+    holed(B, sheet(grid, (0, 1.2, 0.8)), [(f, 0.103, 0.042) for f in sides] + [(move(STACK, x, 0.112), 0.108, 0.060) for x in (-0.060, 0.060)], 'TRIM', 50)
+    for s in (-1, 1):  # side of the footwell
+        x = s * 0.738
+        B.make(sheet([[(x, y, z) for z in np.linspace(-0.92, -0.585, 6)] for y in np.linspace(0.29, 0.885, 6)], (0, 0.6, -0.7)), 'CARPET')
     # trim strip across the dashboard, soft edges
     for x0, x1 in ((-0.700, -0.560), (0.150, 0.700)):
         rows = []
@@ -142,6 +291,29 @@ def dash(B, box):
     # vents at the ends
     vent(B, box, frame((-0.634, 0.868, -0.431), (1, 0, 0.10), (0, 1, 0.20)), 0.105, 0.048)
     vent(B, box, frame((0.634, 0.868, -0.431), (1, 0, -0.10), (0, 1, 0.20)), 0.105, 0.048)
+    # light switch left of the wheel: turning switch, keys for the fog lamps, dimmer
+    f = frame((-0.630, 0.752, -0.4345), (1, 0, 0.05), (0, 1, 0.12))
+    B.make(put(turned_([(0.0165, -0.002), (0.0180, 0.0012), (0.0168, 0.0022), (0.001, 0.0022)], 40), move(f, -0.012, 0.004)), 'TRIM')
+    knob(B, turned_, move(f, -0.012, 0.004, 0.002), 0.0125, 0.014)
+    for x, y, n in ((-0.032, 0.004, 'OFF'), (-0.0265, 0.0205, 'parklamp'), (-0.006, 0.0225, 'lowbeam')):
+        sign(B, f, x, y, 0.0080, 0.0060, n, lift=0.0024)
+    key(B, f, 0.0215, 0.0125, 0.0210, 0.0125, 'foglamp', lift=0.002)
+    key(B, f, 0.0215, -0.0035, 0.0210, 0.0125, 'reardefrost', lift=0.002)
+    key(B, f, 0.0215, -0.0185, 0.0210, 0.0100, 'dimmer', lift=0.002)
+    # airbag of the passenger: line around its lid, print; lock of the glove box; line under the strip
+    def lid(x, v):  # place on the dashboard, 0 at the windscreen, 1 below
+        q = profile(x)
+        k = np.linspace(0, 1, len(q))
+        return x, np.interp(v, k, q[:, 1]) + 0.0008, np.interp(v, k, q[:, 0])
+
+    edge = [lid(x, 0.13) for x in np.linspace(0.20, 0.61, 24)] + [lid(0.61, v) for v in np.linspace(0.14, 0.33, 12)] + [lid(x, 0.34) for x in np.linspace(0.61, 0.20, 24)] + [lid(0.20, v) for v in np.linspace(0.33, 0.13, 12)]
+    B.make(out(tube(edge, 0.0009, 6)), 'RUBBER')
+    line = [lid(x, v) for v in (0.385,) for x in np.linspace(-0.13, 0.700, 60)]
+    B.make(out(tube(line, 0.0009, 6)), 'RUBBER')
+    g = frame((0.420, 0.7800, -0.4360), (1, 0, 0.03), (0, 1, 0.12))
+    B.make(put(turned_([(0.0052, -0.002), (0.0058, 0.0008), (0.0048, 0.0016), (0.001, 0.0016)], 24), move(g, 0.052, -0.005)), 'CHROME')
+    g = frame((0.632, 0.8215, -0.4245), (1, 0, -0.10), (0, 1, 0.10))
+    sign(B, g, 0, -0.030, 0.030, 0.0055, 'AIRBAG', lift=0.0010)
     # outlets for the windscreen
     for x in (-0.36, 0.36):
         B.make(box((x - 0.22, 0.912, -0.845), (x + 0.22, 0.9185, -0.825), 0.002), 'PLASTIC')
@@ -153,49 +325,61 @@ def cluster(B, box):
     """Hood over the instruments; the picture on the glass is drawn by the game."""
     c = np.array([-0.350, 0.908])
     n = 41
-    a = np.linspace(-0.06, 1.06, n) * np.pi
+    a = np.linspace(-0.20, 1.20, n) * np.pi  # its feet stand in the dashboard
 
     def arch(w, h, k=0.42):
         return np.stack([-w * np.sign(np.cos(a)) * np.abs(np.cos(a)) ** k, h * np.sign(np.sin(a)) * np.abs(np.sin(a)) ** 0.62], 1)
 
     rows = []
     for z, w, h, y in ((-0.70, 0.165, 0.020, 0.0), (-0.63, 0.182, 0.060, 0.0), (-0.56, 0.190, 0.082, 0.0), (-0.49, 0.192, 0.088, 0.0), (-0.452, 0.191, 0.086, 0.0), (-0.446, 0.187, 0.082, 0.0), (-0.448, 0.181, 0.076, 0.0), (-0.47, 0.178, 0.074, 0.0), (-0.54, 0.174, 0.070, 0.0)):
-        rows.append([(c[0] + p[0], c[1] + y + p[1], z + 0.10 * max(p[1], 0) * (1 if z > -0.5 else 0)) for p in arch(w, h)])
+        rows.append([(c[0] + p[0], c[1] + y + p[1], z + 0.10 * max(p[1], 0) * (1 if z > -0.5 else 0) + 1.3 * min(p[1], 0)) for p in arch(w, h)])
     B.make(sheet(rows[:6], (-0.35, 1.6, -0.5)), 'TRIM', angle=60)
     B.make(sheet(rows[5:], (-0.35, 0.90, -0.40)), 'PLASTIC', angle=60)
     f = frame((-0.350, 0.911, -0.536), (1, 0, 0), (0, 1, -0.30))
     t, uv = quad(f, 0.336, 0.1407)
     B.make(t, 'SCREEN_DIAL', uv=uv)
-    B.make(put(box((-0.182, -0.085, -0.014), (0.182, 0.085, -0.002)), f), 'PLASTIC')
+    B.make(put(box((-0.169, -0.085, -0.014), (0.169, 0.066, -0.002)), f), 'PLASTIC')
     B.make(put(box((-0.180, -0.082, -0.002), (0.180, -0.0705, 0.018), 0.004), f), 'TRIM')
 
 
 def stack(B, box, turned):
-    lean = np.array([0, 1.0, -0.26])
-    f = frame((0, 0.752, -0.412), (1, 0, 0.05), lean)
-    B.make(put(box((-0.128, -0.155, -0.080), (0.128, 0.150, 0.000), 0.010), f), 'TRIM')
-    vent(B, box, (f[0], f[1] + np.array([-0.060, 0.112, 0.004]) @ f[0]), 0.098, 0.050)
-    vent(B, box, (f[0], f[1] + np.array([0.060, 0.112, 0.004]) @ f[0]), 0.098, 0.050)
-    # radio: screen and keys
-    B.make(put(box((-0.112, -0.012, 0.000), (0.112, 0.072, 0.003), 0.0015), f), 'GLOSS')
-    t, uv = quad((f[0], f[1] + np.array([0, 0.038, 0.0036]) @ f[0]), 0.150, 0.0546)
+    f = STACK
+    move = lambda x, y, z=0.0: (f[0], f[1] + np.array([x, y, z]) @ f[0])
+    holed(B, put(box((-0.128, -0.155, -0.080), (0.128, 0.150, 0.000), 0.010), f), [(move(x, 0.112), 0.098, 0.050) for x in (-0.060, 0.060)], 'TRIM', 35)
+    vent(B, box, move(-0.060, 0.112, 0.004), 0.098, 0.050)
+    vent(B, box, move(0.060, 0.112, 0.004), 0.098, 0.050)
+    # radio: frame, screen, CD slot and keys
+    B.make(put(box((-0.114, -0.016, -0.002), (0.114, 0.078, 0.0022), 0.0020), f), 'PLASTIC')
+    B.make(put(box((-0.112, -0.014, 0.000), (0.112, 0.076, 0.0034), 0.0015), f), 'TRIM')
+    B.make(put(box((-0.078, 0.0085, 0.002), (0.078, 0.0675, 0.0042), 0.0012), f), 'GLOSS')
+    t, uv = quad(move(0, 0.038, 0.0045), 0.150, 0.0546)
     B.make(t, 'SCREEN_MID', uv=uv)
+    B.make(put(box((-0.060, 0.0702, 0.002), (0.060, 0.0730, 0.0040), 0.0008), f), 'RUBBER')
     for i in range(6):
-        B.make(put(box((-0.074 + i * 0.0252, -0.0085, 0.002), (-0.0525 + i * 0.0252, 0.0035, 0.0062), 0.0015), f), 'TRIM')
-    for s in (-1, 1):
-        for k in range(3):
-            B.make(put(box((s * 0.094 - 0.013, 0.004 + k * 0.022, 0.002), (s * 0.094 + 0.013, 0.021 + k * 0.022, 0.0062), 0.0015), f), 'TRIM')
-    # climate: two wheels, small screen, keys
-    B.make(put(box((-0.112, -0.074, 0.000), (0.112, -0.020, 0.0025), 0.001), f), 'GLOSS')
-    for s in (-1, 1):
-        knob(B, turned, (f[0], f[1] + np.array([s * 0.088, -0.047, 0.002]) @ f[0]), 0.0185, 0.013)
-    for i in range(7):
-        for k in range(2):
-            B.make(put(box((-0.0600 + i * 0.0175, -0.070 + k * 0.024, 0.002), (-0.0450 + i * 0.0175, -0.054 + k * 0.024, 0.0050), 0.0012), f), 'TRIM')
-    # switches and ash tray
-    for i in range(5):
-        B.make(put(box((-0.090 + i * 0.037, -0.099, 0.000), (-0.058 + i * 0.037, -0.082, 0.0048), 0.002), f), 'TRIM')
-    B.make(put(box((-0.108, -0.150, 0.000), (0.108, -0.106, 0.006), 0.003), f), 'ALU')
+        key(B, f, -0.063 + i * 0.0252, -0.0035, 0.0215, 0.0105, str(i + 1), lift=0.0034, up=0.0028, fill=0.62)
+    for x, n in ((-0.095, ('FM', 'AM', 'CD')), (0.095, ('MODE', 'TONE', 'SCAN'))):
+        for k, name in enumerate(n):
+            key(B, f, x, 0.0665 - k * 0.0135, 0.026, 0.0108, name, lift=0.0034, up=0.0028, fill=0.46)
+    knob(B, turned, move(-0.095, 0.0130, 0.0032), 0.0125, 0.014)
+    sign(B, f, -0.095, -0.0062, 0.016, 0.0040, 'VOL', lift=0.0036)
+    key(B, f, 0.0875, 0.0130, 0.011, 0.017, 'minus', lift=0.0034, up=0.0028)
+    key(B, f, 0.1015, 0.0130, 0.011, 0.017, 'plus', lift=0.0034, up=0.0028)
+    # climate: a temperature wheel on both sides, keys between them
+    B.make(put(box((-0.114, -0.0765, -0.002), (0.114, -0.0185, 0.0018), 0.0015), f), 'PLASTIC')
+    B.make(put(box((-0.112, -0.0745, 0.000), (0.112, -0.0205, 0.0030), 0.0012), f), 'TRIM')
+    for x in (-0.086, 0.086):
+        knob(B, turned, move(x, -0.0475, 0.0028), 0.0175, 0.013)
+        sign(B, f, x, -0.0475, 0.0500, 0.0500, 'dots', lift=0.0032)
+    for k, row in enumerate((('defrost', 'reardefrost', 'recirculate', 'A/C', 'AUTO', 'OFF'), ('airflow', 'fan', 'minus', 'plus', 'MAX', 'REAR'))):
+        for i, name in enumerate(row):
+            key(B, f, -0.0475 + i * 0.0190, -0.0365 - k * 0.0222, 0.0165, 0.0185, name, lift=0.0030, up=0.0028, fill=0.52 if len(name) > 5 or name in ('fan', 'minus', 'plus') else 0.30, wide=0.72)
+    # switches: seat heating, stability, sport, tyre pressure
+    for i, name in enumerate(('seatheat', 'SPORT', 'skid', 'sonar', 'seatheat')):
+        key(B, f, -0.078 + i * 0.039, -0.0895, 0.0345, 0.0165, name, up=0.0045, fill=0.62 if name != 'SPORT' else 0.34, wide=0.62)
+    # lid of the ash tray with its line and handle
+    B.make(put(box((-0.111, -0.1525, -0.002), (0.111, -0.1025, 0.0012), 0.001), f), 'RUBBER')
+    B.make(put(box((-0.109, -0.1505, 0.000), (0.109, -0.1045, 0.0060), 0.0035), f), 'ALU')
+    B.make(put(box((-0.030, -0.1135, 0.0040), (0.030, -0.1075, 0.0085), 0.0022), f), 'TRIM')
 
 
 def console(B, box, turned):
@@ -203,37 +387,83 @@ def console(B, box, turned):
     rows = []
     for z, w, y in ((-0.40, 0.125, 0.600), (-0.33, 0.118, 0.575), (-0.25, 0.108, 0.548), (-0.12, 0.100, 0.530), (0.05, 0.096, 0.520), (0.22, 0.092, 0.518), (0.34, 0.090, 0.520), (0.50, 0.088, 0.500), (0.62, 0.080, 0.40)):
         rows.append([(-w - 0.012, 0.29, z), (-w - 0.008, y - 0.06, z), (-w, y - 0.016, z), (-w + 0.010, y - 0.004, z), (-w + 0.022, y, z), (0, y + 0.002, z), (w - 0.022, y, z), (w - 0.010, y - 0.004, z), (w, y - 0.016, z), (w + 0.008, y - 0.06, z), (w + 0.012, 0.29, z)])
-    fine = []
     r = np.array(rows)
-    for i in range(len(r) - 1):
-        for t in np.linspace(0, 1, 4, endpoint=False):
-            fine.append(r[i] * (1 - t) + r[i + 1] * t)
-    fine.append(r[-1])
+    fine = np.stack([np.stack([spline(r[:, j], 41)[:, k] for k in range(3)], 1) for j in range(r.shape[1])], 1)
     B.make(sheet(fine, (0, 2.5, 0.1)), 'TRIM', angle=40)
-    # gear lever: plate, boot, lever, knob with the picture of the gears
-    B.make(box((-0.066, 0.528, -0.275), (0.066, 0.543, -0.115), 0.006), 'ALU')
+    flat = lambda x, y, z: frame((x, y, z), (1, 0, 0), (0, 0, -1))  # lies on the console, read from behind
+    # frame of the gear lever, boot with folds, M stitching along its corners
+    B.make(box((-0.069, 0.524, -0.283), (0.069, 0.5405, -0.107), 0.006), 'TRIM')
+    ring = np.array([(0.064 * np.sign(c) * abs(c) ** 0.42, 0.5435, -0.195 + 0.084 * np.sign(q) * abs(q) ** 0.42) for c, q in ((np.cos(a), np.sin(a)) for a in np.linspace(0, 2 * np.pi, 73))])
+    B.make(out(tube(ring, 0.0036, 10)), 'ALU', angle=60)
+    m = 96
+    a = np.linspace(0, 2 * np.pi, m, endpoint=False)
+    c, q = np.cos(a), np.sin(a)
+    rings, corner = [], [[] for _ in range(4)]
+    top = np.array([0, 0.648, -0.186])
+    for k in np.linspace(0, 1, 26):
+        square = 1 - 0.75 * k  # from a rectangle to round
+        e = 1 - 0.56 * square
+        w = 0.0605 * (1 - k) ** 0.80 * (1 - 0.10 * np.sin(k * np.pi)) + 0.0125
+        fold = 1 + (0.055 * np.sin(k * np.pi) * np.cos(a * 4 + 3.0 * k) + 0.075 * np.sin(k * 21 + 0.8 * np.cos(2 * a)) * np.sin(k * np.pi))
+        x, z = w * np.sign(c) * np.abs(c) ** e * fold, w * 1.24 * np.sign(q) * np.abs(q) ** e * fold
+        y = 0.541 + (top[1] - 0.541) * k ** 1.25
+        rings.append(np.stack([x, np.full(m, y), -0.195 + (top[2] + 0.195) * k + z], 1))
+        for j in range(4):
+            i = m // 8 + j * m // 4
+            corner[j].append(rings[-1][i] + 0.0006 * np.array([c[i], 0.4, q[i]]))
+    B.make(out(bc.extrude(rings)), 'LEATHER', angle=60)
+    for j in range(4):
+        i = m // 8 + j * m // 4
+        seam(B, spline(corner[j][:-2], 60), (c[i], 0.5, q[i]), M_THREAD, slant=0.6)
+    # knob of the M models: leather, seams, the gears in a shining ring
+    f = frame((0, 0.640, -0.186), (1, 0, 0), (0, 0.16, -1))
+    B.make(put(turned([(0.004, 0), (0.0135, 0.001), (0.0150, 0.008), (0.0160, 0.020), (0.0200, 0.034), (0.0240, 0.047), (0.0252, 0.057), (0.0240, 0.066), (0.0205, 0.0725), (0.0165, 0.0752), (0.001, 0.0757)], 48), f), 'LEATHER')
+    B.make(put(turned([(0.0165, 0.0745), (0.0178, 0.0757), (0.0170, 0.0768), (0.0158, 0.0764), (0.0010, 0.0762)], 48), f), 'CHROME')
+    B.make(put(turned([(0.0010, 0.0764), (0.0156, 0.0764), (0.0150, 0.0772), (0.0010, 0.0776)], 48), f), 'GLOSS')
+    sign(B, f, 0, 0.0022, 0.0215, 0.0190, 'gears', lift=0.0779)
+    sign(B, f, 0, -0.0108, 0.0130, 0.0040, 'mstripes', lift=0.0779)
+    for x in (-1, 1):
+        line = np.array([(x * (rr + 0.0004), 0, z) for rr, z in ((0.0150, 0.008), (0.0160, 0.020), (0.0200, 0.034), (0.0240, 0.047), (0.0252, 0.057), (0.0240, 0.066))])
+        seam(B, put(spline(line, 40), f), np.array([x, 0, 0]) @ f[0], M_THREAD, slant=0.6)
+    B.make(put(turned([(0.0100, -0.004), (0.0152, -0.004), (0.0156, 0.001), (0.0140, 0.003)], 32), f), 'CHROME')
+    # hand brake: lever with seam, button, boot with folds
+    lever = spline([(-0.040, 0.548, 0.215), (-0.040, 0.566, 0.170), (-0.040, 0.590, 0.100), (-0.040, 0.602, 0.040)], 28)
+    k = np.linspace(0, 1, len(lever))
+    B.make(out(tube(lever, 0.0125 + 0.0040 * np.sin(k * 2.7) + 0.0006 * np.sin(k * 44) * (k > 0.25) * (k < 0.9), 24)), 'LEATHER', angle=60)
+    B.make(out(tube([lever[-1] + [0, 0, 0.004], lever[-1] + [0, 0.0018, -0.004]], 0.0142, 24)), 'CHROME')
+    B.make(out(tube([lever[-1], lever[-1] + [0, 0.0035, -0.016]], [0.0078, 0.0070], 20)), 'ALU')
+    seam(B, lever[4:-2] + [0, -0.0155, 0], (0, -1, 0.2), M_THREAD, slant=0.6)
     rings = []
-    for k, (h, w) in enumerate(((0.540, 0.050), (0.552, 0.049), (0.566, 0.036), (0.580, 0.031), (0.592, 0.021), (0.606, 0.017), (0.618, 0.011))):
-        a = np.linspace(0, 2 * np.pi, 24, endpoint=False)
-        wave = 1 + 0.06 * np.cos(a * 6 + k)
-        rings.append(np.stack([w * wave * np.cos(a), np.full(24, h), -0.195 + w * 1.15 * wave * np.sin(a) + (h - 0.54) * 0.10], 1))
-    t = bc.extrude(rings)
-    B.make(out(t), 'LEATHER', angle=50)
-    B.make(out(tube([(0, 0.60, -0.189), (0, 0.66, -0.183)], 0.0065)), 'CHROME')
-    a = [(0.004, 0), (0.0125, 0.001), (0.0150, 0.010), (0.0165, 0.024), (0.0215, 0.040), (0.0245, 0.054), (0.0225, 0.066), (0.0150, 0.0735), (0.001, 0.0752)]
-    f = frame((0, 0.645, -0.185), (1, 0, 0), (0, 0.10, -1))
-    B.make(put(turned(a, 32), f), 'LEATHER')
-    B.make(put(turned([(0.001, 0.0752), (0.0125, 0.0750), (0.0120, 0.0768), (0.001, 0.0774)], 28), f), 'CHROME')
-    # hand brake
-    lever = spline([(-0.045, 0.532, 0.235), (-0.045, 0.560, 0.180), (-0.045, 0.588, 0.100), (-0.045, 0.600, 0.045)], 16)
-    B.make(out(tube(lever, 0.013 + 0.0035 * np.sin(np.linspace(0, 2.6, len(lever))))), 'LEATHER')
-    B.make(out(tube([(-0.045, 0.600, 0.047), (-0.045, 0.6025, 0.034)], 0.0075)), 'CHROME')
-    # window and mirror switches, coin tray, arm rest
-    for s in (-1, 1):
-        for k in range(2):
-            B.make(box((s * 0.050 - 0.014, 0.529, -0.090 + k * 0.040), (s * 0.050 + 0.014, 0.541, -0.060 + k * 0.040), 0.003), 'GLOSS')
-    B.make(box((0.005, 0.515, 0.045), (0.070, 0.531, 0.190), 0.004), 'RUBBER')
-    B.make(box((-0.080, 0.520, 0.285), (0.080, 0.585, 0.520), 0.020), 'LEATHER')
+    for q_ in np.linspace(0, 1, 16):
+        w, l_ = 0.030 * (1 - q_) ** 0.8 + 0.0145, 0.078 * (1 - q_) ** 0.85 + 0.0155
+        fold = 1 + 0.07 * np.sin(q_ * 19 + np.cos(a)) * np.sin(q_ * np.pi)
+        rings.append(np.stack([-0.040 + w * np.sign(c) * np.abs(c) ** 0.6 * fold, 0.520 + 0.046 * q_ - 0.010 * q_ * q * 0, 0.200 - 0.030 * q_ + l_ * np.sign(q) * np.abs(q) ** 0.6 * fold], 1))
+    B.make(out(bc.extrude(rings)), 'LEATHER', angle=60)
+    # switches: windows beside the lever, hazard lights and central locking behind it
+    for x in (-1, 1):
+        g = flat(x * 0.0835, 0.532, -0.165)
+        B.make(put(box((-0.0115, -0.024, -0.010), (0.0115, 0.024, 0.0014), 0.0016), g), 'PLASTIC')
+        key(B, g, 0, 0, 0.0185, 0.040, None, lift=0.0014, up=0.0045)
+        sign(B, g, 0, 0.0080, 0.0120, 0.0105, 'window', lift=0.0061)
+    g = flat(0.0, 0.5300, -0.072)
+    B.make(put(box((-0.040, -0.0150, -0.012), (0.040, 0.0150, 0.0014), 0.002), g), 'PLASTIC')
+    key(B, g, -0.0185, 0, 0.0330, 0.0230, 'hazard', lift=0.0014, up=0.0040, wide=0.50)
+    key(B, g, 0.0185, 0, 0.0330, 0.0230, 'lock', lift=0.0014, up=0.0040, wide=0.42)
+    # coin tray with a rubber mat, lighter, arm rest with seams
+    B.make(box((0.006, 0.512, 0.020), (0.074, 0.5300, 0.200), 0.005), 'TRIM')
+    B.make(box((0.011, 0.522, 0.026), (0.069, 0.5306, 0.194), 0.003), 'RUBBER')
+    for z in np.linspace(0.036, 0.184, 16):
+        B.make(box((0.014, 0.530, z - 0.0016), (0.066, 0.5318, z + 0.0016), 0.0008), 'RUBBER')
+    g = flat(0.0, 0.5265, -0.022)
+    B.make(put(turned([(0.0130, -0.004), (0.0145, 0.001), (0.0135, 0.0030), (0.0112, 0.0026), (0.0108, 0.0004), (0.001, 0.0004)], 32), g), 'CHROME')
+    B.make(put(turned([(0.0104, -0.002), (0.0104, 0.0028), (0.0090, 0.0040), (0.001, 0.0044)], 32), g), 'GLOSS')
+    rows = []
+    for z in np.linspace(0, 1, 26):
+        e = 1 - abs(2 * z - 1) ** 9
+        rows.append([(0.083 * np.sign(np.cos(t)) * abs(np.cos(t)) ** 0.55 * (0.94 + 0.06 * e), 0.548 + 0.040 * np.sign(np.sin(t)) * abs(np.sin(t)) ** 0.55 * (0.45 + 0.55 * e), 0.285 + 0.245 * z) for t in np.linspace(0, 2 * np.pi, 48, endpoint=False)])
+    B.make(out(bc.extrude(rows)), 'LEATHER', angle=50)
+    for x in (-0.066, 0.066):
+        seam(B, [(x, 0.5872, z) for z in np.linspace(0.305, 0.512, 30)], (0, 1, 0), ('grey',))
 
 
 def out(t):
@@ -242,30 +472,145 @@ def out(t):
 
 
 def column(B, box, turned):
-    axis = np.array([0, 0.426, 0.905])
-    hub = np.array([-0.345, 0.856, -0.253])
-    B.make(out(tube([hub - axis * 0.330, hub - axis * 0.18, hub - axis * 0.075, hub - axis * 0.060], [0.050, 0.050, 0.046, 0.040], 24)), 'TRIM')
-    for s, y in ((-1, 0.004), (1, 0.004)):  # stalks: indicators left, wipers right
-        a = hub - axis * 0.100 + np.array([s * 0.040, y, 0])
-        b = a + np.array([s * 0.140, 0.016, 0.016])
-        B.make(out(tube([a, a + (b - a) * 0.35, a + (b - a) * 0.7, b], [0.0060, 0.0068, 0.0080, 0.0088], 14)), 'TRIM')
-        B.make(out(tube([b, b + (b - a) * 0.03], 0.0092, 14)), 'PLASTIC')
-    B.make(out(tube([hub + np.array([0.055, -0.035, -0.130]), hub + np.array([0.075, -0.035, -0.120])], 0.013, 20)), 'CHROME')  # ignition lock
-    # BMW sign and buttons on the wheel are part of it
+    axis = AXIS
+    hub = HUB
+    # cover of the column: flat oval, wider towards the dashboard, a line around it
     r, u = np.array([1.0, 0, 0]), np.cross(axis, [1.0, 0, 0])
-    f = (np.stack([r, u, axis]), hub + axis * 0.041)
-    x0, y0, x1, y1 = [v / 1024 for v in bc.CELLS['roundel']]
-    n = 20
-    a = np.linspace(0, 2 * np.pi, n + 1)
-    t, uv = [], []
-    for i in range(n):
-        q = [(0, 0, 0.0015), (0.021 * np.cos(a[i]), 0.021 * np.sin(a[i]), 0), (0.021 * np.cos(a[i + 1]), 0.021 * np.sin(a[i + 1]), 0)]
-        t.append(q)
-        uv.append([((x0 + x1) / 2 + p[0] / 0.0425 * (x1 - x0), (y0 + y1) / 2 - p[1] / 0.0425 * (y1 - y0)) for p in q])
-    B.make(put(np.array(t), f), 'BADGE', 'steering', uv=np.array(uv))
+    f = (np.stack([r, u, axis]), hub)
+    rings = []
+    for z, w, h, y in ((-0.330, 0.062, 0.060, -0.010), (-0.200, 0.060, 0.056, -0.008), (-0.120, 0.057, 0.050, -0.004), (-0.082, 0.053, 0.045, 0), (-0.074, 0.049, 0.041, 0), (-0.072, 0.040, 0.034, 0)):
+        rings.append([(w * np.sign(np.cos(a)) * abs(np.cos(a)) ** 0.7, y + h * np.sign(np.sin(a)) * abs(np.sin(a)) ** 0.7, z) for a in np.linspace(0, 2 * np.pi, 56, endpoint=False)])
+    B.make(put(out(bc.extrude(rings)), f), 'TRIM', angle=40)
+    B.make(put(out(tube([(0.0585 * np.sign(np.cos(a)) * abs(np.cos(a)) ** 0.7, -0.004 + 0.0522 * np.sign(np.sin(a)) * abs(np.sin(a)) ** 0.7, -0.142) for a in np.linspace(0, 2 * np.pi, 57)], 0.0008, 6)), f), 'RUBBER')
+    for s, names in ((-1, ('right', 'highbeam', 'BC')), (1, ('AUTO', 'drop', 'OFF'))):  # stalks: indicators left, wipers right
+        a = np.array([s * 0.050, 0.004, -0.098])
+        line = spline([a, a + [s * 0.040, 0.006, 0.004], a + [s * 0.085, 0.012, 0.012], a + [s * 0.128, 0.016, 0.022]], 24)
+        k = np.linspace(0, 1, len(line))
+        B.make(put(out(tube(line, 0.0052 + 0.0042 * k ** 1.5, 20)), f), 'TRIM', angle=60)
+        end = line[-1] - line[-2]
+        end /= np.linalg.norm(end)
+        B.make(put(out(tube([line[-1], line[-1] + end * 0.0015, line[-1] + end * 0.002, line[-1] + end * 0.013, line[-1] + end * 0.0155], [0.0084, 0.0084, 0.0098, 0.0098, 0.0080], 20)), f), 'GLOSS')
+        for i, name in enumerate(names):
+            q = line[10 + i * 5]
+            sign(B, (f[0], q @ f[0] + f[1]), 0, 0, 0.0090, 0.0052, name, lift=0.0100 + 0.0006 * i)
+    # ignition lock with the key in it
+    lock = np.array([hub + np.array([0.052, -0.042, -0.110]), hub + np.array([0.076, -0.044, -0.098])])
+    B.make(out(tube([lock[0], lock[1]], 0.0145, 28)), 'TRIM')
+    way = (lock[1] - lock[0]) / np.linalg.norm(lock[1] - lock[0])
+    B.make(out(tube([lock[1] - way * 0.001, lock[1] + way * 0.0016], [0.0150, 0.0138], 28)), 'CHROME')
+    g = frame(lock[1] + way * 0.016, way, (0, 1, 0))
+    B.make(put(box((-0.016, -0.0035, -0.0010), (0.004, 0.0035, 0.0010), 0.0005), g), 'CHROME')
+    B.make(put(box((0.002, -0.0125, -0.0050), (0.040, 0.0125, 0.0050), 0.0040), g), 'PLASTIC')
+
+
+HUB, AXIS = np.array([-0.345, 0.856, -0.253]), np.array([0, 0.42571, 0.90486])
+
+
+def wheel(B, box, turned):
+    """Steering wheel of the M3: thick leather rim with thumb rests and M stitching, three spokes, cover of the airbag, keys."""
+    r, u = np.array([1.0, 0, 0]), np.cross(AXIS, [1.0, 0, 0])
+    f = (np.stack([r, u, AXIS]), HUB)
+    part = 'steering'
+    R = 0.170
+    cuts = np.radians([24, 156, 205, 335])  # where the pieces of leather meet
+    bump = lambda a: np.exp(-((np.degrees(np.abs(np.abs(np.angle(np.exp(1j * (a - np.pi / 2)))))) - 52) / 11) ** 2)
+    a = np.unique(np.concatenate([np.linspace(0, 2 * np.pi, 181)[:-1]] + [c + np.radians([-1.0, -0.45, 0, 0.45, 1.0]) for c in cuts]))
+    a = a[np.r_[True, np.diff(a) > 1e-4]]
+    phi = np.linspace(0, 2 * np.pi, 28, endpoint=False)
+
+    def section(t, p, lift=0.0):  # a point on the skin of the rim
+        g = bump(t)
+        groove = sum(np.exp(-((np.degrees(np.angle(np.exp(1j * (t - c))))) / 0.38) ** 2) for c in cuts)
+        n = np.maximum(-np.cos(p), 0) ** 2
+        w = 0.0162 + 0.0036 * g * n - 0.0011 * groove + lift
+        h = 0.0170 + 0.0020 * g - 0.0011 * groove + lift
+        d = R + w * np.cos(p)
+        return np.array([d * np.cos(t), d * np.sin(t), h * np.sin(p)])
+
+    ring = np.array([[section(t, p) for p in phi] for t in a])
+    n, m = ring.shape[:2]
+    q = np.stack([ring, np.roll(ring, -1, 0), np.roll(np.roll(ring, -1, 0), -1, 1), np.roll(ring, -1, 1)], 2)
+    t = np.concatenate([q[:, :, [0, 1, 2]].reshape(-1, 3, 3), q[:, :, [0, 2, 3]].reshape(-1, 3, 3)])
+    mid = np.tile(np.repeat(np.stack([R * np.cos(a), R * np.sin(a), 0 * a], 1), m, 0), (2, 1))
+    if (np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]) * (t.mean(1) - mid)).sum() < 0:
+        t = t[:, ::-1]
+    B.make(put(t, f), 'LEATHER', part, angle=60)
+    # M stitching on the inner side, turned a little to the driver
+    p = np.pi - 0.62
+    for t0, t1 in ((25.5, 154.5), (157.5, 169), (191, 203.5), (206.5, 258), (282, 333.5), (336.5, 349), (371, 382.5)):
+        ts = np.radians(np.linspace(t0, t1, 90))
+        line = np.array([section(t, p, 0.0003) for t in ts])
+        up = np.array([(np.cos(p) * np.cos(t), np.cos(p) * np.sin(t), np.sin(p)) for t in ts])
+        for side in (-1, 1):  # crossed like the real one
+            seam(B, put(line, f), up @ f[0], M_THREAD, part, 0.0052, 0.0050, 0.00042, 0.95 * side)
+
+    def spoke(points, half, thick, mat='TRIM', front=1.0):
+        """Body along a line; half: half width, thick: half thickness."""
+        c_ = spline(points, 24)
+        k = np.linspace(0, 1, len(c_))
+        x = np.linspace(0, 1, len(points))
+        w, h = np.interp(k, x, half), np.interp(k, x, thick)
+        way = np.gradient(c_, axis=0)
+        way /= np.linalg.norm(way, axis=1, keepdims=True)
+        side = np.cross([0, 0, 1.0], way)
+        side /= np.linalg.norm(side, axis=1, keepdims=True)
+        e = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+        rings = [c_[i] + np.outer(w[i] * np.sign(np.cos(e)) * np.abs(np.cos(e)) ** 0.45, side[i]) + np.outer(h[i] * np.sign(np.sin(e)) * np.abs(np.sin(e)) ** 0.62, [0, 0, 1.0]) for i in range(len(c_))]
+        B.make(put(out(bc.extrude(rings)), f), mat, part, angle=45)
+
     for s in (-1, 1):
-        for k in range(3):
-            B.make(put(box((s * 0.094 - 0.009, -0.016 + k * 0.0135, -0.026), (s * 0.094 + 0.009, -0.005 + k * 0.0135, -0.012), 0.002), f), 'GLOSS', 'steering')
+        spoke([(s * 0.040, -0.004, 0.002), (s * 0.090, -0.004, 0.001), (s * 0.130, 0.000, -0.001), (s * 0.158, 0.003, -0.001)], (0.034, 0.029, 0.029, 0.037), (0.014, 0.0105, 0.0095, 0.0120))
+        spoke([(s * 0.012, -0.050, 0.000), (s * 0.019, -0.095, 0.000), (s * 0.024, -0.130, -0.001), (s * 0.030, -0.160, -0.001)], (0.017, 0.0125, 0.0115, 0.0160), (0.013, 0.0095, 0.0085, 0.0115))
+    B.make(put(box((-0.0140, -0.152, -0.0060), (0.0140, -0.072, 0.0045), 0.0035), f), 'ALU', part)
+    sign(B, f, 0, -0.138, 0.0200, 0.0062, 'mstripes', part, 0.0048)
+    # cover of the airbag: rounded shape, soft dome, a line where it opens
+    e = np.linspace(0, 2 * np.pi, 60, endpoint=False)
+    c, q = np.cos(e), np.sin(e)
+    out_x = 0.078 * np.sign(c) * np.abs(c) ** 0.80 * (1 - 0.16 * np.clip(-q, 0, 1) ** 1.5)
+    out_y = np.where(q > 0, 0.056, 0.078) * np.sign(q) * np.abs(q) ** 0.84
+    dome = [(1.0, -0.016), (1.0, 0.002), (0.992, 0.0085), (0.972, 0.0135), (0.935, 0.0175), (0.86, 0.0215), (0.74, 0.0255), (0.58, 0.0290), (0.42, 0.0312), (0.27, 0.0322)]
+    top = [np.stack([out_x * k, out_y * k - 0.004, np.full(60, z)], 1) for k, z in dome]
+    B.make(put(out(bc.extrude(top)), f), 'TRIM', part, angle=60)
+    back = [np.stack([out_x * k, out_y * k - 0.004, np.full(60, z)], 1) for k, z in ((0.60, -0.070), (0.74, -0.048), (0.95, -0.022), (1.025, -0.012), (1.028, -0.0035), (1.004, -0.0025))]
+    B.make(put(out(bc.extrude(back)), f), 'PLASTIC', part, angle=50)
+    edge = np.stack([out_x * 1.004, out_y * 1.004 - 0.004, np.full(60, -0.0015)], 1)
+    B.make(put(out(tube(np.r_[edge, edge[:2]], 0.0010, 6)), f), 'RUBBER', part)
+    # sign in a ring
+    g = (f[0], f[1] + np.array([0, -0.004, 0.0318]) @ f[0])
+    B.make(put(turned([(0.0205, -0.004), (0.0226, 0.0000), (0.0226, 0.0012), (0.0214, 0.0018), (0.0207, 0.0010)], 64), g), 'CHROME', part, angle=30)
+    x0, y0, x1, y1 = [v / 1024 for v in bc.CELLS['roundel']]
+    n, t, uv = 36, [], []
+    a = np.linspace(0, 2 * np.pi, n + 1)
+    for i in range(n):
+        for r0, r1, z0, z1 in ((0, 0.012, 0.0026, 0.0021), (0.012, 0.0212, 0.0021, 0.0012)):
+            v = [(rr * np.cos(a[j]), rr * np.sin(a[j]), z) for rr, z, j in ((r0, z0, i), (r1, z1, i), (r1, z1, i + 1), (r0, z0, i + 1))]
+            w = [((x0 + x1) / 2 + b[0] / 0.0430 * (x1 - x0), (y0 + y1) / 2 - b[1] / 0.0430 * (y1 - y0)) for b in v]
+            t += [[v[0], v[1], v[2]]] + ([[v[0], v[2], v[3]]] if r0 else [])
+            uv += [[w[0], w[1], w[2]]] + ([[w[0], w[2], w[3]]] if r0 else [])
+    B.make(put(np.array(t), g), 'BADGE', part, uv=np.array(uv), angle=60)
+    sign(B, f, 0, -0.0575, 0.0240, 0.0042, 'AIRBAG', part, 0.0246)
+    # keys: radio and telephone left, cruise control right
+    for s, names in ((-1, ('up', 'plus', 'phone', 'minus')), (1, ('RES', 'plus', 'OFF', 'minus'))):
+        rows = []
+        B.make(put(box((min(s * 0.093, s * 0.127), -0.0200, 0.004), (max(s * 0.093, s * 0.127), 0.0165, 0.0118), 0.0055), f), 'GLOSS', part)
+        for k, name in enumerate(names):
+            x, y = s * (0.1022 + 0.0156 * (k % 2)), 0.0072 - 0.0178 * (k // 2)
+            key(B, f, x, y, 0.0136, 0.0156, name, 'TRIM', part, 0.0118, 0.0024, 0.50, 0.62)
+
+
+def seats(B, box, turned):
+    """Belts with their locks, switches of the seats. The seats themselves come from the source model."""
+    for s in (-1, 1):
+        line = spline([(s * 0.660, 1.030, 0.640), (s * 0.690, 0.980, 0.625), (s * 0.705, 0.800, 0.610), (s * 0.700, 0.560, 0.590), (s * 0.690, 0.360, 0.560)], 24)
+        rows = [[p + np.array([0, 0, -0.023]), p + np.array([-s * 0.0012, 0, -0.022]), p + np.array([-s * 0.0012, 0, 0.022]), p + np.array([0, 0, 0.023])] for p in line]
+        B.make(sheet(rows, (0, 0.8, 0.6)), 'BELT', angle=50)
+        B.make(box((min(s * 0.640, s * 0.690), 1.015, 0.608), (max(s * 0.640, s * 0.690), 1.050, 0.670), 0.010), 'PLASTIC')
+        x = s * 0.112
+        g = frame((x, 0.560, 0.235), (0, 0, 1), (-s * 0.12, 1, 0.25)) if s > 0 else frame((x, 0.560, 0.235), (0, 0, -1), (-s * 0.12, 1, -0.0))
+        B.make(put(box((-0.017, -0.085, -0.009), (0.017, 0.022, 0.009), 0.005), g), 'PLASTIC')
+        h = (np.stack([g[0][0], -g[0][2], g[0][1]]), g[1] + 0.0222 * g[0][1])
+        B.make(put(box((-0.0125, -0.0065, -0.004), (0.0125, 0.0065, 0.0008), 0.0010), h), 'RUBBER')
+        sign(B, h, 0, 0, 0.0230, 0.0110, 'press', lift=0.0011)
 
 
 # ---------------------------------------------------------------- floor and doors
@@ -276,7 +621,7 @@ def floor(B, box):
         sill = 0.10 * np.clip((a - 0.68) / 0.06, 0, 1) ** 2
         wall = 0.0 if z > -0.60 else (-(z + 0.60)) ** 0.85 * 1.75
         bench = 0.10 * np.clip((z - 0.45) / 0.15, 0, 1)
-        return 0.300 + max(tunnel, wall * (0.9 if a < 0.74 else 1)) + sill + bench
+        return min(0.300 + max(tunnel, wall * (0.9 if a < 0.74 else 1)) + sill + bench, 0.86)
 
     xs = np.linspace(-0.755, 0.755, 61)
     zs = np.r_[np.linspace(-0.88, -0.60, 12), np.linspace(-0.55, 1.20, 30)]
@@ -295,7 +640,9 @@ def floor(B, box):
             B.make(put(box((-w * 0.38, q - 0.0028, 0.003), (w * 0.38, q + 0.0028, 0.0062), 0.0012), f), 'RUBBER')
         B.make(out(tube([np.array([x, y, z]) + [0, 0.02, -0.01], (x, y + 0.13, z - 0.11), (x, y + 0.25, z - 0.13)], 0.0065, 10)), 'PLASTIC')
     f = frame((-0.585, 0.375, -0.585), (1, 0, 0), (0, 0.72, -0.69))
-    B.make(put(box((-0.040, -0.105, -0.010), (0.040, 0.105, 0.006), 0.004), f), 'ALU')
+    B.make(put(box((-0.034, -0.105, -0.010), (0.034, 0.090, 0.004), 0.004), f), 'ALU')
+    for k in range(9):
+        B.make(put(box((-0.025, -0.0905 + k * 0.0195, 0.003), (0.025, -0.0825 + k * 0.0195, 0.0068), 0.0015), f), 'RUBBER')
     # shelf behind the rear seats, wall to the boot
     B.make(sheet([[(x, 0.945 + 0.055 * (z - 1.20) / 0.6, z) for x in np.linspace(-0.62, 0.62, 21)] for z in np.linspace(1.18, 1.80, 10)], (0, 2, 1.4)), 'CLOTH')
     for x in (-0.36, 0.36):
@@ -337,12 +684,23 @@ def door(B, box, turned, s):
     B.make(out(tube(spline([(s * 0.722, 0.690, -0.30), (s * 0.680, 0.700, -0.27), (s * 0.672, 0.702, -0.17), (s * 0.680, 0.700, -0.07), (s * 0.722, 0.690, -0.04)], 24), 0.0115, 12)), 'LEATHER', part)
     f = (np.stack([[0, 0, s * 1.0], [0, 1.0, 0], [-s * 1.0, 0, 0]]), np.array([s * (section(-0.40)[28, 0] - 0.010), 0.455, -0.40]))
     B.make(put(turned([(0.004, -0.004), (0.082, -0.006), (0.080, 0.004), (0.072, 0.008), (0.002, 0.010)], 36), f), 'PLASTIC', part)
-    for r in (0.022, 0.040, 0.058, 0.072):
-        B.make(put(turned([(r - 0.0016, 0.0075), (r + 0.0016, 0.0070), (r + 0.0012, 0.0112), (r - 0.0012, 0.0115)], 36), f), 'TRIM', part)
+    B.make(put(turned([(0.0745, 0.0072), (0.0800, 0.0060), (0.0790, 0.0098), (0.0750, 0.0104)], 64), f), 'TRIM', part)
+    sign(B, f, 0, 0, 0.146, 0.146, 'grille', part, 0.0122)
+    # seams of the leather, line of the pocket, lock pin, opener in a tray
+    for v in (0.8262, 0.7030):
+        line = np.array([(s * (np.interp(v, section(z)[::-1, 1], section(z)[::-1, 0]) - 0.0006), v, z) for z in np.linspace(-0.50, 0.49, 60)])
+        seam(B, line, (-s, 0.1, 0), ('grey',), part)
+    line = np.array([(s * (np.interp(0.545, section(z)[::-1, 1], section(z)[::-1, 0]) - 0.0004), 0.545, z) for z in np.linspace(-0.58, 0.53, 40)])
+    B.make(out(tube(line, 0.0011, 6)), 'RUBBER', part)
+    B.make(out(tube([(s * 0.733, 0.912, 0.440), (s * 0.733, 0.926, 0.440), (s * 0.733, 0.932, 0.440)], [0.0044, 0.0048, 0.0030], 16)), 'TRIM', part)
+    g = (np.stack([[0, 0, s * 1.0], [0, 1.0, 0], [-s * 1.0, 0, 0]]), np.array([s * (section(-0.30)[0, 0] - 0.022), 0.780, -0.290]))
+    B.make(put(box((-0.066, -0.024, -0.010), (0.066, 0.024, 0.0010), 0.0040), g), 'PLASTIC', part)
     B.make(put(turned([(0.004, -0.004), (0.026, -0.004), (0.024, 0.005), (0.002, 0.007)], 24), (f[0], np.array([s * (section(-0.55)[4, 0] + 0.002), 0.895, -0.545]))), 'PLASTIC', part)
     if s < 0:
-        for k in range(4):
-            B.make(box((-0.712 + (k % 2) * 0.026, 0.672, -0.245 + (k // 2) * 0.036), (-0.690 + (k % 2) * 0.026, 0.684, -0.217 + (k // 2) * 0.036), 0.003), 'GLOSS', part)
+        g = frame((-0.700, 0.6750, -0.350), (1, 0, 0), (0, 0.22, -1))  # adjusts the mirrors
+        B.make(put(box((-0.020, -0.026, -0.012), (0.020, 0.026, 0.0012), 0.003), g), 'PLASTIC', part)
+        knob(B, turned, move(g, 0, 0.007, 0.001), 0.0090, 0.009, 'TRIM', part)
+        key(B, g, 0, -0.0165, 0.0230, 0.0100, 'mirrorside', 'TRIM', part, 0.0012, 0.0024)
     # the metal frame of the door that is seen when it stands open, seal around it
     for z0, z1 in ((-0.66, -0.612), (0.560, 0.590)):
         a, b = sorted((s * 0.745, s * 0.835))
@@ -361,6 +719,7 @@ def rear_side(B, box, s):
     a, b = sorted((s * 0.690, s * 0.800))
     B.make(box((a, 0.285, -0.66), (b, 0.325, 0.60), 0.010), 'PLASTIC')  # door sill
     B.make(box((min(s * 0.700, s * 0.785), 0.324, -0.30), (max(s * 0.700, s * 0.785), 0.328, 0.30), 0.001), 'ALU')
+    sign(B, frame((s * 0.7425, 0.3283, 0.0), (0, 0, -s), (s, 0, 0)), 0, 0, 0.110, 0.030, 'mstripes', lift=0.0)
 
 
 def overhead(B, box, turned):
@@ -371,14 +730,27 @@ def overhead(B, box, turned):
     B.make(out(tube([(0, 1.215, -0.315), (0, 1.262, -0.335), (0, 1.290, -0.300)], [0.010, 0.009, 0.014], 12)), 'TRIM')
     for s in (-1, 1):  # glass of the outside mirrors
         a = np.linspace(0, 2 * np.pi, 41)
-        f = frame((s * 0.853, 0.961, -0.345), (1, 0, s * 0.16), (0, 1, -0.05))
-        t = np.array([[(0, 0, 0), (0.080 * np.cos(a[i]) , 0.047 * np.sin(a[i]), 0), (0.080 * np.cos(a[i + 1]), 0.047 * np.sin(a[i + 1]), 0)] for i in range(40)])
+        f = frame((s * 0.834, 0.963, -0.348), (1, 0, s * 0.16), (0, 1, -0.05))
+        t = np.array([[(0, 0, 0), (0.090 * np.cos(a[i]) , 0.050 * np.sin(a[i]), 0), (0.090 * np.cos(a[i + 1]), 0.050 * np.sin(a[i + 1]), 0)] for i in range(40)])
         B.make(put(t, f), 'MIRROR', 'mirror_l' if s < 0 else 'mirror_r', cabin=False)
     for s in (-1, 1):  # sun visors, handles
         f = frame((s * 0.300, 1.262, -0.150), (1, 0, -s * 0.10), (0, 0.42, -0.90))
         B.make(put(box((-0.165, -0.070, -0.006), (0.165, 0.070, 0.008), 0.006), f), 'CLOTH')
     B.make(box((-0.075, 1.292, -0.105), (0.075, 1.312, 0.020), 0.008), 'TRIM')
     B.make(box((-0.045, 1.2890, -0.080), (0.045, 1.2935, -0.020), 0.002), 'AMBIENT')
+    down = (np.stack([[1.0, 0, 0], [0, 0, 1.0], [0, -1.0, 0]]), np.array([0, 1.2915, 0.002]))  # seen from below
+    for x, n in ((-0.045, 'lamp'), (0.0, 'sunroof'), (0.045, 'lamp')):
+        key(B, down, x, 0, 0.030, 0.016, n, lift=0.0, up=0.0030)
+    for s in (-1, 1):  # cover of the pillar beside the windscreen: from the edge of its glass to the frame of the door
+        glass = np.array([(0.700, 0.930, -0.660), (0.682, 0.985, -0.590), (0.655, 1.050, -0.480), (0.628, 1.100, -0.420), (0.597, 1.150, -0.328), (0.570, 1.200, -0.236), (0.545, 1.240, -0.160), (0.505, 1.284, -0.095)])
+        side = np.array([(0.738, 0.925, -0.600), (0.716, 0.985, -0.520), (0.690, 1.050, -0.415), (0.664, 1.100, -0.350), (0.635, 1.150, -0.255), (0.606, 1.200, -0.150), (0.584, 1.240, -0.055), (0.556, 1.290, 0.055)])
+        rows = []
+        smooth = lambda q: np.stack([np.polyval(np.polyfit(q[:, 1], q[:, 0], 2), y), y, np.polyval(np.polyfit(q[:, 1], q[:, 2], 2), y)], 1) if len(y := np.linspace(q[0, 1], q[-1, 1], 30)) else q
+        for a, b in zip(smooth(glass), smooth(side)):
+            mid = (a + b) / 2 + np.array([-0.034, -0.004, 0.020])
+            t = np.linspace(0, 1, 11)[:, None]
+            rows.append(((1 - t) ** 2 * (a + [-0.027, -0.004, 0.006]) + 2 * t * (1 - t) * mid + t ** 2 * (b + [-0.012, 0, 0.004])) * [s, 1, 1])
+        B.make(sheet(rows, (0, 1.05, 0.2)), 'CLOTH', angle=60)
 
 
 # ---------------------------------------------------------------- engine bay

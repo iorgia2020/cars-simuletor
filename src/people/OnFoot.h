@@ -7,8 +7,7 @@ namespace gcs {
 
 struct CarPlaces { // where a person sits and stands, in the space of the car
     Vec3 eye{-0.36f, 1.13f, 0.36f};
-    Vec3 steering{-0.36f, 0.82f, -0.25f}, axis{0, 0.42f, 0.90f}; // middle of the steering wheel, its shaft towards the driver
-    float radius = 0.185f;
+    Rim rim; // of the steering wheel
     float half = 0.93f, front = -2.28f, rear = 2.38f, height = 1.39f;
     Vec3 wheel[4];
 };

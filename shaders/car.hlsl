@@ -287,9 +287,11 @@ Finish finishOf(CarPixel i, float3 n, float viewDistance) {
     } else if (m == M_SEAT || m == M_LEATHER || m == M_PIPING || m == M_AMBIENT) {
         if (m == M_SEAT) f.albedo = cSeat.rgb;
         f.normal = boxNormal(C_LEATHER_N, box, n, 7, m == M_AMBIENT ? 0 : 0.9);
+        if (cPart.z != 0) f.roughness = 0.60, f.specular = 0.28; // worn soft leather of the older car
         if (m == M_AMBIENT) f.emission = cCabin.rgb * cCabin.w;
     } else if (m == M_TRIM || m == M_PLASTIC || m == M_BELT) {
         f.normal = boxNormal(C_GRAIN_N, box, n, m == M_BELT ? 30 : 9, 0.8);
+        if (cPart.z != 0 && m == M_TRIM && i.data.y > 0.5) f.albedo = 0.013, f.roughness = 0.80, f.specular = 0.26; // soft matt foam of the older car
     } else if (m == M_CLOTH) {
         f.normal = boxNormal(C_CLOTH_N, box, n, 9, 0.8);
         f.sheen = 0.5;
@@ -427,7 +429,7 @@ CarOutput ps(CarPixel i) {
 
     float2 noise = ditherNoise2(i.position.xy);
     float shadow = sunShadow(p, g, noise) * cloudShadow(p);
-    float3 sun = fSunColour * shadow * (cabin ? float3(0.72, 0.78, 0.74) : 1);
+    float3 sun = fSunColour * shadow * (cabin ? float3(0.34, 0.36, 0.35) : 1); // glass, and an eye that is used to the dark cabin
     float3 up = float3(0, 1, 0);
     float3 room = cabinLight() + cCabin.rgb * cCabin.w * 0.02;
     float3 irradiance = (cabin ? skyIrradiance(bent) * ao : skyIrradiance(n) * min(ao, 1)) + (cabin ? room * lerp(1, screen, 0.8) : 0);

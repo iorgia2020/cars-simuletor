@@ -21,6 +21,15 @@ struct Placed { // the same in the space of the person
 };
 enum class Limb { LeftArm, RightArm, LeftLeg, RightLeg };
 
+struct Rim { // of a steering wheel, as a ring with round section
+    Vec3 centre, axis{0, 0.42f, 0.90f}; // towards the driver
+    float radius = 0.182f, tube = 0.0165f; // to the middle of the section; half of its thickness
+};
+
+// Where a hand is while the wheel is turned by so many radians (positive to the right): it goes with the rim as far as an arm can,
+// then lets go and takes it again further back. The hands do this in turn, one of them always holds. Returns the angle for hold()
+float handPlace(bool left, float steering, float& loose);
+
 class PeopleData {
 public:
     void load(); // ends the program when the file is missing
@@ -56,6 +65,10 @@ public:
     void reach(int person, Pose& p, Limb limb, Vec3 target, Vec3 pole, float weight) const;
     void turnTo(int person, Pose& p, int bone, Quat world, float weight) const; // direction of one bone in the space of the person
     void curl(Pose& p, bool left, float angle) const; // the fingers
+    // The hand closes around the rim: palm outside, fingers behind it until they touch, the thumb on the side of the driver.
+    // angle: of the place on the rim, 0 at the right, counted upwards (Grip.cpp)
+    // loose: 0 holds, 1 is on its way to another place
+    void hold(int person, Pose& p, bool left, const Rim& rim, float angle, float loose = 0) const;
 
 private:
     int m_bones = 0;

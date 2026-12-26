@@ -7,6 +7,7 @@ import struct
 import sys
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_car as bc  # noqa: E402
@@ -163,7 +164,7 @@ RULES = {  # name in the source: material, part; {s}: l or r by the side
     'steering-wheel-rim': ('LEATHER', 'steering'), 'steering-wheel-center': ('LEATHER', 'steering'), 'dashboard': ('TRIM', 'body'), 'gear-knob': ('LEATHER', 'body'), 'handbrake': ('LEATHER', 'body'),
     'interior-floor': ('CARPET', 'body'), 'seats-front': ('SEAT', 'body'), 'seats-rear': ('SEAT', 'body'), 'led-tail-light': ('LAMP_REAR', 'body'), 'led-reverse-light': ('LAMP_TURN', 'body'), 'reverse-light': ('LAMP_REVERSE', 'trunk')}
 INSIDE = ('dashboard', 'gear-knob', 'handbrake', 'interior-floor', 'seats-front', 'seats-rear', 'door-interior', 'steering-wheel-rim', 'steering-wheel-center')
-SKIP = ('gauges', 'dashboard', 'interior-floor', 'door-interior', 'gear-knob', 'handbrake', 'floor', 'engine-rough', 'air-intake-rough')  # rough shapes: tools/e46_cabin.py has better ones
+SKIP = ('steering-wheel-rim', 'steering-wheel-center', 'gauges', 'dashboard', 'interior-floor', 'door-interior', 'gear-knob', 'handbrake', 'floor', 'engine-rough', 'air-intake-rough')  # rough shapes: tools/e46_cabin.py has better ones
 
 
 def source(B):
@@ -206,7 +207,7 @@ def source(B):
         cabin = np.zeros(len(P), bool) | (name in INSIDE)
         parts = np.array([PN[part.format(s=s)] for s in side])
         if name == 'body-frame':  # its inner side is seen from the cabin
-            inner = (n[:, 0] * np.sign(c[:, 0]) < -0.25) & (c[:, 1] > 0.80) & (c[:, 2] > -0.6) & (c[:, 2] < 1.7) | (n[:, 1] < -0.4) & (c[:, 1] > 1.0)
+            inner = (n[:, 0] * np.sign(c[:, 0]) < -0.25) & (c[:, 1] > 0.80) & (c[:, 2] > -0.6) & (c[:, 2] < 1.7) | (n[:, 1] < -0.4) & (c[:, 1] > 1.0) | (n[:, 2] > 0.25) & (c[:, 1] > 0.90) & (c[:, 2] > -0.80) & (c[:, 2] < 0.10)
             mat[inner], cabin[inner] = MAT['CLOTH'], True
         if name == 'roof':
             inner = n[:, 1] < -0.2
@@ -354,11 +355,7 @@ def main():
     cockpit(B, places)
     outside(B, places)
     P, N, mat, part, cabin, UV = B.done()
-    sw = part == PN['steering']
-    rim = P[sw].reshape(-1, 3)
-    m, axis = bc.plane_of(rim[np.linalg.norm(rim - rim.mean(0), axis=1) > 0.13])
-    axis = axis * np.sign(axis[2]) * np.array([0, 1, 1])
-    axis /= np.linalg.norm(axis)
+    m, axis = e46_cabin.HUB, e46_cabin.AXIS
     print('steering', m.round(3), axis.round(3))
 
     inside = np.isin(mat, [MAT[k] for k in ('LEATHER', 'CLOTH', 'CARPET', 'SEAT', 'TRIM')]) & ~UV.reshape(len(UV), -1).any(1)
@@ -384,6 +381,12 @@ def main():
     print(len(vp), 'corners', rays, 'rays each', flush=True)
     bx, lk, od = raytrace.build_bvh(P.astype(np.float32))
     vis = raytrace.sky_visibility(bx, lk, P[od].astype(np.float32), clear[od], vp.astype(np.float32), vn.astype(np.float32), dirs, 0.0, rect)
+    # The rays are few: every corner of the cabin takes the mean of its neighbours that look the same way
+    inner = np.nonzero(vin)[0]
+    away, near = cKDTree(vp[inner]).query(vp[inner], 16, distance_upper_bound=0.016)
+    near = np.where(np.isfinite(away), near, np.arange(len(inner))[:, None])
+    w = np.clip((vn[inner][near] * vn[inner][:, None]).sum(2) - 0.80, 0, 1) * np.exp(-(np.where(np.isfinite(away), away, 1) / 0.009) ** 2) + 1e-9
+    vis[inner] = (vis[inner][near] * w[..., None]).sum(1) / w.sum(1, keepdims=True)
     low, high = vis[:, 0].copy(), vis[:, 0].copy()
     bent = vis[:, 1:4].copy()
     turning = np.isin(vpart, [PN[k] for k in centres])  # wheels turn: the mean light at their distance from the axle, brighter above

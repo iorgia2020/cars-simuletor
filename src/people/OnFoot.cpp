@@ -44,19 +44,11 @@ void OnFoot::driving(const VehicleSystem& car, const CarPlaces& c, Pose& p) cons
     const Vec3 right = c.eye + Vec3{lerp(0.115f, 0.03f, brake), -0.695f - 0.02f * gas, -0.660f - 0.045f * std::max(gas, brake)}, left = c.eye + Vec3{-0.175f, -0.690f, -0.655f};
     m_data->reach(m_person, p, Limb::RightLeg, right, {0.10f, 1, -0.45f}, 1);
     m_data->reach(m_person, p, Limb::LeftLeg, left, {-0.16f, 1, -0.45f}, 1);
-    // Hands on the steering wheel at a quarter to three; they turn with it as far as arms can
-    const Vec3 a = normalize(c.axis), r{1, 0, 0}, u = normalize(cross(a, r));
-    const float s = clamp(car.pose().steering, -1.75f, 1.75f), cs = std::cos(s), sn = std::sin(s);
-    const Vec3 across = r * cs - u * sn, up = r * sn + u * cs; // the wheel's own directions
-    for (int k = 0; k < 2; k++) {
-        const float side = k ? 1.0f : -1.0f;
-        const Vec3 out = normalize(across * (side * 0.97f) + up * 0.24f), along = normalize(cross(a, out)) * side; // along: up the rim
-        const Vec3 rim = c.steering + out * c.radius, wrist = rim + a * 0.080f + out * 0.030f - along * 0.012f;
-        const Limb arm = k ? Limb::RightArm : Limb::LeftArm;
-        m_data->reach(m_person, p, arm, wrist, Vec3{side * 0.65f, -1, 0.25f}, 1);
-        const Vec3 x = normalize(a * -0.94f - out * 0.10f + along * 0.12f), y = normalize(out * -1.0f - x * dot(out * -1.0f, x));
-        m_data->turnTo(m_person, p, m_data->bone(k ? "Bip01 R Hand" : "Bip01 L Hand"), fromAxes(x, y, cross(x, y)), 1);
-        m_data->curl(p, !k, 0.98f);
+    // Hands on the steering wheel at a quarter to three, taking it again where the arms end
+    for (bool left : {true, false}) {
+        float loose = 0;
+        const float angle = handPlace(left, car.pose().steering, loose);
+        m_data->hold(m_person, p, left, c.rim, angle, loose);
     }
 }
 
