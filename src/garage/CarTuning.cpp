@@ -135,7 +135,7 @@ void exchange(CarData& d, int k) {
     e.air = (s.torque + s.drag + s.dragPerRpm * 4500) / peak * 1.012f;
     d.gearbox.converter *= grow;
     d.gearbox.final *= clamp(turns, 0.85f, 1.25f) * (grow > 1.6f ? 0.86f : 1.0f); // longer behind an engine with much torque
-    if (d.topSpeed > 60 || s.ps > 300) d.topSpeed = 400 / 3.6f; // the limiter was in the old control unit
+    if (d.topSpeed > 60 || s.ps > 300) d.topSpeed = 460 / 3.6f; // the limiter was in the old control unit
 }
 } // namespace
 
@@ -197,7 +197,7 @@ CarData tuned(CarData d, const CarTuning& t) {
             e.strain = std::max(m.strain() - 0.16f * float(cooler), 0.0f);
             e.launch = float(m.launch);
             if (m.launch) d.launch = true;
-            if (m.open && d.topSpeed > 40) d.topSpeed = 400 / 3.6f;
+            if (m.open && d.topSpeed > 40) d.topSpeed = 460 / 3.6f;
         }
         switch (t[Tune::Gearbox]) {
             case 1: d.gearbox.final *= 1.13f; break;
@@ -228,7 +228,7 @@ CarData tuned(CarData d, const CarTuning& t) {
     d.engine.air *= turbo ? 1 + (k - 1) * 0.15f : k;
     d.gearbox.converter *= k;
     d.mass -= t[Tune::Exhaust] == 2 ? 14.0f : (t[Tune::Exhaust] == 1 ? 6.0f : 0.0f);
-    if (t[Tune::Engine] > 1 && d.topSpeed > 60) d.topSpeed = std::max(d.topSpeed, 290 / 3.6f); // no electronic limit any more
+    if (t[Tune::Engine] > 1 && d.topSpeed > 60) d.topSpeed = std::max(d.topSpeed, 460 / 3.6f); // no electronic limit any more
     // Tyres, brakes, springs
     static const float grip[] = {1, 1.05f, 1.12f}, power[] = {1, 1.12f, 1.28f}, disc[] = {1, 1.05f, 1.35f}, spring[] = {1, 1.12f, 1.30f, 1.55f}, damper[] = {1, 1.10f, 1.28f, 1.50f};
     const float lower = tunedLower(t);

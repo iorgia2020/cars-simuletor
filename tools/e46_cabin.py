@@ -371,7 +371,7 @@ def cluster(B, box):
 # Instruments: measures in pixels of the picture that the game draws (1280 x 536, see CarScreens::dials), middle of the dials, radius of the scale
 FACE = frame((-0.350, 0.911, -0.536), (1, 0, 0), (0, 1, -0.30))
 PIXEL = 0.336 / 1280
-DIALS = {'needle_speed': (430, 250, 198, 135, 30, 2), 'needle_rpm': (850, 250, 198, 135, 45, 5), 'needle_fuel': (118, 285, 84, 60, 4, 2), 'needle_oil': (1162, 285, 84, 60, 6, 2)}
+DIALS = {'needle_speed': (430, 250, 198, 135, 36, 2), 'needle_rpm': (850, 250, 198, 135, 45, 5), 'needle_fuel': (118, 285, 84, 60, 4, 2), 'needle_oil': (1162, 285, 84, 60, 6, 2)}
 PIVOTS = {n: np.array([(d[0] - 640) * PIXEL, (268 - d[1]) * PIXEL, 0]) @ FACE[0] + FACE[1] for n, d in DIALS.items()}
 
 

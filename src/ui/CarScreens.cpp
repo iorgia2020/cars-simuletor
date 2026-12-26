@@ -136,7 +136,7 @@ void CarScreens::instruments(UiDraw& d, const VehicleSystem& car, MapView& map, 
         }
     };
     const float lx = 242, rx = w - 242;
-    scale(lx, m_speed, info.miles ? 200 : 330, info.miles ? 20 : 30, 1e9f);
+    scale(lx, m_speed, info.miles ? 260 : 420, info.miles ? 20 : 30, 1e9f);
     scale(rx, m_rpm / 1000, 8, 1, 7.2f);
 
     // Speed, gear

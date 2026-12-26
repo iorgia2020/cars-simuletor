@@ -33,6 +33,16 @@ CARS = {
     'tesla_model_3_2021': ('Tesla Model 3', 'Tesla Model 3 Standard Range Plus', 2021, 27900, ('Ηλεκτρικό', 'Electric'), SPORT, 1745, 0.47, 0, 375, 0, 5200, 283, 5400, 17500, 2, 0, 0, (1.0,), 9.04, '235/45R18', 0.51, 5.6, 225, 55),
     'audi_etron_55_2020': ('Audi e-tron', 'Audi e-tron 55 quattro', 2020, 44900, ('Ηλεκτρικό', 'Electric'), FAMILY, 2490, 0.50, 0.42, 664, 0, 4300, 408, 4400, 16500, 2, 0, 0, (1.0,), 9.15, '255/50R20', 0.73, 5.7, 200, 86),
 }
+# The player wants faster cars than the real ones: a quarter to a half more power and torque, longer upper gears, no speed limiters. km/h that every car reaches:
+FASTER = 1.25
+
+
+def faster(name):  # the weak ones get half as much again, the electric ones need it for the longer gear
+    return 1.50 if CARS[name][12] < 120 else 1.42 if CARS[name][15] == 2 else FASTER
+
+
+TOP = {'citroen_c3_2005': 230, 'nissan_micra_2014': 235, 'audi_a2_2002': 235, 'vw_new_beetle_2001': 255, 'mini_cooper_s_2015': 310, 'mini_cooper_s_2021': 310, 'seat_leon_fr_2015': 290, 'bmw_218i_gran_tourer_2016': 275, 'audi_tt_2008': 320, 'kia_niro_hybrid_2020': 235,
+       'mercedes_c200_coupe_2017': 315, 'nissan_patrol_1995': 220, 'jeep_wrangler_rubicon_2003': 225, 'tesla_model_3_2021': 310, 'audi_etron_55_2020': 290, 'bmw_m3_e46_2003': 330, 'bmw_m4_competition_2022': 375}
 CARS['bmw_m3_e46_2003'] = ('', 'BMW M3 (E46)', 2003, 36500, ('Σπορ', 'Sports'), SPORT, 1495, 0.503, 0, 365, 4700, 5100, 343, 7900, 8000, 0, 6, 3246, (4.227, 2.528, 1.669, 1.226, 1.000, 0.828), 3.62, '225/45R18', 0.69, 5.2, 250, 63)
 # cars with a detailed model of their own are not in traffic.bin: how often, front wheel, rear wheel, radius, lowest and highest corner
 OWN = {'bmw_m3_e46_2003': (0, 0.734, 0.330, -1.3655, 0.737, 0.3306, 1.3655, 0.3300, -0.890, 0.14, -2.135, 0.890, 1.370, 2.362) + (0,) * 9}
@@ -54,7 +64,7 @@ WORDS = {
     'tesla_model_3_2021': ('Όλη η ροπή αμέσως, χωρίς θόρυβο κινητήρα.', 'All of its torque at once, without engine noise.'),
     'audi_etron_55_2020': ('Μεγάλο ηλεκτρικό SUV με δύο κινητήρες.', 'Large electric SUV with two motors.'),
 }
-M4 = ('bmw_m4_competition_2022', 'BMW M4 Competition', 2022, 98500, ('Σούπερ σπορ', 'High performance'), 510, 650, 1725, 3.9, 250, 59, 'RWD',
+M4 = ('bmw_m4_competition_2022', 'BMW M4 Competition', 2022, 98500, ('Σούπερ σπορ', 'High performance'), 640, 812, 1725, 3.9, 250, 59, 'RWD',
       ('Ο εξακύλινδρος της BMW M με δύο turbo. Το πιο λεπτομερές αυτοκίνητο του παιχνιδιού.', 'The straight six of BMW M with two turbochargers. The most detailed car of the game.'))
 
 
@@ -74,8 +84,23 @@ def tyre_radius(t):
     return (float(w) * float(s) / 100 + float(r) * 25.4 / 2) / 1000, float(w) / 1000, float(r) * 0.0254 / 2
 
 
+def v_radius(name, geometry):
+    return (OWN[name] if name in OWN else geometry[CARS[name][0]])[7]
+
+
 def build(name, geometry, tuned):
     (model, title, year, price, category, kind, kerb, front, drive, torque, low, high, ps, ps_rpm, limit, turbo, cylinders, cm3, gears, final, tyre, cda, t100, top, tank) = CARS[name]
+    torque, ps, gears = torque * faster(name), ps * faster(name), list(gears)
+    longer = TOP[name] / top * 1.03
+    if len(gears) > 1:
+        wheel = v_radius(name, geometry)
+        revs = [top / 3.6 / wheel * g * final * wheel / tyre_radius(tyre)[0] * 30 / np.pi for g in gears]  # at the old top speed
+        best = min(range(len(gears)), key=lambda i: abs(np.log(revs[i] / ps_rpm)))
+        gears = [g / longer ** min(i / best, 1) for i, g in enumerate(gears)]
+    else:
+        final /= longer
+    cda *= 0.62
+    top = TOP[name]
     v = OWN[name] if name in OWN else geometry[model]
     base = v[6] - v[3]
     r = v[7]
@@ -97,7 +122,7 @@ def build(name, geometry, tuned):
     grip_x = grip * tuned.get('grip', 1)
     lines = ['# %s, %d. Made by tools/build_carspecs.py: change the table there' % (title, year), '[car]', 'name = ' + title, 'kerb_mass = %d' % kerb, 'driver = 75', 'front_share = %.3f' % front,
              'gravity_height = %.3f' % (hi[1] * height), 'inertia = %.0f %.0f %.0f' % (2780 * size, 3120 * size, 600 * mass / 1800 * (hi[1] / 1.39) ** 2), 'wheelbase = %.4f' % base, 'track = %.4f %.4f' % (v[1] * 2, v[4] * 2),
-             'tank = %g' % tank, '[body]', 'drag_area = %.3f' % (cda * tuned.get('drag', 1)), 'lift_area = 0.06 0.08', 'top_speed = %d' % top, 'size = %.3f %.3f %.3f %.3f' % (min(hi[0] * 2, v[1] * 2 + width + 0.12), hi[1], lo[2], hi[2]),
+             'tank = %g' % tank, '[body]', 'drag_area = %.3f' % (cda * tuned.get('drag', 1)), 'lift_area = 0.06 0.08', 'top_speed = 460', 'size = %.3f %.3f %.3f %.3f' % (min(hi[0] * 2, v[1] * 2 + width + 0.12), hi[1], lo[2], hi[2]),
              '[wheels]', 'unsprung = %.1f %.1f' % tuple(un), 'inertia = %.3f %.3f' % ((un[0] * 0.030 * (r / 0.33) ** 2,) * 2), 'radius = %.4f %.4f' % (r, r), 'width = %.3f %.3f' % (width, width), 'rim = %.4f %.4f' % (rim, rim),
              '[tyres]', 'spring = %.0f %.0f' % tuple(200000 * (q / 3500) ** 0.55 for q in load), 'damping = 400 400', 'load = %.0f %.0f' % tuple(q * 1.05 for q in load), 'grip_x = %.3f %.3f' % (grip_x, grip_x * 1.02), 'grip_y = %.3f %.3f' % (grip * 0.985, grip * 1.02),
              'load_sensitivity = 0.11', 'stiffness_x = %d' % (25 if sport else 22), 'stiffness_y = %s' % ('19 21.5' if sport else '16 19.5'), 'shape_x = 1.46', 'shape_y = 1.34', 'curve_x = -0.10', 'curve_y = -0.45', 'relaxation = 0.24 0.50', 'camber_grip = 0.85',
@@ -152,16 +177,17 @@ def main():
     tuned = json.load(open(tuning)) if os.path.exists(tuning) else {}
     if len(sys.argv) > 1:
         for row in json.load(open(sys.argv[1])):
+            if row['parts']:
+                continue
+            if row['car'] == M4[0]:
+                tuned.setdefault(M4[0], {})['t100'] = round(row['t100'], 1)
             if row['car'] not in CARS:
                 continue
             t = tuned.setdefault(row['car'], {})
-            want, have = CARS[row['car']][22], row['t100']
-            e = t.get('efficiency', 0.90) * (have / want) ** 0.9 if have else 0.95
-            if e > 0.97:  # not the gears but the tyres are the limit
-                t['grip'] = round(min(t.get('grip', 1) * (have / want) ** 0.5, 1.15), 4)
-            t['efficiency'] = round(float(np.clip(e, 0.70, 0.97)), 4)
-            if row['top'] < CARS[row['car']][23] * 0.985:
-                t['drag'] = round(t.get('drag', 1) * max((row['top'] / CARS[row['car']][23]) ** 3, 0.85), 4)
+            t['t100'] = round(row['t100'], 1)  # as measured
+            miss = row['top'] / TOP[row['car']]
+            if not 0.990 < miss < 1.004:
+                t['drag'] = round(t.get('drag', 1) * float(np.clip(miss ** 3.2, 0.6, 1.4)), 4)
         json.dump(tuned, open(tuning, 'w'), indent=1)
     for name in CARS:
         build(name, geometry, tuned.get(name, {}))
@@ -169,9 +195,9 @@ def main():
     every = []
     for name, c in CARS.items():
         drive = {0: 'RWD', 1: 'FWD'}.get(c[8], 'AWD')
-        every.append((c[3], name, c[1], c[2], c[4], c[12], c[9], c[6], c[22], c[23], c[24], drive, WORDS[name], c[16]))
+        every.append((c[3], name, c[1], c[2], c[4], round(c[12] * faster(name)), round(c[9] * faster(name)), c[6], tuned.get(name, {}).get('t100', c[22]), TOP[name], c[24], drive, WORDS[name], c[16]))
     m = M4
-    every.append((m[3], m[0], m[1], m[2], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], 6))
+    every.append((m[3], m[0], m[1], m[2], m[4], m[5], m[6], m[7], tuned.get(m[0], {}).get('t100', m[8]), TOP[m[0]], m[10], m[11], m[12], 6))
     every.sort()
     rows += ['[cars]', 'list = ' + ' '.join(e[1] for e in every)]
     for price, name, title, year, category, ps, nm, kg, t100, top, tank, drive, words, cylinders in every:

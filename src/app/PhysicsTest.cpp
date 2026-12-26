@@ -111,13 +111,14 @@ int testPhysics() {
             for (int i = 0; i < 1500; i++) e.control(1, 1e9f, 1, 0, 0, 1 / 240.0f);
             double t = double(e.torque()), p = t * double(e.speed) / 735.5;
             if (p > best) best = p, bestRpm = rpm;
-            if (t > 640 && from == 0) from = rpm;
-            if (t > 640) to = rpm;
+            if (t > 795 && from == 0) from = rpm;
+            if (t > 795) to = rpm;
             if (rpm == 1500) low = t;
             curve += format(" %d:%.0fNm/%.2fbar/%.0fg", rpm, t, double(e.boost()), double(e.airFlow() * 1000));
         }
         log::info("engine%s", curve.c_str());
-        b.check("engine power", best, 503, 517, "PS");
+        // 640 PS and 812 Nm: faster than the real one, as the player wants it
+        b.check("engine power", best, 630, 650, "PS");
         b.check("largest torque from", from, 2250, 3000, "rpm");
         b.check("largest torque to", to, 5250, 5750, "rpm");
         b.check("torque at 1500 rpm", low, 220, 420, "Nm");
@@ -163,9 +164,9 @@ int testPhysics() {
         });
         log::info("launch at %.0f rpm, gears%s, largest slip %.1f", double(launch), shifts.c_str(), double(slip));
         b.check("0-100 km/h", t100, 3.7, 4.2, "s");
-        b.check("0-200 km/h", t200, 11.9, 13.2, "s");
-        b.check("400 m", t400, 11.6, 12.4, "s");
-        b.check("speed after 400 m", v400, 186, 203, "km/h");
+        b.check("0-200 km/h", t200, 9.2, 10.6, "s");
+        b.check("400 m", t400, 10.9, 11.8, "s");
+        b.check("speed after 400 m", v400, 208, 226, "km/h");
         simulated += b.time;
     }
     { // overtaking in fourth gear like the car magazines measure it
@@ -211,7 +212,7 @@ int testPhysics() {
         b.fresh(200 / 3.6f);
         c.controls.throttle = 1;
         b.run(40);
-        b.check("top speed", double(b.kmh()), 247, 252, "km/h");
+        b.check("top speed", double(b.kmh()), 350, 385, "km/h");
         simulated += b.time;
     }
     { // slowly tightening bend at 100 km/h without electronics: grip, roll, balance
@@ -357,7 +358,7 @@ int testPhysics() {
         b.fresh(100 / 3.6f);
         c.gearbox().select(Selector::Neutral, 0);
         b.run(60, [&] { return b.kmh() > 80; });
-        b.check("rolling from 100 to 80 km/h", b.time, 13, 22, "s");
+        b.check("rolling from 100 to 80 km/h", b.time, 17, 27, "s");
         simulated += b.time;
     }
 
