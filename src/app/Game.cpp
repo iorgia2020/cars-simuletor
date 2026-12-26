@@ -813,6 +813,7 @@ void Game::frame() {
         m_screens.setQuality(m_device.height());
         carNow().setScreens(m_screens.dial(), m_screens.middle());
         if (!other()) m_screens.draw(m_ui.draw(), m_vehicle, m_mapView, info, m_state == State::Paused ? 0.0001f : dt);
+        carNow().setNeedles(m_screens.needles());
     }
     bool ui = m_showUi || m_state != State::Test;
     if (ui) {
@@ -873,7 +874,7 @@ void Game::frame() {
     showPeople();
     if (m_standDetail >= 0 && (!car || m_standDetail != (m_shown.id == CarCatalogue::kM3 ? 1 : 0))) {
         CarRenderer& c = m_detailed[m_standDetail];
-        c.setScreens(m_screens.dial(), m_screens.middle());
+        c.setScreens(0, 0); // nobody has switched it on
         c.upload();
         c.setDistance(float(length(m_standPose.position - m_input.camera.position)));
         c.update(m_standPose, CarLamps(), m_cut);

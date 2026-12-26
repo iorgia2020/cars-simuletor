@@ -60,6 +60,7 @@ public:
     void setLoose(const std::vector<LoosePart>& parts) { m_loose = &parts; } // stays valid
     void size(CarPiece piece, Vec3& middle, Vec3& half) const { middle = m_middleOf[int(piece)], half = m_halfOf[int(piece)]; }
     void setScreens(uint32_t dial, uint32_t middle) { m_dial = dial, m_middle = middle; } // numbers of their textures
+    void setNeedles(const float (&angles)[4]) { std::copy(angles, angles + 4, m_needle); } // speed, engine, fuel, oil: radians from the top, clockwise
     void setDistance(float metres) { m_level = metres < 10 ? 0 : (metres < 30 ? 1 : 2); } // from the camera: how fine it is drawn
     size_t triangles(int level) const; // of the whole car
     void update(const CarPose& pose, const CarLamps& lamps, bool cut);
@@ -86,7 +87,7 @@ public:
     Vec3 wheelCentre(int w) const { return m_wheelCentre[w]; }
 
 private:
-    enum class Kind { Body, Glass, Steering, Wheel };
+    enum class Kind { Body, Glass, Steering, Wheel, Needle };
     struct Part {
         Kind kind = Kind::Body;
         int wheel = 0;
@@ -123,7 +124,7 @@ private:
     void cut(const Part& whole); // the body: into its pieces
     void frame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) const;
     Mat4 hanging(CarPiece piece, const CarOpen& open) const;
-    Mat4 local(const Part& p, const CarPose& pose, const CarOpen& open) const;
+    Mat4 local(const Part& p, const CarPose& pose, const CarOpen& open, bool earlier = false) const;
 
     Device* m_device = nullptr;
     GraphicsPipeline* m_pipelines = nullptr;
@@ -148,6 +149,8 @@ private:
     CarLamps m_lamps;
     int m_paint = 0, m_leather = 0;
     uint32_t m_dial = 0, m_middle = 0;
+    float m_needle[4] = {}, m_needleBefore[4] = {};
+    Vec3 m_dialAxis{0, 0, 1};
     bool m_first = true, m_uploaded = false, m_stranger = false;
     int m_surfacePipe = 0, m_shadowPipe = 0, m_litPipe = 0, m_glassPipe = 0;
 };

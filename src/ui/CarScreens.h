@@ -23,6 +23,7 @@ public:
     void draw(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info, float dt); // inside a frame, before the scene
     uint32_t dial() const { return m_dial.srv; }
     uint32_t middle() const { return m_middle.srv; }
+    const float (&needles() const)[4] { return m_needle; } // of the M3: speed, engine, fuel, oil; radians from the top
     void next() { m_view = (m_view + 1) % 2; }
 
 private:
@@ -41,6 +42,7 @@ private:
     Vec2 m_force, m_most;   // g, now and the largest lately
     float m_power = 0, m_torque = 0, m_boost = 0;
     float m_wait = 0;
+    float m_needle[4] = {-2.356f, -2.356f, -1.047f, -1.047f};
 };
 
 } // namespace gcs

@@ -19,7 +19,7 @@ cbuffer Car : register(b3) {
     float4 cLights;  // day light, low beam, high beam, brake
     float4 cLights2; // rear light, reverse, left indicator, right indicator
     float4 cCabin;   // colour of the light lines, strength of the instrument light
-    uint4 cPart;     // x: 0 body, 1 wheel, 2 steering wheel; y: camera in the cabin; z: 0 BMW M4, 1 BMW M3 (E46); w: 1 the car of another player
+    uint4 cPart;     // x: 0 body, 1 wheel, 2 steering wheel, 3 pointer of a dial; y: camera in the cabin; z: 0 BMW M4, 1 BMW M3 (E46); w: 1 the car of another player
     float4 cWheel;   // blur by fast turning, glow of the hot disc
     uint4 cTex[4];
     float4 cRim;     // colour, metal
@@ -322,10 +322,21 @@ Finish finishOf(CarPixel i, float3 n, float viewDistance) {
         f.emission = plate ? t.rgb * cLights2.x * 0.0006 : 0;
     } else if (m == M_SCREEN_DIAL || m == M_SCREEN_MID) {
         uint t = carTexture(m == M_SCREEN_DIAL ? C_DIAL : C_MID);
-        if (t != 0) f.emission = pow(gTex[t].Sample(sAnisoClamp, uv).rgb, 2.2) * cSeat.w / fExposure; // drawn by CarScreens in display values; follows the eye like the light sensor of the real one
+        float3 print = t != 0 ? pow(gTex[t].Sample(sAnisoClamp, uv).rgb, 2.2) : 0.004;
+        float shape = 1;
+        if (cPart.z != 0 && m == M_SCREEN_DIAL) { // real dials of the older car: printed plastic, lit from above and from behind
+            float3 v = normalize(fCamera - i.world), up = cPart.x == 3 ? float3(0, 1, 0) : normalize(mul((float3x3)cWorld, float3(0, 1, 0)));
+            float3 g = normalize(i.normal), from = normalize(up * 0.8 + v * 0.7);
+            shape = 0.12 + 0.95 * sq(saturate(dot(g, from))) + 0.5 * pow(saturate(dot(g, normalize(from + v))), 40);
+            f.albedo = print * 0.7 + 0.004;
+            f.roughness = 0.6, f.specular = 0.10, f.coat = 0;
+            print += 0.0008 * shape;
+        }
+        if (t != 0) f.emission = print * shape * cSeat.w / fExposure; // drawn by CarScreens in display values; follows the eye like the light sensor of the real one
     } else if (m == M_SYMBOL) {
         f.albedo = signOf(i).rgb * 0.85;
         f.emission = f.albedo * float3(1, 0.93, 0.85) * cCabin.w * 0.08;
+        if (cPart.z != 0 && all(fwidth(uv) < 1e-6)) f.emission = 0; // a thread: one colour, not a print that shines
     } else if (m == M_PEDAL) {
         float rubber = signOf(i).a;
         f.albedo = lerp(f.albedo, 0.014, rubber);

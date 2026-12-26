@@ -144,6 +144,7 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
         m_parts.push_back(rim);
     }
     m_axis = markerDirection("steering_axis");
+    m_dialAxis = markerDirection("dials");
     pipes(pipelines);
     if (m_pieces) return extras(folder);
     m_hinge[int(CarPiece::Hood)] = {true, {0, 0.95f, -0.80f}, {1, 0, 0}, 0.90f};
@@ -197,6 +198,9 @@ void CarRenderer::named(const ModelPart& s) {
     const std::string name = glass ? s.name.substr(0, s.name.size() - 6) : s.name;
     if (glass) p.kind = Kind::Glass;
     if (name == "steering") p.kind = Kind::Steering;
+    static const char* const needles[4] = {"needle_speed", "needle_rpm", "needle_fuel", "needle_oil"};
+    for (int k = 0; k < 4; k++)
+        if (name == needles[k]) p.kind = Kind::Needle, p.wheel = k;
     for (const auto& q : pieces)
         if (name == q.name) p.piece = q.piece;
     for (int w = 0; w < 4; w++)
@@ -501,7 +505,8 @@ void CarRenderer::setPaint(int paint, int leather) {
     m_leather = std::clamp(leather, 0, int(carLeathers(m_car).size()) - 1);
 }
 
-Mat4 CarRenderer::local(const Part& p, const CarPose& pose, const CarOpen& open) const {
+Mat4 CarRenderer::local(const Part& p, const CarPose& pose, const CarOpen& open, bool earlier) const {
+    if (p.kind == Kind::Needle) return translation(p.pivot) * rotation(m_dialAxis, -(earlier ? m_needleBefore : m_needle)[p.wheel]);
     if (p.kind == Kind::Steering) return translation(p.pivot) * rotation(m_axis, -pose.steering);
     if (p.kind == Kind::Wheel) {
         const CarPose::Wheel& w = pose.wheel[p.wheel];
@@ -517,8 +522,9 @@ void CarRenderer::update(const CarPose& pose, const CarLamps& lamps, bool cut) {
     m_first = false;
     for (Part& p : m_parts) {
         p.now = local(p, m_pose, m_open);
-        p.before = local(p, m_before, cut ? m_open : m_openBefore);
+        p.before = local(p, m_before, cut ? m_open : m_openBefore, !cut);
     }
+    std::copy(m_needle, m_needle + 4, m_needleBefore);
     m_openBefore = m_open;
 }
 
@@ -548,7 +554,7 @@ void CarRenderer::bind(const Part& p, const Mat4& world, const Mat4& previous) {
     c.rim2 = {rimCoat[m_tuning[Tune::RimColour]].x, rimCoat[m_tuning[Tune::RimColour]].y, coat[m_tuning[Tune::Finish]], tint[m_tuning[Tune::Tint]]};
     c.caliper = Vec4(calipers[m_tuning[Tune::Calipers]], 0);
     c.tips = m_tuning[Tune::Tips] == 0 ? Vec4{0.16f, 0.155f, 0.15f, 0.24f} : (m_tuning[Tune::Tips] == 1 ? Vec4{0.018f, 0.018f, 0.019f, 0.16f} : Vec4{0, 0, 0, -0.20f}); // below 0: burnt titanium
-    c.part[0] = p.kind == Kind::Wheel ? 1 : (p.kind == Kind::Steering ? 2 : 0);
+    c.part[0] = p.kind == Kind::Wheel ? 1 : (p.kind == Kind::Steering ? 2 : (p.kind == Kind::Needle ? 3 : 0));
     c.part[2] = m_pieces ? 1 : 0; // the BMW M3 (E46)
     c.part[3] = m_stranger;
     const Vec2 wide = tunedWider(m_tuning);

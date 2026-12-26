@@ -192,6 +192,7 @@ def picture(name, w, h):
             p.disc(w / 2 + 0.44 * w * np.cos(a), h / 2 + 0.44 * h * np.sin(a), 0.018 * w * (1.5 if k in (0, 5, 10) else 1), (70, 130, 220) if k < 4 else (214, 40, 40) if k > 6 else symbols.WHITE)
     elif name == 'grille':  # holes of a loudspeaker
         p = symbols.Pen(w, h)
+        p.disc(w / 2, h / 2, 0.497 * w, (26, 26, 28))
         n = 25
         for i in range(-n, n + 1):
             for j in range(-n, n + 1):
@@ -264,7 +265,7 @@ def dash(B, box):
         return spline([(z(-0.905), y(0.895)), (z(-0.80), y(0.908)), (z(-0.66), y(0.918)), (z(-0.55) + mid, y(0.920 - dip)), (z(-0.495) + mid, y(0.910 - dip)), (z(-0.470) + mid, y(0.885 - dip * 0.75)), (z(-0.462) + mid, y(0.845 - dip * 0.35)), (z(-0.458) + mid, y(0.800)),
                        (z(-0.462) + mid, y(0.750)), (z(-0.485) + mid, y(0.700)), (z(-0.540), y(0.665)), (z(-0.640), y(0.650)), (z(-0.780), y(0.640))], 60)
 
-    xs = np.r_[np.linspace(-0.715, 0.715, 49)]
+    xs = np.r_[np.linspace(-0.715, 0.715, 121)]
     grid = np.array([[(x, q[1], q[0]) for q in profile(x)] for x in xs])
     sides = [frame((s * 0.634, 0.868, -0.431), (1, 0, -s * 0.10), (0, 1, 0.20)) for s in (-1, 1)]
     holed(B, sheet(grid, (0, 1.2, 0.8)), [(f, 0.103, 0.042) for f in sides] + [(move(STACK, x, 0.112), 0.108, 0.060) for x in (-0.060, 0.060)], 'TRIM', 50)
@@ -324,7 +325,7 @@ def dash(B, box):
 def cluster(B, box):
     """Hood over the instruments; the picture on the glass is drawn by the game."""
     c = np.array([-0.350, 0.908])
-    n = 41
+    n = 121
     a = np.linspace(-0.20, 1.20, n) * np.pi  # its feet stand in the dashboard
 
     def arch(w, h, k=0.42):
@@ -335,10 +336,93 @@ def cluster(B, box):
         rows.append([(c[0] + p[0], c[1] + y + p[1], z + 0.10 * max(p[1], 0) * (1 if z > -0.5 else 0) + 1.3 * min(p[1], 0)) for p in arch(w, h)])
     B.make(sheet(rows[:6], (-0.35, 1.6, -0.5)), 'TRIM', angle=60)
     B.make(sheet(rows[5:], (-0.35, 0.90, -0.40)), 'PLASTIC', angle=60)
-    f = frame((-0.350, 0.911, -0.536), (1, 0, 0), (0, 1, -0.30))
-    t, uv = quad(f, 0.336, 0.1407)
-    B.make(t, 'SCREEN_DIAL', uv=uv)
-    B.make(put(box((-0.169, -0.085, -0.014), (0.169, 0.066, -0.002)), f), 'PLASTIC')
+    instruments(B, box)
+
+
+# Instruments: measures in pixels of the picture that the game draws (1280 x 536, see CarScreens::dials), middle of the dials, radius of the scale
+FACE = frame((-0.350, 0.911, -0.536), (1, 0, 0), (0, 1, -0.30))
+PIXEL = 0.336 / 1280
+DIALS = {'needle_speed': (430, 250, 198, 135, 30, 2), 'needle_rpm': (850, 250, 198, 135, 45, 5), 'needle_fuel': (118, 285, 84, 60, 4, 2), 'needle_oil': (1162, 285, 84, 60, 6, 2)}
+PIVOTS = {n: np.array([(d[0] - 640) * PIXEL, (268 - d[1]) * PIXEL, 0]) @ FACE[0] + FACE[1] for n, d in DIALS.items()}
+
+
+def instruments(B, box):
+    """Deep dials with raised marks, metal rings, pointers that turn, a pane in front. The print on them comes from the picture."""
+    f = FACE
+
+    def on(t):  # pixels and metres of depth -> car, with the place in the picture
+        t = np.asarray(t, float)
+        p = np.stack([(t[..., 0] - 640) * PIXEL, (268 - t[..., 1]) * PIXEL, t[..., 2]], -1)
+        uv = t[..., :2] / [1280, 536]
+        g = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+        keep = np.linalg.norm(g, axis=1) > 1e-12
+        return p[keep], uv[keep]
+
+    def show(t, outward, part='body', angle=30, uv=None):
+        p, q = on(t)
+        q = q if uv is None else np.broadcast_to(np.array(uv) / [1280, 536], q.shape).copy()
+        g = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+        turn = (g * outward(p.mean(1))).sum(1) < 0
+        p[turn], q[turn] = p[turn][:, ::-1], q[turn][:, ::-1]
+        B.make(put(p, f), 'SCREEN_DIAL', part, uv=q, angle=angle)
+
+    def strip(rows):  # rows of points, closed around
+        g = np.asarray(rows, float)
+        a, b, c, d = g[:-1], g[1:], np.roll(g, -1, 1)[1:], np.roll(g, -1, 1)[:-1]
+        return np.concatenate([np.stack([a, b, c], 2).reshape(-1, 3, 3), np.stack([a, c, d], 2).reshape(-1, 3, 3)])
+
+    # plate with four holes
+    import shapely
+    e = np.linspace(0, 2 * np.pi, 128, endpoint=False)
+    plate = shapely.box(60, 60, 1220, 476).buffer(60, 12)
+    for x, y, r, *_ in DIALS.values():
+        plate = plate.difference(shapely.Polygon(np.stack([x + (r + 7) * np.cos(e), y + (r + 7) * np.sin(e)], 1)))
+    t = np.array([np.array(g.exterior.coords)[:3] for g in shapely.constrained_delaunay_triangles(plate).geoms])
+    show(np.concatenate([t, np.zeros((*t.shape[:2], 1))], 2), lambda m: np.array([0, 0, 1.0]))
+    for name, (x, y, r, most, marks, small) in DIALS.items():
+        R, big = r + 7, r > 100
+        deep = 1.0 if big else 0.75
+        ring = lambda q, z: np.stack([x + q * np.cos(e), y + q * np.sin(e), np.full(128, z * deep)], 1)
+        mid = np.array([(x - 640) * PIXEL, (268 - y) * PIXEL, 0.05])
+        rows = [ring(R, 0.0004), ring(R, -0.0050), ring(R * 0.83, -0.0062), ring(R * 0.805, -0.0108), ring(R * 0.45, -0.0110), ring(0.5, -0.0110)]
+        show(strip(rows), lambda m: mid - m)
+        # ring of metal around it
+        rows = [np.stack([mid[0] + (R + a) * PIXEL * np.cos(e), mid[1] + (R + a) * PIXEL * np.sin(e), np.full(128, z)], 1) for a, z in ((-2.5, -0.0030), (-2.5, 0.0010), (-1.2, 0.0020), (1.5, 0.0024), (4.0, 0.0018), (5.0, 0.0002), (5.0, -0.0010))]
+        t = strip(rows)
+        g = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        middle = (t.mean(1) - mid) * [1, 1, 0]
+        middle *= (R * PIXEL / np.linalg.norm(middle, axis=1))[:, None]
+        turn = (g * (t.mean(1) - mid * [1, 1, 0] - middle)).sum(1) < 0
+        t[turn] = t[turn][:, ::-1]
+        B.make(put(t, f), 'ALU', angle=25)
+        # raised marks
+        for k in range(marks + 1):
+            a = np.radians(-most + 2 * most * k / marks)
+            w, inner = (r * 0.0125, r * 0.87) if k % small == 0 else (r * 0.0065, r * 0.93)
+            way, side = np.array([np.sin(a), -np.cos(a)]), np.array([np.cos(a), np.sin(a)])
+            z = lambda q, up: ((-0.0050 - 0.0012 * (R - q) / (R * 0.17)) + up) * deep
+            c = lambda q, s_, up: (*(np.array([x, y]) + way * q + side * s_ * w), z(q, up))
+            low = [c(r - 2, -1, -0.0004), c(r - 2, 1, -0.0004), c(inner, 1, -0.0004), c(inner, -1, -0.0004)]
+            top = [c(r - 2.4, -0.8, 0.0007), c(r - 2.4, 0.8, 0.0007), c(inner + 0.4, 0.8, 0.0007), c(inner + 0.4, -0.8, 0.0007)]
+            t = [(top[0], top[1], top[2]), (top[0], top[2], top[3])]
+            for i in range(4):
+                n = (i + 1) % 4
+                t += [(low[i], low[n], top[n]), (low[i], top[n], top[i])]
+            m0 = np.array([*((np.array([x, y]) + way * (r + inner) / 2 - [640, 268]) * [PIXEL, -PIXEL]), z(r, -0.002)])
+            show(t, lambda m: m - m0, angle=20)
+        # pointer: a blade with a ridge, longer than the middle, and its cap
+        h = lambda q, s_, z_: (x + s_, y - q, z_ * deep)
+        rows = []
+        for q, w in ((-0.17 * r, 0.026 * r), (-0.15 * r, 0.030 * r), (0.10 * r, 0.026 * r), (0.60 * r, 0.017 * r), (0.90 * r, 0.0075 * r), (0.925 * r, 0.002 * r)):
+            rows.append([h(q, -w, -0.0030), h(q, -w, -0.0024), h(q, 0, -0.0012), h(q, w, -0.0024), h(q, w, -0.0030)])
+        t = strip(rows)
+        line = lambda m: m - np.stack([np.full(len(m), mid[0]), m[:, 1], np.full(len(m), -0.0024 * deep)], 1)
+        show(t, line, name, 20, (6, 6))
+        cap = [ring(q * r, z_) for q, z_ in ((0.120, -0.0100), (0.130, -0.0040), (0.130, 0.0002), (0.122, 0.0011), (0.100, 0.0016), (0.060, 0.0014), (0.002, 0.0013))]
+        show(strip(cap), lambda m: m - np.array([mid[0], mid[1], -0.004]), name, 40, (1274, 6))
+    # the pane in front, bowed a little; foot of the hood
+    B.make(put(sheet([[(x, y, 0.0085 + 0.0050 * (1 - (x / 0.17) ** 2) - 0.010 * (y / 0.07)) for x in np.linspace(-0.170, 0.170, 25)] for y in np.linspace(-0.0725, 0.0705, 8)], (0, 0, 1)), f), 'HEADGLASS', angle=60)
+    B.make(put(box((-0.169, -0.085, -0.030), (0.169, 0.066, -0.022)), f), 'PLASTIC')
     B.make(put(box((-0.180, -0.082, -0.002), (0.180, -0.0705, 0.018), 0.004), f), 'TRIM')
 
 
@@ -503,7 +587,7 @@ def column(B, box, turned):
     B.make(put(box((0.002, -0.0125, -0.0050), (0.040, 0.0125, 0.0050), 0.0040), g), 'PLASTIC')
 
 
-HUB, AXIS = np.array([-0.345, 0.856, -0.253]), np.array([0, 0.42571, 0.90486])
+HUB, AXIS = np.array([-0.345, 0.878, -0.253]), np.array([0, 0.42571, 0.90486])
 
 
 def wheel(B, box, turned):

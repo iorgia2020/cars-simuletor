@@ -21,7 +21,7 @@ OUT = os.path.join(ROOT, 'game', 'data', 'cars', NAME)
 WHEELBASE = 2.731
 TYRE = {'f': (0.3300, 0.232), 'r': (0.3306, 0.262)}  # 225/45 ZR18, 255/40 ZR18: radius, width
 FACE = {'f': 0.850, 'r': 0.868}  # outer side of the tyres
-PARTS = ['body', 'door_l', 'door_r', 'hood', 'trunk', 'bumper_f', 'bumper_r', 'mirror_l', 'mirror_r', 'steering', 'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']
+PARTS = ['body', 'door_l', 'door_r', 'hood', 'trunk', 'bumper_f', 'bumper_r', 'mirror_l', 'mirror_r', 'steering', 'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', *e46_cabin.DIALS]
 PN = {n: i for i, n in enumerate(PARTS)}
 
 
@@ -408,6 +408,7 @@ def main():
     # ---- file
     pivot = {PN[k]: c for k, c in centres.items()}
     pivot[PN['steering']] = m
+    pivot.update({PN[k]: c for k, c in e46_cabin.PIVOTS.items()})
     records, vb, ib = [], [], []
     tri = inv.reshape(-1, 3)
     good = (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])
@@ -449,6 +450,7 @@ def main():
 
     marker('steering_axis', m, axis)
     marker('eye', EYE)
+    marker('dials', e46_cabin.FACE[1], e46_cabin.FACE[0][2])
     for k, q in (('low_l', (-0.592, 0.632, -1.90)), ('low_r', (0.592, 0.632, -1.90)), ('high_l', (-0.44, 0.632, -1.93)), ('high_r', (0.44, 0.632, -1.93))):
         marker(k, q)
     for k, x in enumerate((-0.33, -0.25, 0.25, 0.33)):
