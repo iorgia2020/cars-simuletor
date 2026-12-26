@@ -10,7 +10,7 @@ GraphicsSettings graphicsPreset(int preset) {
         case 0: g.renderScale = 0.59f, g.shadows = 0, g.reflections = 1, g.ambientOcclusion = 1, g.clouds = 0, g.viewDistance = 0.5f, g.vegetation = 0.4f, g.bounce = 0; break;
         case 1: g.renderScale = 0.77f, g.shadows = 1, g.reflections = 2, g.ambientOcclusion = 1, g.clouds = 1, g.viewDistance = 0.8f, g.vegetation = 0.7f, g.bounce = 0; break;
         case 2: g.renderScale = 1.0f, g.shadows = 2, g.reflections = 2, g.ambientOcclusion = 2, g.clouds = 2, g.viewDistance = 1.0f, g.vegetation = 1.0f, g.bounce = 1; break;
-        case 5: g.renderScale = 2.0f, g.shadows = 3, g.reflections = 3, g.ambientOcclusion = 3, g.clouds = 3, g.viewDistance = 2.0f, g.vegetation = 1.8f, g.bounce = 2; break; // 3840 x 2160 on every screen
+        case 5: g.renderScale = 2.0f, g.shadows = 3, g.reflections = 3, g.ambientOcclusion = 3, g.clouds = 3, g.viewDistance = 1.6f, g.vegetation = 1.1f, g.bounce = 2; break; // 3840 x 2160 on every screen; the plants already have four times as many leaves for four times as many points
         default: g.renderScale = 1.0f, g.shadows = 3, g.reflections = 3, g.ambientOcclusion = 3, g.clouds = 3, g.viewDistance = 1.6f, g.vegetation = 1.4f, g.bounce = 2; break;
     }
     return g;
