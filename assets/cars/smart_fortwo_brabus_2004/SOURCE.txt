@@ -1,0 +1,3 @@
+"SmartForTwo" by rufus33 (https://sketchfab.com/rufus33), CC BY 4.0
+Objaverse (allenai/objaverse on Hugging Face), object 5be5e45a181f4099824c1412bda2e50b. Not in the game yet.
+Notes: centimetres, front towards +x, scale 0.00905; doors: parts 36-40, 42-44, 52; boot lid: 0, 1, 8, 10, 15, 21, 26, 31; wheels: 41, 45-50. Wanted: Brabus kit, loudspeakers in doors, boot, hood and roof, neon, large wing, loud exhaust.

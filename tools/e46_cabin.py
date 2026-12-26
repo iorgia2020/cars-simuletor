@@ -236,21 +236,21 @@ def picture(name, w, h):
     return p.im.resize((p.im.width // symbols.OVER, p.im.height // symbols.OVER), symbols.Image.LANCZOS)
 
 
-def prints(B):
+def prints(B, name='e46', picture=picture, sizes=None):
     """Draws all signs into one picture and gives every one its place in it."""
-    sizes, keys = {'TWINPOWER': (170, 16), 'S58': (60, 14)}, []  # signs of the bay of the M4 (tools/build_bay.py) stand in the same picture
-    for name, w, h, *_ in SIGNS:
-        k = name
+    sizes, keys = dict(sizes or {'TWINPOWER': (170, 16), 'S58': (60, 14)}), []  # signs of the bay of the M4 (tools/build_bay.py) stand in the same picture
+    for text, w, h, *_ in SIGNS:
+        k = text
         while k in sizes and abs(np.log(sizes[k][0] / sizes[k][1] / (w / h))) > 0.12:
             k += ' '
         if k not in sizes or sizes[k][0] < w:
             sizes[k] = (w, h)
         keys.append(k)
     symbols.DENSITY = 11  # small signs: a finer picture would only be blurred
-    places = symbols.build(sizes, 'e46_symbols_a.png', 1024, picture)
+    places = symbols.build(sizes, name + '_symbols_a.png', 1024, picture)
     import json
-    json.dump({k.strip(): [*places[k], sizes[k][0] / sizes[k][1]] for k in sorted(sizes, key=lambda k: -len(k))}, open(symbols.os.path.join(symbols.ROOT, 'assets', 'textures', 'e46_symbols.json'), 'w'), indent=0)
-    for (name, w, h, t, q, part, cabin), k in zip(SIGNS, keys):
+    json.dump({k.strip(): [*places[k], sizes[k][0] / sizes[k][1]] for k in sorted(sizes, key=lambda k: -len(k))}, open(symbols.os.path.join(symbols.ROOT, 'assets', 'textures', name + '_symbols.json'), 'w'), indent=0)
+    for (_, w, h, t, q, part, cabin), k in zip(SIGNS, keys):
         x0, y0, x1, y1 = places[k]
         B.make(t, 'SYMBOL', part, cabin, np.stack([x0 + q[..., 0] * (x1 - x0), y0 + q[..., 1] * (y1 - y0)], -1), 60)
     print(len(SIGNS), 'signs,', len(sizes), 'pictures')
