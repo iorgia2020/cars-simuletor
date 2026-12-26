@@ -180,12 +180,72 @@ void Game::crash(Vec3 place, Vec3 across, Vec3 way, float speed) {
     m_vehicle.setDamage(damage);
 }
 
+// A long way: when a part of it has been driven, the next one begins further on
+void Game::travel() {
+    const Route* r = m_navigation.route();
+    if (!r || !m_settings.driving.shortTrips || m_missions.closedRoad() || m_foot.outside()) return m_journey.clear();
+    if (!m_journey.of(r)) {
+        m_journey.plan(*r, m_navigation.driven());
+        m_travelTime = 0;
+        if (m_journey.active()) {
+            m_ui.message(tr("Μακρινό ταξίδι: οδηγείς τα κυριότερα κομμάτια, περίπου ", "A long trip: you drive the main parts, about ") + format("%.0f", double(m_journey.minutes())) + tr(" λεπτά", " minutes"), 7);
+            log::info("journey: %.0f km in %zu parts, about %.1f minutes", double(r->length / 1000), m_journey.legs().size(), double(m_journey.minutes()));
+        }
+    }
+    const int next = m_journey.due(m_navigation.driven());
+    if (next < 0 || m_navigation.beside() > 40) return;
+    const Journey::Leg& leg = m_journey.legs()[size_t(next)];
+    const float before = m_navigation.driven(), now = std::fabs(m_vehicle.physics().speed());
+    // Not on a crossing road: the nearest road there must go where the way goes
+    float at = leg.from;
+    DVec3 p;
+    float heading = 0, speed = 20;
+    for (int tries = 0; tries < 30; tries++, at += 90) {
+        size_t i = size_t(std::clamp<ptrdiff_t>(std::lower_bound(r->along.begin(), r->along.end(), at) - r->along.begin(), 1, ptrdiff_t(r->points.size()) - 1));
+        const Route::Point &a = r->points[i - 1], &b = r->points[i];
+        const double t = r->along[i] > r->along[i - 1] ? double((at - r->along[i - 1]) / (r->along[i] - r->along[i - 1])) : 0;
+        p = {a.x + (b.x - a.x) * t, 0, a.z + (b.z - a.z) * t};
+        heading = std::atan2(float(b.x - a.x), float(a.z - b.z));
+        speed = Journey::speed(*r, i);
+        const RoadPoint q = m_world.roads().nearest(p.x, p.z, 30);
+        const float along = std::atan2(q.direction.x, -q.direction.z), off = std::fabs(wrapAngle(along - heading));
+        if (q.found && q.distance < 2.5f && std::min(off, std::fabs(off - kPi)) < 0.2f && !q.tunnel && !q.bridge) break;
+    }
+    const float skipped = at - before, hours = skipped / 1000 / 92;
+    m_ui.journey(m_navigation.name(), before, at, r->length, 0);
+    const uint64_t begin = SDL_GetTicksNS();
+    loadWorldAround(p, 0, 1, true);
+    while (m_options.step <= 0 && SDL_GetTicksNS() - begin < 1600000000ull && !m_quit) loading(1, ""), SDL_Delay(12); // long enough to read it
+    m_ui.journey("", 0, 0, 1, 1);
+    placeOnRoad(p.x, p.z, heading, true);
+    m_vehicle.roll(clamp(now, speed * 0.75f, speed * 1.1f));
+    m_navigation.jump(at);
+    // Time, petrol and kilometres of the part that was not driven
+    m_progress.hour = std::fmod(m_progress.hour + hours, 24.0f);
+    const CarData& d = m_vehicle.physics().data();
+    const float use = d.engine.electric ? 0.17f * d.mass / 1800 : (0.043f + d.mass * 0.000014f + d.engine.power * 6.0e-8f); // per kilometre
+    m_vehicle.fuel = std::max(m_vehicle.fuel - use * skipped / 1000 / m_vehicle.tank(), std::min(m_vehicle.fuel, 0.09f));
+    m_vehicle.odometer += double(skipped / 1000);
+    m_garage.active().fuel = m_vehicle.fuel, m_garage.active().kilometres = m_vehicle.odometer;
+    m_rivals.clear();
+    m_traffic.clear();
+    m_lastPlace = m_vehicle.physics().position();
+    m_autoRoute = nullptr;
+    m_ui.black(1);
+    m_cut = true;
+    m_lastTick = SDL_GetTicksNS();
+    m_ui.message(m_vehicle.fuel < 0.12f ? tr("Η βενζίνη τελειώνει. GPS: Κοντινότερο βενζινάδικο", "The petrol runs out. GPS: Nearest petrol station") : wayText(skipped) + tr(" πίσω σου. Μένουν ", " behind you. Still ") + wayText(r->length - at), 4);
+    log::info("journey: part %d at %.1f km after %.1f minutes, %.0f km/h, fuel %.0f %%", next + 1, double(at / 1000), m_travelTime / 60, double(m_vehicle.physics().speed() * 3.6f), double(m_vehicle.fuel * 100));
+}
+
 void Game::career(float dt) {
     m_hitTime -= dt;
     if (!m_vehicle.ready() || !m_running) return;
     const VehiclePhysics& p = m_vehicle.physics();
     const DVec3 place = p.position();
     m_navigation.update(place, dt);
+    travel();
+    m_travelTime += double(dt);
     if (m_state != State::Driving && m_state != State::Test) return;
     if (m_auto) {
         const bool race = m_missions.phase() == MissionSystem::Phase::Countdown;
@@ -193,7 +253,7 @@ void Game::career(float dt) {
         else if (m_autoRoute != m_navigation.route() && m_missions.phase() != MissionSystem::Phase::Loading) {
             m_autoRoute = m_navigation.route();
             Vec3 f = rotate(p.rotation(), {0, 0, -1});
-            if (std::fabs(wrapAngle(std::atan2(f.x, -f.z) - m_autoRoute->direction)) > 1.2f) placeOnRoad(m_autoRoute->points[0].x, m_autoRoute->points[0].z, m_autoRoute->direction, true); // this driver cannot turn round
+            if (m_navigation.driven() < 200 && std::fabs(wrapAngle(std::atan2(f.x, -f.z) - m_autoRoute->direction)) > 1.2f) placeOnRoad(m_autoRoute->points[0].x, m_autoRoute->points[0].z, m_autoRoute->direction, true); // this driver cannot turn round
             m_testDriver.start(m_map.core(), *m_autoRoute, m_vehicle, m_autoLimit, m_autoBend);
         }
         if (m_missions.phase() != m_autoPhase) {

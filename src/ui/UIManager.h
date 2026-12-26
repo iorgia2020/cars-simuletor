@@ -89,6 +89,7 @@ public:
     void message(const std::string& text, float seconds = 3);
     void help(float seconds) { m_help = seconds; } // the most important keys
     void black(float amount) { m_black = amount; } // then becomes clear by itself
+    void journey(const std::string& to, float from, float now, float all, float progress); // the next loading picture shows this way
     void loading(Texture& target, float width, float height, float progress, const std::string& text);
     bool hidden = false;                // for photos
 
@@ -139,6 +140,11 @@ private:
     float m_messageTime = 0, m_streetTime = 0, m_streetWait = 0, m_help = 0;
     float m_rpm = 0, m_speed = 0, m_boost = 0, m_count = 60;
     bool m_leather = false, m_changed = false;
+    struct {
+        std::string to;
+        float from = 0, now = 0, all = 1;
+    } m_travel;
+    bool m_travelling = false;
 };
 
 } // namespace gcs

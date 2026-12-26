@@ -65,6 +65,14 @@ void VehicleSystem::reset(DVec3 position, float heading) {
     m_ready = true;
 }
 
+void VehicleSystem::roll(float speed) {
+    if (!m_ready || speed < 3) return;
+    m_physics.engine().reset(true);
+    m_physics.place(m_new.position, m_new.rotation, speed);
+    m_hold = false;
+    m_old = m_new = m_pose = capture();
+}
+
 CarPose VehicleSystem::capture() const {
     CarPose p;
     p.position = m_physics.position();

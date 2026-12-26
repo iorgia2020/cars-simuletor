@@ -22,6 +22,8 @@ struct Route {
     };
     std::vector<Point> points;
     std::vector<float> along; // m from the start, of every point
+    std::vector<uint8_t> limit;   // km/h, at every point
+    std::vector<uint8_t> covered; // 1: on a bridge, in a tunnel or at the side of a junction
     std::vector<Turn> turns;
     float length = 0, time = 0; // m; s for a calm driver
     Point end{};
@@ -45,6 +47,7 @@ public:
     bool searching() const { return m_active && !m_route; }
     bool failed() const { return m_failed; }
     void update(DVec3 car, float dt);
+    void jump(float at) { m_at = at, m_segment = 0; if (m_route) while (m_segment + 2 < m_route->along.size() && m_route->along[m_segment + 1] < at) m_segment++; } // the car was put further along the way
     void stay(bool on) { m_stay = on; } // races: always the same way, never a new one
 
     const Route* route() const { return m_route.get(); }

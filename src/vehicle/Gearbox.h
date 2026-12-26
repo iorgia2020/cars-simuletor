@@ -32,6 +32,7 @@ public:
     void reset();
     bool select(Selector s, float speed); // false: not possible at this speed
     Selector selector() const { return m_selector; }
+    void engage(int gear); // at once: the car was put on the road at speed
 
     void control(const GearboxInput& in, float dt);
     int gear() const { return m_gear; } // -1 reverse, 0 neutral, 1..8

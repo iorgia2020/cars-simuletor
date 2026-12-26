@@ -91,7 +91,7 @@ bool TestDriver::start(const gr::Core& map, const Route& route, const VehicleSys
             }
             lane = rightLane(g, double(g.p[k + 1].x - g.p[k].x) * (b.x - a.x) + double(g.p[k + 1].z - g.p[k].z) * (b.z - a.z) < 0);
         }
-        raw.push_back({q.x, q.z, lane});
+        raw.push_back({q.x, q.z, lane, i < route.limit.size() ? float(route.limit[i]) / 3.6f : 1e3f});
     }
     return prepare(raw, car.pose().position, limit, bend);
 }
@@ -107,7 +107,7 @@ bool TestDriver::prepare(const std::vector<Raw>& raw, DVec3 p, float limit, floa
         double dx = raw[i + 1].x - raw[i].x, dz = raw[i + 1].z - raw[i].z, l = std::sqrt(dx * dx + dz * dz);
         for (double t = rest; t < l; t += 2) {
             lane = lerp(lane, raw[i].offset, 0.05f);
-            line.push_back({raw[i].x + dx * t / l, raw[i].z + dz * t / l, lane});
+            line.push_back({raw[i].x + dx * t / l, raw[i].z + dz * t / l, lane, raw[i].cap});
         }
         rest = std::fmod(rest - l, 2.0);
         if (rest < 0) rest += 2;
@@ -134,7 +134,7 @@ bool TestDriver::prepare(const std::vector<Raw>& raw, DVec3 p, float limit, floa
         size_t a = i > 5 ? i - 5 : 0, b = std::min(i + 5, line.size() - 1);
         double x1 = line[i].x - line[a].x, z1 = line[i].z - line[a].z, x2 = line[b].x - line[i].x, z2 = line[b].z - line[i].z;
         double turn = std::fabs(std::atan2(x1 * z2 - z1 * x2, x1 * x2 + z1 * z2)), way = std::max((b - a) * 1.0, 1.0);
-        line[i].speed = std::min(limit / 3.6f, float(std::sqrt(double(bend) * way / std::max(turn, 1e-4))));
+        line[i].speed = std::min(std::min(limit / 3.6f, line[i].cap), float(std::sqrt(double(bend) * way / std::max(turn, 1e-4))));
     }
     if (!line.empty()) line.back().speed = 0;
     for (size_t i = line.size() - 1; i-- > 0;) line[i].speed = std::min(line[i].speed, std::sqrt(sqr(line[i + 1].speed) + 2 * 0.62f * bend * 2.0f));

@@ -46,6 +46,7 @@ template <class F> void otherFields(Settings& s, F&& f) {
     f("driving", "abs", s.driving.abs, false, true);
     f("driving", "steering_help", s.driving.steeringHelp, false, true);
     f("driving", "traffic", s.driving.traffic, 0.0f, 1.0f);
+    f("driving", "short_trips", s.driving.shortTrips, false, true);
     f("driving", "key_selector", s.driving.keySelector, false, true);
     f("view", "instruments", s.view.instruments, 0, 2);
     f("view", "map", s.view.map, false, true);

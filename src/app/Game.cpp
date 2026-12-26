@@ -1276,6 +1276,22 @@ void Game::registerCommands() {
         m_running = true;
         log::info("petrol station at %.0f %.0f", f.place.x, f.place.z);
     });
+    m_script.add("travel", [this](const Script::Arguments& a) { // x z [km/h] [m/s2]: tests: the car drives there by itself
+        m_navigation.go(Script::real(a, 0), Script::real(a, 1), "test");
+        m_autoLimit = Script::number(a, 2, 120);
+        m_autoBend = Script::number(a, 3, 3);
+        m_running = m_auto = m_cameraOnCar = true;
+        m_autoRoute = nullptr;
+        m_waited = 0;
+    });
+    m_script.add("arrive", [this](const Script::Arguments& a) { // waits until the car is there, at most so many frames
+        const bool there = m_navigation.route() && m_navigation.left() < 150;
+        if (!there && !m_navigation.failed() && ++m_waited < int(Script::number(a, 0, 100000))) {
+            if (m_waited % 500 == 0) log::info("%.0f %.0f %.1f: gear %d, throttle %.2f, brake %.2f, %.1f of %.1f km, %.0f m beside it, %.0f km/h", m_vehicle.pose().position.x, m_vehicle.pose().position.z, m_vehicle.pose().position.y, m_vehicle.physics().gearbox().gear(), double(m_vehicle.throttlePedal()), double(m_vehicle.brakePedal()), double(m_navigation.driven() / 1000), m_navigation.route() ? double(m_navigation.route()->length / 1000) : 0.0, double(m_navigation.beside()), double(m_vehicle.physics().speed() * 3.6f));
+            return m_script.again();
+        }
+        log::info("%s after %.1f minutes of driving", there ? "arrived" : "NOT there", m_travelTime / 60);
+    });
     m_script.add("jump", [this](const Script::Arguments&) { // tests: to the end of the way
         if (const Route* r = m_navigation.route()) go(r->end.x, r->end.z, 0, false);
     });

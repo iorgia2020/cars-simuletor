@@ -83,6 +83,8 @@ Route findRoute(const MapFile& map, double x, double z, double targetX, double t
             if (!r.points.empty() && step < 0.3f) continue;
             r.along.push_back(r.along.empty() ? 0 : r.along.back() + step);
             r.points.push_back(q);
+            r.limit.push_back(c.espd[e] ? c.espd[e] : 50);
+            r.covered.push_back((c.efl[e] & (gr::F_BRIDGE | gr::F_TUNNEL | gr::F_LINK | gr::F_ROUND)) != 0);
         }
     }
     if (r.points.size() < 2) return Route();

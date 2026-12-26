@@ -10,6 +10,7 @@
 #include "core/Jobs.h"
 #include "input/InputManager.h"
 #include "missions/MissionSystem.h"
+#include "navigation/Journey.h"
 #include "missions/RoadsideRepair.h"
 #include "people/Bystander.h"
 #include "people/OnFoot.h"
@@ -52,6 +53,7 @@ private:
     void loadWorldAround(DVec3 place, float from = 0, float to = 1, bool showLoading = false);
     bool savePicture(const std::string& path);
     void backToRoad();
+    void travel();  // long ways: Journey
     void enterGame();
     void drive(float dt);
     void sound(float dt);
@@ -122,6 +124,8 @@ private:
     CarCatalogue m_catalogue;
     GarageSystem m_garage;
     NavigationSystem m_navigation;
+    Journey m_journey;
+    double m_travelTime = 0; // s since the way began, for the tests
     MissionSystem m_missions;
     RivalSystem m_rivals;
     std::vector<MovingCar> m_moving; // all cars that move, for the picture

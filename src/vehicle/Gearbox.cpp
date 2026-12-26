@@ -27,6 +27,13 @@ void Gearbox::reset() {
     m_since = 10;
 }
 
+void Gearbox::engage(int gear) {
+    m_selector = Selector::Drive;
+    m_gear = std::clamp(gear, 1, gears());
+    m_shift = 0;
+    m_cut = m_blip = 0;
+}
+
 float Gearbox::ratio(int gear) const {
     if (gear == 0) return 0;
     if (gear < 0) return -m_d.reverse * m_d.final;

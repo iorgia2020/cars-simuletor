@@ -89,6 +89,16 @@ void UIManager::loading(Texture& target, float width, float height, float progre
     float s = std::min(height / 1080, width / 1600);
     Colour top = Colour::hex(0x0B1420), low = Colour::hex(0x05080D);
     m_draw.fill(0, 0, width, height, top, top, low, low);
+    if (m_travelling) { // a long way in the dark
+        const float w = width - 220 * s, y = height * 0.52f, k = lerp(m_travel.from, m_travel.now, smoothstep(0, 1, progress)) / std::max(m_travel.all, 1.0f);
+        m_draw.text(Font::Head, 64 * s, 110 * s, height * 0.36f, tr("Στον δρόμο για ", "On the way to ") + m_travel.to, kWhite);
+        m_draw.box(110 * s, y, w, 6 * s, Colour{1, 1, 1, 0.14f}, 3 * s);
+        m_draw.box(110 * s, y, std::max(w * k, 6 * s), 6 * s, kAccent, 3 * s);
+        m_draw.disc(110 * s + w * k, y + 3 * s, 12 * s, kWhite);
+        m_draw.text(Font::Strong, 26 * s, 110 * s, y + 34 * s, format("%.0f / %.0f km", double(k * m_travel.all / 1000), double(m_travel.all / 1000)), kSoft);
+        m_draw.end(target);
+        return;
+    }
     logo(110 * s, height * 0.40f, 104 * s);
     m_draw.text(Font::Text, 26 * s, 114 * s, height * 0.40f + 108 * s, tr("Οι αληθινοί δρόμοι της Ελλάδας σε πραγματικό μέγεθος", "The real roads of Greece in real size"), kSoft);
     float w = width - 220 * s, y = height - 130 * s;
@@ -97,6 +107,11 @@ void UIManager::loading(Texture& target, float width, float height, float progre
     m_draw.text(Font::Text, 22 * s, 110 * s, y + 24 * s, text, kSoft);
     m_draw.digits(Font::Strong, 22 * s, 110 * s + w, y + 24 * s, format("%.0f %%", double(saturate(progress) * 100)), kWhite, Align::Right);
     m_draw.end(target);
+}
+
+void UIManager::journey(const std::string& to, float from, float now, float all, float progress) {
+    m_travel = {to, from, now, all};
+    m_travelling = progress < 1;
 }
 
 void UIManager::title(const std::string& text) {
@@ -281,6 +296,7 @@ void UIManager::page(UiContext& c, float dt) {
             m_menu.toggle("ABS", d.abs, off, on);
             m_menu.toggle(tr("Βοήθεια στο τιμόνι", "Steering help"), d.steeringHelp, off, on);
             m_menu.slider(tr("Κίνηση στους δρόμους", "Traffic"), d.traffic, 0, 1, 0.1f, percent);
+            m_menu.toggle(tr("Σύντομα μακρινά ταξίδια (έως 10 λεπτά)", "Short long-distance trips (10 minutes at most)"), d.shortTrips, off, on);
             m_menu.toggle(tr("Όπισθεν με το φρένο", "Reverse with the brake pedal"), d.keySelector, off, on);
             m_menu.note(tr("Η βοήθεια στο τιμόνι δουλεύει με πληκτρολόγιο και χειριστήριο, ποτέ με τιμονιέρα.", "The steering help works with keys and a gamepad, never with a steering wheel."));
             break;

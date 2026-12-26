@@ -20,10 +20,12 @@ private:
     struct Point {
         double x, z;
         float speed;
+        float cap = 1e3f;
     };
     struct Raw { // middle of the road and how far to the right of it to drive
         double x, z;
         float offset;
+        float cap = 1e3f; // m/s, limit of the road
     };
     bool prepare(const std::vector<Raw>& raw, DVec3 car, float limit, float bend);
     std::vector<Point> m_points; // every 2 m
