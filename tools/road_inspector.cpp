@@ -618,6 +618,7 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
                 Near at = nearest(E[size_t(e)], p.x, p.z);
                 float off = at.lateral - 0.95f, free = off + E[size_t(e)].hw;
                 if (parking(E[size_t(e)]) == 3) free = off * 2;
+                if (kind == I_PARKED && on_other_road(E, e, p, {t[2], 0, t[10]}, .4f)) free = 0; // it stands in a junction
                 if (free < 2.3f) tell(CAR_BLOCKS, e, p.x, p.z, free, kind);
                 continue;
             }

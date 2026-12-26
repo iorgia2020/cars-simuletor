@@ -152,12 +152,15 @@ inline int parking(const Edge& e) { // which kerbs have parked cars: 1 = right o
     float w = e.hw * 2;
     uint32_t h = hash(e.id ^ 0xabcu);
     bool one = e.fl & F_ONEWAY;
-    float need = one ? (e.cls == RESID ? 2.55f : 3.2f) : (e.cls == RESID ? 3.95f : 6.0f);
+    float need = one ? (e.cls == RESID ? 2.75f : 3.2f) : (e.cls == RESID ? 3.95f : 6.0f);
     if (e.cls == SECONDARY && (h & 24)) return 0;
     if (w - 3.9f >= need) return 3;
     if (w - 1.95f >= need) return h & 32 ? 1 : 2;
     return 0;
 }
+
+// Would a car that stands at q along d be on another road than its own one? Then nobody could turn in there.
+bool on_other_road(const std::vector<Edge>& E, int own, V3 q, V3 d, float margin);
 
 void add_inst(Cell& c, int k, V3 p, float yaw, float sx, float sy, float sz, float a = 0, float b = 0, float d = 0, float e = 0);
 void qd(Mesh& m, V3 a, V3 b, V3 c, V3 d, const uint8_t* col, float u0, float v0, float u1, float v1, float mat = 0, float mat2 = 0);

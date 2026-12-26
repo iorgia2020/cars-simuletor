@@ -31,7 +31,8 @@ private:
     struct Point { // every 2 m
         double x, z;
         float rightX, rightZ;  // to the right, length 1
-        float room, best, bend; // half of the road that can be used; the fast line, m to the right of the middle; its curvature 1/m
+        float left, right;     // the part of the road that can be used, m to the right of the middle
+        float best, bend;      // the fast line, m to the right of the middle; its curvature 1/m
     };
     struct Rival {
         std::string name, car;
@@ -50,6 +51,7 @@ private:
         uint32_t body = UINT32_MAX;
         bool free = false;
         float away = 0; // s since it was hit
+        float stuck = 0, back = 0; // s without getting on; m it still drives backwards to get free
         MovingCar shown;
     };
     DVec3 at(float s, float side) const;

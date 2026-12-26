@@ -32,26 +32,46 @@ void RivalSystem::line(const MapFile& map, const Route& way, int count, const st
     const gr::Core& core = map.core();
     // The middle of the road, with the width of the road at each point
     double rest = 0;
-    float room = 1.5f;
+    float low = -1, high = 1;
     for (size_t i = 0; i + 1 < way.points.size(); i++) {
         const Route::Point &a = way.points[i], &b = way.points[i + 1];
         const double dx = b.x - a.x, dz = b.z - a.z, l = std::hypot(dx, dz);
         if (l < 1e-6) continue;
-        float distance = 0, on = 0, wanted = room;
+        float distance = 0, on = 0, wantLow = low, wantHigh = high;
         const double mx = (a.x + b.x) * 0.5, mz = (a.z + b.z) * 0.5;
         const int e = core.nearest(mx, mz, 12, distance, on, (1 << gr::TRACK) | (1 << gr::PEDES) | (1 << gr::RUNWAY));
         gr::Edge g;
-        if (e >= 0 && core.edge(uint32_t(e), int(mx), int(mz), g)) wanted = std::clamp(std::min(g.hw - 1.25f, std::max(std::fabs(rightLane(g, false)), std::fabs(rightLane(g, true))) + 0.35f), 0.2f, 5.0f); // beside the parked cars
+        if (e >= 0 && core.edge(uint32_t(e), int(mx), int(mz), g) && g.p.size() > 1) {
+            float open = std::clamp(std::min(g.hw - 1.25f, std::max(std::fabs(rightLane(g, false)), std::fabs(rightLane(g, true))) + 0.6f), 0.2f, 5.0f);
+            wantLow = -open, wantHigh = open;
+            if (const int parked = gr::parking(g)) { // keep clear of the parked cars
+                gr::V3 d = g.p.back() - g.p.front();
+                float best = 1e9f;
+                for (size_t k = 0; k + 1 < g.p.size(); k++) {
+                    const double qx = int(mx), qz = int(mz);
+                    const float r = std::hypot(float(qx + double(g.p[k].x + g.p[k + 1].x) * 0.5 - mx), float(qz + double(g.p[k].z + g.p[k + 1].z) * 0.5 - mz));
+                    if (r < best) best = r, d = g.p[k + 1] - g.p[k];
+                }
+                const bool same = double(d.x) * dx + double(d.z) * dz > 0;
+                if (parked & (same ? 1 : 2)) wantHigh = std::min(wantHigh, g.hw - 3.0f);
+                if (parked & (same ? 2 : 1)) wantLow = std::max(wantLow, 3.0f - g.hw);
+            }
+        }
         for (double t = rest; t < l; t += kStep) {
-            room = std::min(wanted, room + 0.08f); // a wider road opens slowly
-            m_line.push_back({a.x + dx * t / l, a.z + dz * t / l, 0, 0, room, 0, 0});
+            low = std::max(wantLow, low - 0.08f), high = std::min(wantHigh, high + 0.08f); // a wider road opens slowly
+            m_line.push_back({a.x + dx * t / l, a.z + dz * t / l, 0, 0, low, high, 0, 0});
         }
         rest = std::fmod(rest - l, double(kStep));
         if (rest < 0) rest += kStep;
     }
     const size_t n = m_line.size();
     if (n < 20) return clear();
-    for (size_t i = n - 1; i-- > 0;) m_line[i].room = std::min(m_line[i].room, m_line[i + 1].room + 0.08f);
+    for (size_t i = n - 1; i-- > 0;) m_line[i].left = std::max(m_line[i].left, m_line[i + 1].left - 0.08f), m_line[i].right = std::min(m_line[i].right, m_line[i + 1].right + 0.08f);
+    for (Point& p : m_line)
+        if (p.right < p.left + 0.1f) { // hardly wider than a car
+            const float middle = (p.left + p.right) * 0.5f;
+            p.left = middle - 0.05f, p.right = middle + 0.05f;
+        }
     for (int round = 0; round < 14; round++)
         for (size_t i = 1; i + 1 < n; i++) {
             m_line[i].x += (m_line[i - 1].x + m_line[i + 1].x - 2 * m_line[i].x) * 0.3;
@@ -68,7 +88,7 @@ void RivalSystem::line(const MapFile& map, const Route& way, int count, const st
             Point& p = m_line[i];
             const Point &a = m_line[i - 1], &b = m_line[i + 1];
             const double x = (a.x + a.rightX * double(a.best) + b.x + b.rightX * double(b.best)) * 0.5 - p.x, z = (a.z + a.rightZ * double(a.best) + b.z + b.rightZ * double(b.best)) * 0.5 - p.z;
-            p.best = clamp(p.best + (float(x * double(p.rightX) + z * double(p.rightZ)) - p.best) * 1.6f, -p.room, p.room);
+            p.best = clamp(p.best + (float(x * double(p.rightX) + z * double(p.rightZ)) - p.best) * 1.6f, p.left, p.right);
         }
     for (size_t i = 0; i < n; i++) {
         const size_t a = i > 5 ? i - 5 : 0, b = std::min(i + 5, n - 1);
@@ -119,7 +139,7 @@ void RivalSystem::line(const MapFile& map, const Route& way, int count, const st
         for (float& v : r.speeds) v *= careful;
         for (size_t k = n - 1; k-- > 0;) r.speeds[k] = std::min(r.speeds[k], std::sqrt(sqr(r.speeds[k + 1]) + 2 * r.brakes * kStep));
         r.s = r.start = 9.0f + float(i) * 8.0f;
-        r.side = clamp((i & 1 ? 1.0f : -1.0f) * 1.7f, -m_line[5].room, m_line[5].room);
+        r.side = clamp((i & 1 ? 1.0f : -1.0f) * 1.7f, m_line[5].left, m_line[5].right);
         r.patience = random.range(0.05f, 0.35f); // until it reacts to the start
         r.shown.model = -1;
         r.shown.random = random.unit();
@@ -152,6 +172,9 @@ void RivalSystem::find(DVec3 p, size_t& index, float& s, float& side) const {
     float best = 1e18f;
     for (size_t i = from; i < to; i++)
         if (float d = away(i); d < best) best = d, index = i;
+    if (best > sqr(60.0f)) // far from where it was: look everywhere
+        for (size_t i = 0; i < m_line.size(); i++)
+            if (float d = away(i); d < best) best = d, index = i;
     const Point& q = m_line[index];
     const float dx = float(p.x - q.x), dz = float(p.z - q.z);
     s = float(index) * kStep + dx * q.rightZ - dz * q.rightX;
@@ -165,7 +188,7 @@ void RivalSystem::drive(Rival& r, size_t number, float playerSide, float playerS
     if (m_running && m_clock < r.patience) wish = 0;
     // Others in front: past them where there is room, otherwise behind them
     float goal = bestAt(r.s + r.v * 0.35f), limit = 1e9f, clear = 1e9f;
-    const float room = m_line[i].room;
+    const float low = m_line[i].left, high = m_line[i].right;
     float avoid = 0;
     bool besides = false;
     auto look = [&](float s, float side, float v, float half, float wide) {
@@ -175,7 +198,7 @@ void RivalSystem::drive(Rival& r, size_t number, float playerSide, float playerS
             clear = gap;
             if (std::fabs(side - goal) < need) { // its place is on my line
                 const float left = side - need, right = side + need;
-                const bool canLeft = left > -room - 0.5f, canRight = right < room + 0.5f;
+                const bool canLeft = left > low - 0.4f, canRight = right < high + 0.4f;
                 if (canLeft || canRight) avoid = canLeft && (!canRight || std::fabs(left - r.side) < std::fabs(right - r.side)) ? left : right, besides = true;
             }
             if (std::fabs(apart) < need - 0.1f) limit = std::min(limit, std::max(v + (gap - 2.0f - r.v * 0.12f) * 1.3f, 0.0f));
@@ -186,9 +209,9 @@ void RivalSystem::drive(Rival& r, size_t number, float playerSide, float playerS
     for (size_t k = 0; k < m_rivals.size(); k++)
         if (k != number && !m_rivals[k].out) look(m_rivals[k].s, m_rivals[k].side, m_rivals[k].v, m_rivals[k].half, m_rivals[k].wide);
     look(m_player, playerSide, playerSpeed, 2.35f, 0.95f);
-    if (r.finished) goal = std::min(room + 0.6f, 4.0f);              // to the side after the finish
+    if (r.finished) goal = high;              // to the side after the finish
     if (r.s < r.start + 40 && !besides) goal = lerp(r.side, goal, saturate((r.s - r.start) / 40));
-    if (besides) goal = clamp(avoid, -room - 0.4f, room + 0.4f);
+    if (besides) goal = clamp(avoid, low - 0.3f, high + 0.3f);
     wish = std::min(wish, limit);
     const float before = r.v;
     if (wish > r.v) {
@@ -268,7 +291,7 @@ void RivalSystem::update(const VehicleSystem& player, bool night, bool wet, floa
             r.away += dt;
             size_t index = size_t(clamp(r.s / kStep, 0, float(m_line.size() - 1)));
             find(r.position, index, r.s, r.side);
-            const bool right = r.up.y > 0.85f, ahead = dot(r.forward, along(r.s)) > 0.80f, onRoad = std::fabs(r.side) < m_line[index].room + 4;
+            const bool right = r.up.y > 0.85f, ahead = dot(r.forward, along(r.s)) > 0.80f, onRoad = r.side > m_line[index].left - 4 && r.side < m_line[index].right + 4;
             const float still = length(m.velocity);
             if (r.away > 0.45f && right && onRoad && ((ahead && length(m.spin) < 1.2f) || (still < 0.6f && r.away > 2.5f))) {
                 m_physics->removeVehicle(r.body);
@@ -281,13 +304,31 @@ void RivalSystem::update(const VehicleSystem& player, bool night, bool wet, floa
                 r.out = true; // it stays where it is
             }
         } else if (!r.out) {
-            drive(r, i, side, speed, wet, dt);
+            if (r.back > 0) { // backwards, away from the pile
+                r.v = approach(r.v, -2.2f, 3 * dt);
+                r.a = 0;
+                r.back += r.v * dt;
+                r.s = std::max(r.s + r.v * dt, 0.0f);
+                r.side += clamp((clamp(r.side, m_line[size_t(r.s / kStep)].left, m_line[size_t(r.s / kStep)].right) - r.side), -0.5f, 0.5f) * dt;
+                if (r.back <= 0 || r.s <= 0) r.back = r.v = 0;
+            } else {
+                drive(r, i, side, speed, wet, dt);
+            }
             settle(r, dt);
+        }
+        // Pressed against another car: nobody gets on like this
+        if (m_running && !r.finished && !r.out && r.back <= 0 && m_clock > 4 && r.v < 0.7f) r.stuck += dt;
+        else r.stuck = std::max(r.stuck - 2 * dt, 0.0f);
+        if (r.stuck > 4 && r.up.y > 0.85f) {
+            if (r.body != UINT32_MAX) m_physics->removeVehicle(r.body), r.body = UINT32_MAX;
+            if (r.free) r.yaw = std::atan2(r.forward.x, -r.forward.z), r.height = float(r.position.y), r.free = false;
+            r.stuck = 0, r.v = 0, r.sideSpeed = 0;
+            r.back = 7;
         }
         if (!r.free) { // a body while it is close to the player's car
             const float distance = length(r.position - player.pose().position);
             const TrafficModel& m = m_world->carModels()[size_t(r.model)];
-            if (r.body == UINT32_MAX && distance < 60) r.body = m_physics->addVehicle(m.lo, m.hi, m.front, m.rear, m.radius);
+            if (r.body == UINT32_MAX && r.back <= 0 && distance < 60 && distance > 5.2f) r.body = m_physics->addVehicle(m.lo, m.hi, m.front, m.rear, m.radius);
             if (r.body != UINT32_MAX && distance > 80) m_physics->removeVehicle(r.body), r.body = UINT32_MAX;
             if (r.body != UINT32_MAX) {
                 const Vec3 z = -r.forward, x = normalize(cross(r.up, z)), y = cross(z, x);

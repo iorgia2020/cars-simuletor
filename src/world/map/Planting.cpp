@@ -66,6 +66,26 @@ static int pick(int cls, float h, int sty, uint32_t s, float& sc, float slope) {
     (void)slope;
 }
 
+bool on_other_road(const std::vector<Edge>& E, int own, V3 q, V3 d, float margin) {
+    for (size_t k = 0; k < E.size(); k++) {
+        const Edge& o = E[k];
+        if (int(k) == own) continue;
+        const float wide = o.hw + margin, near = wide + 2.4f;
+        for (size_t i = 0; i + 1 < o.p.size(); i++) {
+            V3 a = o.p[i], b = o.p[i + 1];
+            if (std::min(a.x, b.x) - near > q.x || std::max(a.x, b.x) + near < q.x || std::min(a.z, b.z) - near > q.z || std::max(a.z, b.z) + near < q.z) continue;
+            float dx = b.x - a.x, dz = b.z - a.z, l = std::max(dx * dx + dz * dz, 1e-6f);
+            for (float s : {-2.2f, 0.f, 2.2f}) {
+                float x = q.x + d.x * s - a.x, z = q.z + d.z * s - a.z, t = clampf((x * dx + z * dz) / l, 0, 1);
+                if (std::fabs(a.y + (b.y - a.y) * t - q.y) > 3.f) continue; // above or below
+                x -= dx * t, z -= dz * t;
+                if (x * x + z * z < wide * wide) return true;
+            }
+        }
+    }
+    return false;
+}
+
 void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E, int lod) {
     bool strip = false;
     for (auto& q : core->air)
@@ -206,10 +226,13 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                             add_inst(c, I_BIN, q, std::atan2(-nn.x * side, -nn.z * side) + turn, 1, 1, 1, blue ? .012f : .016f, blue ? .060f : .105f, blue ? .230f : .040f);
                         }
                     }
-                    if (pk && (h >> 12 & 7) < 5) {
+                    // into a narrow street one has to turn first
+                    float room = e.hw * 2 - ((parking(e) == 3) ? 3.9f : 1.95f), away = room < 3.4f ? 18.f : 15.f;
+                    if (pk && (h >> 12 & 7) < 5 && s > away && s < e.len_ - away) {
                         V3 q = p + nn * (side * (e.hw - .98f));
                         if (q.x < 0 || q.z < 0 || q.x >= c.size || q.z >= c.size || L.bil(L.jn, q.x, q.z) > .02f) continue;
                         if (std::fabs(L.bil(L.sd, q.x, q.z) + 1.f) > .5f) continue;
+                        if (on_other_road(E, int(&e - E.data()), {q.x, p.y, q.z}, d, .9f)) continue;
                         bool back = (e.fl & F_ONEWAY) ? bool(e.fl & F_REVERSE) : side < 0;
                         parked_car(c, L, q, d * (back ? -1.f : 1.f), h);
                     }
