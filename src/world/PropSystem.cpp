@@ -192,6 +192,9 @@ void PropSystem::init(Device& device, GraphicsPipeline& pipelines, AssetManager&
     d.vs = "prop_vs";
     d.ps = "prop_ps";
     m_solid[0] = pipelines.graphics("street furniture", d);
+    d.twoSided = true;
+    m_driving = pipelines.graphics("moving cars", d);
+    d.twoSided = false;
     d.vs = "propfixed_vs";
     m_boards[0] = pipelines.graphics("sign boards", d);
     d.vs = "letter_vs";
@@ -314,6 +317,9 @@ PropSystem::DrawConstants PropSystem::constants(const Thing* t, uint32_t objects
     if (t && t->car >= 0) {
         const TrafficModel& c = m_cars[size_t(t->car)];
         d.flags = kIsCar;
+        static const char* const hiddenLamps[] = {"BMW 2 Series Gran Tourer", "VW New Beetle", "Jeep Wrangler", "Toyota Prius"}; // the order of kRearLamp in shaders/prop.hlsl
+        for (uint32_t i = 0; i < 4; i++)
+            if (c.name == hiddenLamps[i]) d.flags |= (i + 1) << 4;
         d.wheels = {c.front.z, c.rear.z, c.front.y};
         d.side = std::fabs(c.front.x);
     }
@@ -410,7 +416,7 @@ void PropSystem::drawMoving(Pass pass, const ViewConstants& view, DVec3 origin, 
         gather(*t, one, 0, Vec3{}, pass, view, frustum, hidden);
     }
     geometry.bind();
-    m_pipelines->use(m_solid[int(pass)]);
+    m_pipelines->use(pass == Pass::Main ? m_driving : m_solid[int(pass)]);
     (void)objects;
     for (Thing& t : m_things)
         for (int k = 0; k < t.levels; k++) {

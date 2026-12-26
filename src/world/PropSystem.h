@@ -114,6 +114,7 @@ private:
     uint32_t m_table = 0; // place of the materials in this frame's lists
     float m_detail = 1, m_signalTime = 0, m_oftenAll = 0;
     int m_solid[3] = {}, m_boards[3] = {}, m_glass = 0, m_lettering = 0; // by Pass
+    int m_driving = 0; // moving cars: their inner side is seen from the cabin
 };
 
 } // namespace gcs

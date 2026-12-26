@@ -1003,6 +1003,17 @@ void Game::registerCommands() {
         }
         else m_waited = 0;
     });
+    m_script.add("pump", [this](const Script::Arguments& a) { // tests: beside the nearest petrol pump that is loaded, tank at a %
+        auto list = m_world.findObjects(gr::I_FUEL, m_vehicle.pose().position);
+        if (list.empty()) return log::warn("no petrol station near here");
+        const auto& f = list[0];
+        const DVec3 q = f.place + Vec3{std::cos(f.yaw), 0, -std::sin(f.yaw)} * 5.4f;
+        m_vehicle.reset({q.x, 0, q.z}, wrapAngle(-f.yaw));
+        m_cameraOnCar = true;
+        m_vehicle.fuel = m_garage.active().fuel = Script::number(a, 0, 20) / 100;
+        m_running = true;
+        log::info("petrol station at %.0f %.0f", f.place.x, f.place.z);
+    });
     m_script.add("jump", [this](const Script::Arguments&) { // tests: to the end of the way
         if (const Route* r = m_navigation.route()) go(r->end.x, r->end.z, 0, false);
     });

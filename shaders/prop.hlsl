@@ -37,6 +37,7 @@ struct PropVertex {
     float4 before : BEFORE;
     nointerpolation float lamps : LAMPS; // bits: head, tail, brake, left, right
     float side : SIDE;                   // place across the car
+    float along : ALONG;                 // metres behind the rear axle; negative: before the front axle; 0 between them
 };
 
 struct Thing {
@@ -130,6 +131,7 @@ PropVertex finish(float3 world, float3 normal, VertexIn i, float4 own, float ran
     v.before = mul(vPrevViewProj, float4(world, 1));
     v.lamps = 0;
     v.side = 0;
+    v.along = 0;
     return v;
 }
 PropVertex vs(VertexIn i, uint number : SV_InstanceID) {
@@ -143,7 +145,10 @@ PropVertex vs(VertexIn i, uint number : SV_InstanceID) {
     if (prop.flags & 2) {
         v.before = mul(vPrevViewProj, float4(dot(t.b0, float4(p, 1)), dot(t.b1, float4(p, 1)), dot(t.b2, float4(p, 1)), 1));
         v.lamps = t.state.z;
+    }
+    if (prop.flags & 1) {
         v.side = i.position.x;
+        v.along = max(i.position.z - prop.wheels.y, 0) + min(i.position.z - prop.wheels.x, 0);
     }
     return v;
 }
@@ -299,6 +304,27 @@ Surface propSurface(PropVertex i) {
     return s;
 }
 
+// Black parts of some models that are lamps on the real car: distance from the middle from, to, height from, to. Number of the car in prop.flags, see PropSystem.cpp
+static const float4 kRearLamp[5] = {float4(9, 9, 9, 9), float4(0.40, 0.94, 0.80, 1.02), float4(0.50, 0.75, 0.64, 0.84), float4(0.73, 0.77, 0.82, 1.02), float4(0.62, 0.72, 0.71, 1.11)};
+static const float4 kFrontLamp[5] = {float4(9, 9, 9, 9), float4(0.50, 0.92, 0.66, 0.84), float4(0.52, 0.75, 0.59, 0.81), float4(0.32, 0.52, 0.90, 1.10), float4(9, 9, 9, 9)};
+int hiddenLamp(PropVertex i) { // 1 front, 2 rear, 0 none
+    uint car = (prop.flags >> 4) & 7;
+    float x = abs(i.side), y = i.uv.w;
+    float4 r = kRearLamp[car], f = kFrontLamp[car];
+    if (i.along > 0.28 && x > r.x && x < r.y && y > r.z && y < r.w) return 2;
+    if (i.along < -0.13 && x > f.x && x < f.y && y > f.z && y < f.w) return 1;
+    return 0;
+}
+
+// Lamps of cars whose model has no part for them: red and clear glass at the corners of the car
+float3 cornerLamps(PropVertex i, float3 colour, uint on) {
+    float corner = smoothstep(0.34, 0.42, abs(i.side)) * smoothstep(0.50, 0.56, i.uv.w) * (1 - smoothstep(1.25, 1.35, i.uv.w));
+    if (corner <= 0) return 0;
+    float red = saturate((colour.r - 2.0 * max(colour.g, colour.b)) * 12), outer = smoothstep(0.52, 0.62, abs(i.side)), blink = (i.side < 0 ? (on & 8) : (on & 16)) ? outer : 0;
+    if (i.along > 0.35) return corner * red * (float3(1.0, 0.02, 0.008) * ((on & 2 ? 0.2f : 0.0f) + (on & 4 ? 2.2f : 0.0f)) + float3(1.0, 0.30, 0.01) * 4 * blink);
+    return 0;
+}
+
 Surface carSurface(PropVertex i) {
     Surface s = defaultSurface();
     CarMaterial m = carMaterial(i.material - kCar);
@@ -310,6 +336,19 @@ Surface carSurface(PropVertex i) {
     s.roughness = m.roughness;
     s.metal = m.metal;
     s.albedo = m.paint;
+    if (m.kind == kCarSolid && (prop.flags & 0x70)) {
+        int lamp = hiddenLamp(i);
+        if (lamp) {
+            m.kind = kCarLamp;
+            m.lamp = uint(lamp);
+            m.colour = m.normal = m.surface = 0xFFFFFFFF;
+            m.metal = lamp == 1 ? 0.6 : 0;
+            m.roughness = 0.12;
+            s.metal = m.metal;
+            s.roughness = m.roughness;
+            s.albedo = lamp == 1 ? float3(0.45, 0.46, 0.48) : float3(0.20, 0.010, 0.010);
+        }
+    }
     if (m.kind == kCarPaint) {
         s.albedo = i.own.rgb;
         float shine = luminance(s.albedo) < 0.6 && s.albedo.r < s.albedo.b * 2.2 + 0.05 ? 1 : 0; // aluminium flakes in grey, blue and silver paint
@@ -350,12 +389,14 @@ Surface carSurface(PropVertex i) {
     if (m.kind == kCarLamp && i.lamps > 0.5) { // lamps that are on
         uint on = uint(i.lamps + 0.5);
         float outer = smoothstep(0.52, 0.62, abs(i.side)), blink = (i.side < 0 ? (on & 8) : (on & 16)) ? outer : 0;
-        if (m.lamp == 2) s.emission += float3(1.0, 0.02, 0.008) * ((on & 2 ? 0.5f : 0.0f) + (on & 4 ? 4.0f : 0.0f)) * (0.4 + s.albedo.r) + float3(1.0, 0.30, 0.01) * 5 * blink;
+        if (m.lamp == 2) s.emission += float3(1.0, 0.02, 0.008) * ((on & 2 ? 0.18f : 0.0f) + (on & 4 ? 2.2f : 0.0f)) * (0.4 + s.albedo.r) + float3(1.0, 0.30, 0.01) * 5 * blink;
         else s.emission += float3(1.0, 0.96, 0.88) * (on & 1 ? 14.0f : 0.0f) * (0.25 + luminance(s.albedo)) + float3(1.0, 0.33, 0.01) * 5 * blink;
     }
+    if (i.lamps > 0.5 && (m.kind == kCarTextured || m.kind == kCarSolid)) s.emission += cornerLamps(i, s.albedo, uint(i.lamps + 0.5));
     // The driver looks at the cabin: light that was thrown around in it, half of it from the sunlit ground beside the car
     float close = 1 - smoothstep(1.3, 1.7, length(vEye - i.world));
     if (close > 0 && m.kind != kCarPaint) {
+        if (m.metal < 0.5) s.roughness = lerp(s.roughness, max(s.roughness, 0.62), close); // plastic and cloth of a cabin do not shine
         float3 sky = skyIrradiance(float3(0, 1, 0)), ground = (sky + fSunColour * saturate(fSunDir.y)) * float3(0.25, 0.225, 0.185);
         s.emission += (s.albedo + 0.012) / PI * (sky * 0.30 + ground * 0.8) * 0.16 * (0.75 + 0.25 * n.y) * close;
     }
@@ -368,9 +409,21 @@ Surface carSurface(PropVertex i) {
     return s;
 }
 
-GBuffer ps(PropVertex i) {
+GBuffer ps(PropVertex i, bool front : SV_IsFrontFace) {
     Surface s = defaultSurface();
-    if (i.material >= kCar) s = carSurface(i);
+    if (i.material >= kCar) {
+        if (!front) i.normal = -i.normal;
+        s = carSurface(i);
+        if (!front && carMaterial(i.material - kCar).kind == kCarPaint) { // the body seen from the cabin: grey lining of the posts and the roof
+            s.albedo = float3(0.085, 0.084, 0.082);
+            s.roughness = 0.9;
+            s.specular = 0.3;
+            s.metal = 0;
+            float close = 1 - smoothstep(1.3, 1.7, length(vEye - i.world));
+            float3 sky = skyIrradiance(float3(0, 1, 0)), ground = (sky + fSunColour * saturate(fSunDir.y)) * float3(0.25, 0.225, 0.185);
+            s.emission = s.albedo / PI * (sky * 0.30 + ground * 0.8) * 0.16 * (0.75 - 0.25 * s.normal.y) * close;
+        }
+    }
     else s = propSurface(i);
     // Rain: darker where water soaks in, everything smoother
     float wet = fWeather.x * saturate(s.normal.y + 0.7);
@@ -440,6 +493,7 @@ GlassOutput psGlass(PropVertex i) {
     float3 p = i.world, toEye = fCamera - p, n = normalize(i.normal);
     float distance = length(toEye);
     float3 v = toEye / distance, tint = float3(0.86, 0.93, 0.89);
+    bool fromCabin = i.material >= kCar && dot(n, v) < 0;
     if (dot(n, v) < 0) n = -n;
     float nv = saturate(dot(n, v)) + 1e-3, single = 0.04 + 0.96 * pow5(1 - nv), mirrored = 2 * single / (1 + single), dirt = 0.05;
     if (i.material >= kCar) {
@@ -452,6 +506,14 @@ GlassOutput psGlass(PropVertex i) {
     float3 through = pow(tint, 1 / inside) * (1 - mirrored);
     float shadow = sunShadow(p, n, ditherNoise2(i.position.xy)) * cloudShadow(p);
     float3 light = environment(reflect(-v, n), 0.02) * mirrored + fSunColour * shadow * sunSpecular(0.05, 0.03, n, v, fSunDir, fSunSize);
+    if (fromCabin) light = skyIrradiance(float3(0, 1, 0)) * 0.012 * mirrored; // the dark cabin is mirrored
+    if (i.material >= kCar && i.lamps > 0.5 && carMaterial(i.material - kCar).kind == kCarLens && !fromCabin) { // light behind the glass of a lamp
+        uint on = uint(i.lamps + 0.5);
+        float outer = smoothstep(0.52, 0.62, abs(i.side)), blink = (i.side < 0 ? (on & 8) : (on & 16)) ? outer : 0;
+        float3 amber = float3(1.0, 0.31, 0.01) * 0.5 * blink;
+        if (i.along > 0.3) light += float3(1.0, 0.02, 0.008) * ((on & 2 ? 0.012f : 0.0f) + (on & 4 ? 0.22f : 0.0f)) * smoothstep(0.34, 0.42, abs(i.side)) + amber;
+        else if (i.along < -0.2) light += float3(1.0, 0.96, 0.88) * (on & 1 ? 0.8f : 0.0f) * smoothstep(0.4, 1.0, nv) + amber;
+    }
     // Dust on the glass
     float3 lit = (skyIrradiance(n) + fSunColour * shadow * saturate(dot(n, fSunDir))) * float3(0.24, 0.21, 0.17) / PI;
     light = lerp(light, lit, dirt);
