@@ -257,7 +257,7 @@ CarData tuned(CarData d, const CarTuning& t) {
             e.limit += float(m.limit);
             e.mixture = float(m.mixture) * 0.01f;
             e.response = float(m.response) * 0.5f;
-            e.pops = m.pops;
+            e.pops = std::max(e.pops, m.pops);
             e.strain = std::max(m.strain() - 0.16f * float(cooler), 0.0f);
             e.launch = float(m.launch);
             if (m.launch) d.launch = true;

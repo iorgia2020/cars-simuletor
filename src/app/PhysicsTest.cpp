@@ -711,6 +711,37 @@ int testSound() {
             files::writeSafely(std::string(folder) + "/voice" + std::to_string(prints.size()) + ".raw", pcm.data(), pcm.size() * 2);
         }
     }
+    // Pops and bangs: the throttle closes, the pressure of the turbochargers falls slowly as when driving
+    {
+        struct Case { const char* name; EngineVoice v; int programme; bool much; };
+        const EngineVoice skyline{6, 2.57f, 8200, 0.30f, false, 0, 1.46f, 0, false, 2, 7850, 1};
+        EngineVoice calm = kinds[2].v, diesel = kinds[3].v;
+        for (const Case& c : {Case{"Skyline, comfort", skyline, 0, true}, Case{"Skyline, sport plus", skyline, 2, true}, Case{"2.0 turbo, sport plus", calm, 2, true}, Case{"2.0 turbo, comfort", calm, 0, false}, Case{"diesel, sport plus", diesel, 2, false}}) {
+            EngineSound e = engine;
+            e.reset();
+            e.voice = c.v;
+            const int before = EngineSound::popped;
+            double rest = 0, pops = 0;
+            float last = 3000, loudest = 0;
+            for (int i = 0; i < 48000 * 5; i += 48) {
+                const float t = float(i) / 48000, late = t - 2.5f, top = c.v.limit * 0.8f;
+                EngineState a, b;
+                b.rpm = late < 0 ? lerp(3000, top, t / 2.5f) : top * std::exp(-late / 3.5f);
+                b.pedal = late < 0 ? 1.0f : std::max(1 - late / 0.12f, 0.0f), b.load = late < 0 ? 0.95f : 0.95f * std::exp(-late / 0.18f);
+                b.running = true, b.turbo = b.load, b.boost = c.v.turbo * b.load, b.air = 0.2f * b.load;
+                a = b, a.rpm = last, last = b.rpm;
+                if (c.programme == 0 && c.much && (i == 48000 * 3 || i == 48000 * 7 / 2)) e.bang(0.8f); // two flames
+                float exhaust[48] = {}, bay[48] = {}, crack[48] = {};
+                e.render(a, b, c.programme, exhaust, bay, 48, nullptr, crack);
+                if (late > 0.2f && late < 1.7f)
+                    for (int s = 0; s < 48; s++) rest += sqr(double(exhaust[s])), pops += sqr(double(crack[s])), loudest = std::max(loudest, std::fabs(crack[s]));
+            }
+            const int count = EngineSound::popped - before;
+            const double over = 10 * std::log10((pops + 1e-9) / (rest + 1e-9));
+            log::info("       %s: %d pops, %.1f dB against the engine, loudest sample %.2f", c.name, count, over, double(loudest));
+            check((std::string("pops: ") + c.name).c_str(), c.much ? count >= 5 && loudest < 1.5f && (!c.v.pops || over > -3) : count == 0, count);
+        }
+    }
     // The songs: loud enough, without distortion, the loudspeakers move with the drum; more loudspeakers are heard further
     {
         MusicBox box;

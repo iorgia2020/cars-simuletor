@@ -574,7 +574,7 @@ void UIManager::ecuPage(UiContext& c, float x, float y, float w, float bottom) {
     value(tr("Κόφτης στροφών", "Rev limiter"), m.limit, -500, 800, 100, [&](float) { return format("%.0f rpm", double(e.limit)); });
     m_menu.choice(tr("Απόκριση γκαζιού", "Throttle response"), m_response = m.response + 2, {tr("πολύ απαλή", "very soft"), tr("απαλή", "soft"), tr("εργοστασίου", "factory"), tr("γρήγορη", "quick"), tr("αγωνιστική", "racing")});
     m.response = m_response - 2;
-    m_menu.choice(tr("Σκασίματα στην εξάτμιση", "Pops and bangs"), m.pops, {tr("χωρίς", "none"), tr("λίγα", "a few"), tr("πολλά", "many"), tr("δυνατά", "loud")});
+    m_menu.choice(tr("Σκασίματα στην εξάτμιση", "Pops and bangs"), m.pops, {tr("εργοστασίου", "factory"), tr("λίγα", "a few"), tr("πολλά", "many"), tr("δυνατά", "loud")});
     int hold = m.launch ? (m.launch - 2000) / 500 + 1 : 0;
     m_menu.choice(tr("Launch control", "Launch control"), hold, {tr("εργοστασίου", "factory"), "2000 rpm", "2500 rpm", "3000 rpm", "3500 rpm", "4000 rpm", "4500 rpm", "5000 rpm"});
     m.launch = hold ? 1500 + hold * 500 : 0;

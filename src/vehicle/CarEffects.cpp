@@ -125,15 +125,16 @@ void CarEffects::flames(const VehicleSystem& car, const std::vector<Vec3>& pipes
     m_flash *= std::exp(-dt / 0.045f);
     const float gas = car.throttlePedal(), rpm = e.rpm(), most = std::max(car.physics().data().engine.limit, 3000.0f);
     // The pipe gets hot under load. When the driver lets go, petrol burns there that no cylinder has used
-    if (e.running() && gas > 0.6f && rpm > most * 0.5f) m_fire = std::min(m_fire + dt * 0.8f, 1.0f);
+    if (e.running() && gas > 0.6f && rpm > most * (pops > 1.5f ? 0.36f : 0.5f)) m_fire = std::min(m_fire + dt * (pops > 1.5f ? 1.3f : 0.8f), 1.0f);
     else m_fire = std::max(m_fire - dt / 1.6f, 0.0f);
     const bool limiter = gas > 0.8f && rpm > most * 0.985f;
-    if (!e.running() || pops < 0.1f || m_fire < 0.05f || pipes.empty() || !((gas < 0.15f && rpm > most * 0.36f) || limiter)) return;
+    if (!e.running() || pops < 0.1f || m_fire < 0.05f || pipes.empty() || !((gas < 0.15f && rpm > most * (pops > 1.5f ? 0.28f : 0.36f)) || limiter)) return;
     if (r.unit() > dt * (limiter ? 5.0f : 3.5f) * pops) return;
     const CarPose& pose = car.pose();
     const Vec3 back = rotate(pose.rotation, {0, 0, 1}), v = car.velocity();
     const float strong = r.range(0.5f, 1.0f) * (0.6f + 0.2f * pops);
     m_flash = std::max(m_flash, strong);
+    m_bangs++, m_bang = strong;
     for (const Vec3& pipe : pipes) {
         if (pipes.size() > 1 && r.unit() < 0.25f) continue;
         for (int i = 0; i < 9; i++) { // blue at the pipe, yellow and orange further out

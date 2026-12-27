@@ -34,6 +34,8 @@ private:
         Voice roll, wet, loose, squeal;
         float mean = 4000, last = 0, slide = 0;
     } m_wheel[4];
+    int m_bangs = -1;
+    Filter m_cutCrack;
     float m_gain = 0, m_in = 0, m_scraping = 0, m_scrapeLevel = 0, m_shake = 0;
     bool m_lit = false, m_hornOn = false, m_shifting = false, m_heard = false;
     Filter m_cutFront, m_cutRear, m_cutWheel[4], m_cutLoud, m_speaker, m_speakerHigh, m_cutAir, m_springs, m_slow;

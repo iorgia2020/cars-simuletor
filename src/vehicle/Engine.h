@@ -24,7 +24,7 @@ struct EngineData {
     float mixture = 0;        // share of petrol more or less than usual
     float strain = 0;         // how much hotter it runs under load than from the factory, 0..1
     float launch = 0;         // rpm that are held before the start, 0: as the car has it
-    int pops = 0;             // the control unit leaves petrol for the exhaust: 0 no .. 3 much
+    int pops = 0;             // petrol is left for the exhaust: 0 no .. 3 much; from the factory or by the control unit
     float superBoost(float rpm) const { return super * clamp(rpm / (limit * 0.62f), 0.12f, 1.05f); }
     void read(const Ini& ini);
 };

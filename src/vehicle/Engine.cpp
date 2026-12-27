@@ -22,6 +22,7 @@ void EngineData::read(const Ini& f) {
     boost = f.need(s, "boost");
     turboEnergy = f.need(s, "turbo_energy");
     turbine = f.need(s, "turbine");
+    pops = int(f.number(s, "pops", 0));
 }
 
 void Engine::init(const EngineData& d) {

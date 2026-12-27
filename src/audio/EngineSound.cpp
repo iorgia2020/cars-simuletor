@@ -61,7 +61,8 @@ bool EngineSound::load(const std::string& folder, std::string& error) {
 void EngineSound::reset() {
     for (auto& kind : m_track)
         for (Track& t : kind) t = Track();
-    m_loud = m_heat = 0;
+    m_loud = m_heat = m_hot = 0;
+    m_closed = false;
     m_turbo.reset();
     m_wasCranking = false;
 }
@@ -125,10 +126,17 @@ void EngineSound::choose(Track& t, int kind, float rpm, int avoid) {
 }
 
 void EngineSound::pop(float gain, float speed, float hz) {
-    Voice& v = m_pops[m_nextPop = (m_nextPop + 1) % 4];
+    popped++;
+    Voice& v = m_pops[m_nextPop = (m_nextPop + 1) % int(std::size(m_pops))];
     v.start(m_pop[m_random.next() & 1], speed);
     v.level(gain);
     v.dull(hz);
+}
+
+void EngineSound::bang(float strength) { // the blow of the flame, its deep push and a sharp edge
+    const float db = lerp(-8.0f, -1.5f, saturate(strength));
+    pop(fromDb(db), m_random.range(0.40f, 0.55f), 3200);
+    pop(fromDb(db - 5), m_random.range(0.85f, 1.15f), 9000);
 }
 
 void EngineSound::blowOff(float bar) { m_turbo.blowOff(bar, m_rpm, voice); }
@@ -137,7 +145,7 @@ void EngineSound::shift(float load, float rpm, int programme) {
     if (load > 0.55f && rpm > 3500 && programme > 0) pop(fromDb((programme == 2 ? -9.0f : -15.0f) + 1.5f * float(system)) * load, m_random.range(0.55f, 0.75f), 2600);
 }
 
-void EngineSound::render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n, float* air) {
+void EngineSound::render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n, float* air, float* cracks) {
     m_rpm = b.rpm;
     if (m_cycles.empty()) return;
     const float seconds = float(n) / kSoundRate;
@@ -280,15 +288,20 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     }
 
     // ---- crackling: after full load the closed throttle leaves some petrol that burns in the hot exhaust
-    m_heat = std::max(m_heat - seconds / 1.1f, 0.0f);
-    if (m_lastLoad > 0.5f && b.load < 0.12f && b.pedal < 0.1f && rpm > 2600) m_heat = std::max(m_heat, saturate((rpm - 2200) / 3000));
-    m_lastLoad = std::max(b.load, m_lastLoad - seconds * 4);
-    if (b.load > 0.2f) m_heat = 0;
-    if ((programme > 0 || voice.pops) && !voice.diesel && m_heat > 0.02f && b.running) {
-        float often = ((programme == 2 ? 15.0f : (programme == 1 ? 6.0f : 0.0f)) + 11.0f * float(voice.pops)) * (1 + 0.5f * float(system)) * m_heat;
-        if (m_random.unit() < often * seconds) pop(fromDb(m_random.range(-27, (programme == 2 ? -12.0f : -18.0f) + 2.6f * float(voice.pops))), m_random.range(0.7f, 1.35f), m_random.range(1800, 5200));
+    const float rich = float(voice.pops);
+    if (b.load > 0.45f && b.pedal > 0.3f && rpm > 2000) m_hot = std::min(m_hot + seconds * 2.2f, 1.0f);
+    else m_hot = std::max(m_hot - seconds / 5, 0.0f);
+    m_heat = std::max(m_heat - seconds / (1.1f + 0.30f * rich), 0.0f);
+    const bool closed = b.pedal < 0.1f;
+    if (closed && !m_closed && rpm > 2600 - 300 * rich) m_heat = std::max(m_heat, std::min(m_hot * 1.6f, 1.0f) * saturate((rpm - 2200 + 400 * rich) / 3000)); // however slowly the pressure of the turbochargers falls
+    m_closed = closed;
+    if (b.pedal > 0.2f) m_heat = 0;
+    if ((programme > 0 || voice.pops) && !voice.diesel && m_heat > 0.02f && b.running && b.load < 0.35f) {
+        float often = ((programme == 2 ? 15.0f : (programme == 1 ? 6.0f : 0.0f)) + 8.0f * rich) * (1 + 0.5f * float(system)) * m_heat;
+        const float top = (programme == 2 ? -10.5f : (programme == 1 ? -15.0f : -17.0f)) + 4.2f * rich;
+        if (m_random.unit() < often * seconds) pop(fromDb(m_random.range(top - 14, top)), m_random.range(0.7f - 0.08f * rich, 1.35f), m_random.range(1800, 5200 + 1200 * rich));
     }
-    for (Voice& v : m_pops) v.add(exhaust, n);
+    for (Voice& v : m_pops) v.add(cracks ? cracks : exhaust, n);
 
     // ---- starter motor
     if (b.cranking && !m_wasCranking) {

@@ -46,6 +46,7 @@ TOP = {'citroen_c3_2005': 230, 'nissan_micra_2014': 235, 'audi_a2_2002': 235, 'v
 CARS['bmw_m3_e46_2003'] = ('', 'BMW M3 (E46)', 2003, 36500, ('Σπορ', 'Sports'), SPORT, 1495, 0.503, 0, 365, 4700, 5100, 343, 7900, 8000, 0, 6, 3246, (4.227, 2.528, 1.669, 1.226, 1.000, 0.828), 3.62, '225/45R18', 0.69, 5.2, 250, 63)
 CARS['nissan_skyline_gtr_r34_1999'] = ('', 'Nissan Skyline GT-R (R34)', 2000, 94000, ('Σούπερ σπορ', 'High performance'), SPORT, 1560, 0.553, 0.05, 392, 3600, 5200, 280, 6800, 8200, 1, 6, 2568, (3.827, 2.360, 1.685, 1.312, 1.000, 0.793), 3.545, '245/40R18', 0.70, 4.9, 250, 65)
 CARS['smart_fortwo_brabus_2004'] = ('', 'Smart fortwo Brabus', 2004, 5900, ('Μικρό', 'Small'), CITY, 740, 0.42, 0, 110, 2500, 4500, 75, 5250, 6200, 1, 3, 698, (3.990, 2.896, 2.081, 1.382, 1.001, 0.721), 3.56, '195/50R15', 0.74, 12.3, 150, 33)
+POPS = {'nissan_skyline_gtr_r34_1999': 2}  # petrol that burns in the exhaust, from the factory
 LAUNCH = ('nissan_skyline_gtr_r34_1999',)  # starts with much engine speed, all four wheels pull
 GRAVITY = {'smart_fortwo_brabus_2004': 0.325}  # its engine lies low in the back
 MOST = {'nissan_skyline_gtr_r34_1999': 0.50}  # share of the front axle when the rear wheels slip (ATTESA E-TS)
@@ -171,6 +172,8 @@ def build(name, geometry, tuned):
             air = max(gross)
             fill = [q / air for q in gross]
             lines += ['air = %.1f' % air, 'boost = 0', 'turbo_energy = 3000', 'turbine = 0.03']
+        if POPS.get(name):
+            lines += ['pops = %d' % POPS[name]]
         lines += ['filling_rpm = ' + ' '.join('%d' % n for n in rpm), 'filling = ' + ' '.join('%.3f' % f for f in fill)]
     real_final = final * r / real_r
     stall = 215 if cm3 and cm3 < 1700 and not turbo else 235

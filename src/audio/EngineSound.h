@@ -5,6 +5,7 @@
 #include "audio/AudioScene.h"
 #include "audio/Clip.h"
 #include "audio/TurboSound.h"
+#include <atomic>
 #include <memory>
 
 namespace gcs {
@@ -23,10 +24,12 @@ public:
     bool load(const std::string& folder, std::string& error);
     void reset();
     // Adds n samples (up to 64) between two moments: exhaust at the back of the car, bay: engine compartment
-    void render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n, float* air = nullptr); // air: the turbochargers alone; without it they are in the bay
+    void render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n, float* air = nullptr, float* cracks = nullptr); // air: the turbochargers alone; without it they are in the bay. cracks: the pops alone; without it they are in the exhaust
     EngineVoice voice;       // may change at any time
     int system = 0;          // the exhaust: 0 as from the factory, 1 sports, 2 titanium: louder, brighter, crackles more
     void blowOff(float bar); // boost pressure that is let off
+    void bang(float strength); // a flame leaves the exhaust
+    static inline std::atomic<int> popped{0}; // tests: pops and bangs of all engines so far
     void shift(float load, float rpm, int programme); // gear change under load
     float speedOfCycle() const { return m_shownRpm; } // tests: recorded engine speed that is heard now
 
@@ -62,11 +65,12 @@ private:
     float m_rpm = 0;
     float m_tickEnergy = 0;
     Clip m_starter, m_pop[2];
-    Voice m_start, m_pops[4];
+    Voice m_start, m_pops[8];
     int m_nextPop = 0;
     bool m_wasCranking = false;
     float m_heat = 0;     // petrol that burns in the exhaust after the throttle was closed
-    float m_lastLoad = 0;
+    float m_hot = 0;      // the exhaust after some time under load, 0..1
+    bool m_closed = false; // the throttle
     void pop(float gain, float speed, float hz);
     int m_fire = 0;       // number of the explosion in the engine's own cycle
     float m_punch = 1, m_rough = 0;

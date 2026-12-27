@@ -15,7 +15,7 @@ struct EngineVoice { // what makes one engine sound different from another one
     bool diesel = false;
     float super = 0, turbo = 1.7f, big = 0; // bar of a supercharger, of the turbochargers; big: one large turbocharger
     bool openValve = false; // the blow-off valve lets the air out into the open
-    int pops = 0;        // from the control unit
+    int pops = 0;        // how much petrol gets into the exhaust: 0 .. 3
     uint32_t seed = 0;
     float howl = 0;      // hoarse and bright: the six of the Skyline, the engine of a motorcycle
 };
@@ -31,6 +31,8 @@ struct AudioScene {
     // Car
     int programme = 1;
     EngineVoice voice;
+    int bangs = 0;   // flames of the exhaust: a number that grows with every one
+    float bang = 0;  // how strong the last one was, 0..1
     int exhaust = 0; // 0 as from the factory, 1 sports, 2 titanium
     bool horn = false, indicator = false, indicatorLit = false;
     int hornKind = 0; // 1: air horn of a lorry, 2: plays a tune

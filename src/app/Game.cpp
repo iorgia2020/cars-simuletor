@@ -598,6 +598,7 @@ void Game::sound(float dt) {
     s.programme = m_settings.driving.programme;
     s.exhaust = m_shown.tuning[Tune::Exhaust];
     s.voice = m_voice;
+    s.bangs = m_effects.bangs(), s.bang = m_effects.bang();
     s.horn = m_running && m_controls.held(Action::Horn);
     s.hornKind = m_shown.tuning[Tune::Horn] ? m_shown.tuning[Tune::Horn] : (speakersOf(m_shown.tuning).horns ? 1 : 0); // the trumpets on the roof
     s.steps = m_foot.steps;
@@ -1323,6 +1324,7 @@ void Game::registerCommands() {
         if (m_audio.running()) log::info("sound: %s, mixing takes %.1f %% of the time, %d interruptions", m_audio.heard() ? m_audio.device().c_str() : "no loudspeaker", double(m_audio.load().share * 100), m_audio.load().interruptions);
         if (m_rivals.present()) log::info("%s", m_rivals.report().c_str());
         log::info("squares: %d, waiting %d, loaded %.0f %%", m_world.statistics().squares, m_world.statistics().waiting, double(m_world.loaded() * 100));
+        log::info("exhaust: %d flames, %d pops and bangs heard", m_effects.bangs(), EngineSound::popped.load());
         const WheelState& rear = p.wheel(2);
         log::info("%d particles, wheel on ground %d, load %.0f N, slides %.1f m/s", m_particles.count(), int(rear.contact.ground), double(rear.load), double(rear.slide));
         log::info("car at %.1f %.2f %.1f, %.1f km/h, gear %d, %.0f rpm, boost %.2f, %d wheels down, %.2f m from the road edge, driven %.0f m, %.2f m off the line, physics %.2f ms", q.x, q.y, q.z, double(p.speed() * 3.6f),
