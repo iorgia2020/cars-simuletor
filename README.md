@@ -9,7 +9,9 @@
 | ![Νέον που φωτίζει τον δρόμο](pictures/smart_neon.jpg) | ![Nissan Skyline GT-R](pictures/skyline.jpg) |
 | ![Το συνεργείο](pictures/workshop.jpg) | ![Η καμπίνα του Smart](pictures/smart_cabin.jpg) |
 
-Όλες οι εικόνες είναι μέσα από το παιχνίδι, έκδοση 0.10.0.
+![Αθήνα και Πασαλιμάνι](pictures/athens.jpg)
+
+Όλες οι εικόνες είναι μέσα από το παιχνίδι, εκδόσεις 0.10 και 0.11.
 
 ## Παίξε
 
