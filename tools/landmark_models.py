@@ -1045,3 +1045,172 @@ def academy_columns(S, poly, at):
                 q = p + side * 0.95
                 beam(s, (q[0], 19.7, q[1]), (q[0], 24.9, q[1]), 0.05, (212, 168, 60), 'gold', 5)
     return m.each(f).done()
+
+
+# ---------------------------------------------------------------- the monasteries of Meteora
+STONE, TILE, BRICK, OAK, RENDER = (190, 172, 142), (150, 88, 64), (158, 104, 78), (86, 58, 38), (226, 212, 184)
+
+
+def monastery(name, yard, houses, church, ground, at, tower=None, foot=lambda poly: -9.0):
+    """yard: the rim of the rock, houses: outlines of the wings, church: where its dome stands and its radius; ground: height of the yard"""
+    m = Model(name, at, shapely.unary_union([yard, *houses]), y=float(ground), kind=1)
+    middle = np.asarray(yard.centroid.coords)[0]
+
+    def windows(s, d, poly, y0, floors, balcony):
+        ring = np.asarray(shapely.simplify(shapely.geometry.polygon.orient(poly, 1), 0.4).exterior.coords)
+        edges = sorted(range(len(ring) - 1), key=lambda i: -np.hypot(*(ring[i + 1] - ring[i])))
+        out_ = [i for i in edges if np.dot((ring[i] + ring[i + 1]) / 2 - middle, [ring[i + 1][1] - ring[i][1], -(ring[i + 1][0] - ring[i][0])]) > 0]
+        for i in range(len(ring) - 1):
+            a, b = ring[i], ring[i + 1]
+            l = np.hypot(*(b - a))
+            if l < 3:
+                continue
+            t = (b - a) / l
+            n = np.array([t[1], -t[0]])
+            if poly.contains(shapely.Point((a + b) / 2 + n * 0.3)):
+                n = -n
+            o, k = (n[0], 0, n[1]), max(int(l / 2.9), 1)
+            hangs = balcony and out_ and i in out_[:2] and l > 7
+            for f in range(floors):
+                y = y0 + 1.1 + f * 3.1
+                if hangs and f == floors - 1:
+                    continue
+                for q in range(k):
+                    c = a + t * l * (q + 0.5) / k
+                    if d > 0:
+                        opening(s, (c[0], y, c[1]), o, 0.85, 1.35, (50, 44, 40), frame=OAK)
+            if hangs:  # a gallery of wood that stands out over the abyss, on slanting props, under its own roof
+                y, w, deep = y0 + (floors - 1) * 3.1 + 0.1, min(l * 0.62, 11.0), 1.5
+                c = (a + b) / 2 + n * (deep / 2)
+                turn = np.arctan2(t[1], t[0])
+                box(s, (c[0], y, c[1]), (w, 0.18, deep), OAK, 'wood', turn)
+                box(s, (c[0], y + 0.18, c[1]), (w - 0.1, 2.35, deep - 0.1), RENDER, 'plaster', turn)
+                box(s, (c[0] + n[0] * 0.15, y + 2.5, c[1] + n[1] * 0.15), (w + 0.7, 0.16, deep + 0.8), TILE, 'tiles', turn)
+                p = max(int(w / 1.5), 2)
+                for q in range(p):
+                    e = (a + b) / 2 + t * ((q + 0.5) / p - 0.5) * (w - 0.4) + n * deep
+                    if d > 0:
+                        opening(s, (e[0] - n[0] * 0.05, y + 0.95, e[1] - n[1] * 0.05), o, 0.8, 1.15, (50, 44, 40), frame=OAK)
+                    if d > 0:
+                        beam(s, (e[0] - n[0] * 0.1, y, e[1] - n[1] * 0.1), (e[0] - n[0] * deep, y - 1.7, e[1] - n[1] * deep), 0.08, OAK, 'wood', 5)
+
+    def f(s, d):
+        # the wall on the rim grows out of the rock
+        ring = shapely.geometry.polygon.orient(shapely.simplify(yard, 0.8), 1)
+        rim = ring.difference(ring.buffer(-0.7))
+        for g in shapely.get_parts(rim):
+            if g.geom_type == 'Polygon':
+                lp.part(s, g, foot(g), 1.5, (STONE, 'ashlar'), (STONE, 'ashlar'), 'flat', 0.0, None, False, None, d)
+        for k, h in enumerate(houses):
+            floors = 3 if h.area > 260 else 2
+            top = floors * 3.1 + 0.6
+            lp.part(s, h, foot(h), top, (STONE, 'ashlar') if k % 3 != 1 else (RENDER, 'plaster'), (TILE, 'tiles'), 'flat', 0.0, None, False, None, d)
+            eaves = shapely.simplify(h, 0.5).buffer(0.55, join_style='mitre')
+            lp.part(s, eaves, top - 0.12, top + 0.10 + 2.0, (OAK, 'wood'), (TILE, 'tiles'), 'hipped', 2.0, None, False, None, d)
+            windows(s, d, h, 0.6, floors, h.area > 130)
+        # the katholikon: a cross of stone and brick, a dome on a high drum, a lower one before it
+        (x, z, r, turn) = church
+        ca, sa = np.cos(turn), np.sin(turn)
+        P = lambda u, v: (x + u * ca - v * sa, z + u * sa + v * ca)
+        seg = (10, 18, 30)[d]
+        body = shapely.Polygon([P(-r * 2.9, -r * 1.55), P(r * 1.9, -r * 1.55), P(r * 1.9, r * 1.55), P(-r * 2.9, r * 1.55)])
+        lp.part(s, body, -4.0, r * 1.75, (STONE, 'ashlar'), (TILE, 'tiles'), 'hipped', r * 0.35, None, False, None, d)
+        for u0, u1, v0, v1 in ((-r * 0.75, r * 0.75, -r * 1.95, r * 1.95), (-r * 1.7, r * 2.2, -r * 0.75, r * 0.75)):
+            arm = shapely.Polygon([P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1)])
+            lp.part(s, arm, -4.0, r * 2.75, (BRICK, 'brick'), (TILE, 'tiles'), 'gabled', r * 0.55, None, False, None, d)
+        lp.lathe(s, P(r * 2.1, 0), [(r * 0.75, -4), (r * 0.75, r * 1.7), (r * 0.80, r * 1.72), (0, r * 2.2)], BRICK, 'brick', seg)
+        for u, q, up in ((0.1 * r, r * 0.95, r * 2.7), (-r * 2.1, r * 0.62, r * 1.7)):
+            c = P(u, 0)
+            lp.lathe(s, c, [(q * 0.92, up), (q * 0.92, up + q * 1.35), (q * 1.10, up + q * 1.40), (q * 1.10, up + q * 1.48)], BRICK, 'brick', seg)
+            w = np.linspace(0, np.pi / 2, (4, 7, 10)[d])
+            lp.lathe(s, c, [(q * 1.10 * np.cos(v), up + q * 1.48 + q * 0.82 * np.sin(v)) for v in w], TILE, 'tiles', seg)
+            for k in range((0, 8, 8)[d]):
+                o = np.array([np.cos(k * np.pi / 4), 0, np.sin(k * np.pi / 4)])
+                opening(s, (c[0] + o[0] * q * 0.91, up + q * 0.25, c[1] + o[2] * q * 0.91), o, q * 0.24, q * 0.85, (48, 44, 42), frame=STONE)
+            box(s, (c[0], up + q * 2.28, c[1]), (0.09, 1.1, 0.09), IRON, 'dark')
+            box(s, (c[0], up + q * 2.28 + 0.65, c[1]), (0.55, 0.09, 0.09), IRON, 'dark', turn)
+        if tower is not None:  # where nets and ropes brought up everything until there were steps
+            tx, tz, tt = tower
+            deep = foot(shapely.Point(tx, tz).buffer(3.2))
+            box(s, (tx, deep, tz), (4.4, 10.5 - deep, 4.4), STONE, 'ashlar', tt)
+            box(s, (tx, 10.5, tz), (5.3, 2.6, 5.3), OAK, 'wood', tt)
+            e = shapely.affinity.rotate(shapely.box(tx - 3, tz - 3, tx + 3, tz + 3), np.degrees(tt))
+            lp.part(s, e, 13.1, 14.8, (OAK, 'wood'), (TILE, 'tiles'), 'pyramidal', 1.7, None, False, None, d)
+    return m.each(f).done()
+
+
+def meteora(S, height):
+    """All six; height(x, z): of the rocks made by build_rocks.py. Outlines of the yards and of what stands on them from OpenStreetMap, the rest after photographs"""
+    import shapely.affinity  # noqa: F401
+    box_ = (21.595, 39.69, 21.665, 39.75)
+    inside = lambda q: q.bounds[2] > box_[0] and q.bounds[0] < box_[2] and q.bounds[3] > box_[1] and q.bounds[1] < box_[3]
+    yards, built, out = [], [], []
+    for kind in ('areas', 'bld'):
+        for a in S.load(kind):
+            t = a[2]
+            if not isinstance(a[3], bytes) or not (t.get('amenity') == 'monastery' and kind == 'areas' or 'building' in t and kind == 'bld'):
+                continue
+            q = shapely.from_wkb(a[3])
+            if not inside(q):
+                continue
+            for g in shapely.get_parts(S.xz(q)):
+                if g.geom_type == 'Polygon':
+                    (yards if kind == 'areas' else built).append((t.get('name', ''), t.get('building'), g.buffer(0)))
+    import os
+    import pickle
+    roads = []
+    for a in pickle.load(open(os.path.join(S.folder, 'osm', 'ways.pkl'), 'rb')):
+        if isinstance(a[3], bytes) and a[2].get('highway', '').replace('_link', '') in ('primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street', 'service', 'track', 'pedestrian'):
+            q = shapely.from_wkb(a[3])
+            if inside(q):
+                roads.append(S.xz(q))
+    streets = shapely.unary_union(roads).buffer(11)
+    for name, _, yard in yards:
+        c = np.asarray(yard.centroid.coords)[0]
+        mine = [(k, g) for _, k, g in built if yard.buffer(6).contains(g.centroid) and g.area > 60]
+        if mine:
+            whole = shapely.unary_union([g for _, g in mine])
+            if whole.area < 0.45 * yard.area and yard.area > 4500:  # a large property: only its rock with the houses
+                yard = yard.intersection(whole.buffer(9, join_style='round').convex_hull)
+                yard = max(shapely.get_parts(yard), key=lambda g: g.area)
+            c = np.asarray(yard.centroid.coords)[0]
+        elif yard.area > 2500:  # nobody has drawn its houses: they fill one end of the rock, the rest is garden
+            ring = np.asarray(yard.exterior.coords)
+            e = ring[np.argmax(np.hypot(*(ring - c).T))]
+            yard = max(shapely.get_parts(yard.intersection(shapely.Point(*(c + (e - c) * 0.42)).buffer(27))), key=lambda g: g.area)
+            c = np.asarray(yard.centroid.coords)[0]
+        yard = max(shapely.get_parts(yard.difference(streets)), key=lambda g: g.area)
+        c = np.asarray(yard.centroid.coords)[0]
+        at = (round(c[0]), round(c[1]))
+        move = lambda g: shapely.transform(g, lambda p: p - np.array(at))
+        y = float(np.median([height(*p) for p in np.asarray(yard.buffer(-4).segmentize(4).exterior.coords)])) if not yard.buffer(-4).is_empty else height(*c)
+        rim = move(shapely.simplify(yard.buffer(-1.0), 0.8))
+        churches = [g for k, g in mine if k in ('church', 'chapel')]
+        r = 3.4
+        if churches:
+            g = move(max(churches, key=lambda g: g.area))
+            r = float(np.clip(np.sqrt(g.area) / 3.6, 2.4, 4.6))
+            q = np.asarray(g.centroid.coords)[0]
+            church = (q[0], q[1], r, 0.0)
+        else:
+            q = np.asarray(rim.centroid.coords)[0]
+            r = float(np.clip(np.sqrt(rim.area) / 14, 2.4, 3.6))
+            church = (q[0], q[1], r, 0.0)
+        free = shapely.Point(church[0], church[1]).buffer(r * 3.1)
+        wings = [move(g).difference(free) for k, g in mine if k not in ('church', 'chapel', 'roof')]
+        if not wings:  # nobody has drawn its houses: wings along the rim
+            belt = rim.difference(rim.buffer(-9)).difference(free)
+            a, b, c1, d1 = rim.bounds
+            wings = [belt.intersection(shapely.box(a, b + (d1 - b) * 0.45, a + (c1 - a) * 0.62, d1)), belt.intersection(shapely.box(a + (c1 - a) * 0.45, b, c1, b + (d1 - b) * 0.40))]
+        wings = [shapely.simplify(g, 0.7) for w in wings for g in shapely.get_parts(w) if g.geom_type == 'Polygon' and g.area > 45]
+        ring = np.asarray(rim.exterior.coords)
+        far = ring[np.argmax(np.hypot(*(ring - [church[0], church[1]]).T))]
+        tw = far + (np.array(church[:2]) - far) * 0.16
+
+        def foot(poly):  # down to the rock, wherever it falls away below the rim
+            p = np.asarray(poly.buffer(1.5).segmentize(2).exterior.coords)
+            return float(np.clip(min(height(q[0] + at[0], q[1] + at[1]) for q in p) - y - 1.5, -45, -3))
+
+        out.append(monastery(name, rim, wings, church, y, at, (tw[0], tw[1], float(np.arctan2(far[1], far[0]))), foot))
+        print('  ', name, 'y %.0f' % y, 'walls down to', [round(foot(w)) for w in wings], round(foot(rim)), len(wings), 'wings', round(rim.area), 'm2 dome', round(r, 1))
+    return out

@@ -912,6 +912,13 @@ int main(int count, char** a) {
             fclose(f);
         }
         p.core.set_venues(b);
+        b.clear();
+        if (FILE* f = fopen("game/data/map/rocks.bin", "rb")) {
+            uint8_t part[4096];
+            for (size_t n; (n = fread(part, 1, sizeof part, f)) > 0;) b.insert(b.end(), part, part + n);
+            fclose(f);
+        }
+        p.core.set_rocks(b);
         printf("%zu dealers and workshops\n", p.core.venues.size());
     }
     if (things && look[2] > 0) {

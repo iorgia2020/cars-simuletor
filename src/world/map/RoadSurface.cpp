@@ -588,14 +588,14 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
             if (lo[k] > hi[k])
                 env = W[k] > 0 ? WZ[k] / W[k] : (lo[k] + hi[k]) * .5f;
             else
-                env = clampf(h, lo[k], hi[k]);
+                env = clampf(h, lo[k], core->rocks.bare(ox + x0 + (k % N) * (double)st, oz + x0 + (k / N) * (double)st) && dmin[k] > 2.2f ? std::max(hi[k], h) : hi[k]); // the road goes round the rocks of Meteora, they are not cut away for it
             float zr = W[k] > 0 ? WZ[k] / W[k] : env;
             h = mixf(zr, env, sstep(.4f, sh, dmin[k]));
         }
         z[k] = h;
     }
     { // Slopes of rock. All of it looks at most eight points far, so that neighbouring squares agree
-        auto far = [&](int k) { return dmin[k] > sh + .8f && wsd[k] > 2 && !(ne[k] >= 0 && sd[k] < 1); };
+        auto far = [&](int k) { return dmin[k] > sh + .8f && wsd[k] > 2 && !(ne[k] >= 0 && sd[k] < 1) && !core->rocks.in(ox + x0 + (k % N) * (double)st, oz + x0 + (k / N) * (double)st, 1); };
         std::vector<float> was;
         for (int pass = 0; pass < 4; pass++) { // where the influence of a road ends no curtain of walls stays
             was = z;
@@ -1580,7 +1580,7 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
     }
     auto gcol = [&](int k, float town, uint8_t* q) { // colour.b: paved, colour.a: 60 beaten earth, 140 park, 255 lawn; the kind of the pavement is in its width
         const int v = L.cover.empty() ? 0 : L.cover[k];
-        q[0] = (uint8_t)(town * 255), q[1] = city, q[2] = (v >= 14 && v <= 16) || v >= 22 || footway(k) ? 255 : 0, q[3] = v == 17 || v == 21 ? 255 : (v == 19 ? 140 : (v == 18 ? 60 : 0));
+        q[0] = (uint8_t)(town * 255), q[1] = city, q[2] = (v >= 14 && v <= 16) || v >= 22 || footway(k) ? 255 : 0, q[3] = !v && core->rocks.bare(c.ox + (k % N - m) * (double)st, c.oz + (k / N - m) * (double)st) ? 10 : v == 17 || v == 21 ? 255 : (v == 19 ? 140 : (v == 18 ? 60 : 0));
     };
     auto gvert = [&](int k) {
         if (b.gv[k] < 0) {

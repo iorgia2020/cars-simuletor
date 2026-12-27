@@ -1,3 +1,4 @@
+#include <zstd.h>
 #include "world/map/MapCore.h"
 #include <queue>
 
@@ -454,7 +455,37 @@ static inline float farh(const Core* c, double gx, double gz) { // metres from t
     return (mixf(mixf(p[0], p[1], fu), mixf(p[c->FW], p[c->FW + 1], fu), fv)) * .25f;
 }
 
+void Core::set_rocks(const Bytes& b) {
+    rocks = Rocks();
+    if (b.size() < 28 || std::memcmp(b.data(), "GCRK", 4)) return;
+    Rocks r;
+    uint32_t size;
+    std::memcpy(&r.x0, &b[4], 4), std::memcpy(&r.z0, &b[8], 4), std::memcpy(&r.nx, &b[12], 4), std::memcpy(&r.nz, &b[16], 4), std::memcpy(&r.step, &b[20], 4), std::memcpy(&size, &b[24], 4);
+    if (r.nx < 2 || r.nz < 2 || r.nx > 8192 || r.nz > 8192 || !(r.step > .5f) || size != (uint32_t)r.nx * (uint32_t)r.nz * 2) return;
+    Bytes raw(size);
+    if (ZSTD_decompress(raw.data(), size, &b[28], b.size() - 28) != size) return;
+    const size_t n = (size_t)r.nx * r.nz;
+    r.v.resize(n);
+    for (int j = 0; j < r.nz; j++) {
+        uint16_t last = 0;
+        for (int i = 0; i < r.nx; i++) {
+            const size_t k = (size_t)j * r.nx + i;
+            r.v[k] = last = (uint16_t)(last + (raw[k] | raw[n + k] << 8));
+        }
+    }
+    rocks = std::move(r);
+}
+
+float Core::Rocks::height(double x, double z) const {
+    const double u = (x - x0) / step, w = (z - z0) / step;
+    const int a = std::min(std::max((int)u, 0), nx - 2), b = std::min(std::max((int)w, 0), nz - 2);
+    const float fu = (float)(u - a), fv = (float)(w - b);
+    const uint16_t* p = &v[(size_t)b * nx + a];
+    return mixf(mixf(p[0], p[1], fu), mixf(p[nx], p[nx + 1], fu), fv) * (1 / 32.f);
+}
+
 float Terrain::dem(double x, double z) const { // uniform cubic B-spline over 32 m nodes: smooth slopes everywhere
+    if (c->rocks.in(x, z)) return c->rocks.height(x, z);
     double gx = x - (double)I0 * T, gz = z - (double)J0 * T;
     double u = gx / 32, v = gz / 32;
     int a = (int)std::floor(u), b = (int)std::floor(v);

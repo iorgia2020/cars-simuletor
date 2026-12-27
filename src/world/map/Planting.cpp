@@ -189,6 +189,11 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
             d *= core->veg;
             uint32_t q = hash(s ^ 0x1234567);
             float u = (q >> 8) / 16777216.f;
+            if (core->rocks.in(wx, wz)) { // the roads of Meteora are open to the view
+                const float sd = L.bil(L.sd, x, z);
+                if (sd < 45) d *= .06f + .5f * std::max(sd, 0.f) / 45;
+            }
+            if (core->rocks.bare(wx, wz)) d *= .12f; // on the rocks of Meteora only here and there a bush
             if (u > d) continue;
             if (lod && (hash(s ^ 77) & 255) > 170) continue;
             float h = L.bil(L.dem, x, z), sc;
@@ -774,14 +779,14 @@ void distant(Cell2& c, const Core* core, int lod, int ci, int cj, int flags) {
                 const int k = (j + 1) * (n + 2) + i + 1;
                 if (w[k] < 4) continue;
                 const float steep = std::hypot(was[k + 1] - was[k - 1], was[k + n + 2] - was[k - n - 2]) / (2.f * st);
-                if (steep > .22f) h[k] += sstep(2, 20, w[k]) * crag(c.ox + i * (double)st, c.oz + j * (double)st, was[k], steep, (float)st);
+                if (steep > .22f && !core->rocks.in(c.ox + i * (double)st, c.oz + j * (double)st, 1)) h[k] += sstep(2, 20, w[k]) * crag(c.ox + i * (double)st, c.oz + j * (double)st, was[k], steep, (float)st);
             }
     }
     std::vector<Edge> E;
     if (lod == 2) {
         core->edges_in(c.ox, c.oz, 0, 0, sz, sz, E);
     }
-    const uint8_t Z[4] = {0, 0, 0, 255};
+    const uint8_t Z[4] = {0, 0, 0, 255}, BARE[4] = {0, 0, 0, 10};
     for (int j = 0; j < n; j++)
         for (int i = 0; i < n; i++) {
             int k = (j + 1) * (n + 2) + i + 1;
@@ -792,7 +797,8 @@ void distant(Cell2& c, const Core* core, int lod, int ci, int cj, int flags) {
             m.n.insert(m.n.end(), {nn.x, nn.y, nn.z});
             m.uv.insert(m.uv.end(), {60, 0});
             m.uv2.insert(m.uv2.end(), {w[k], 0});
-            m.c.insert(m.c.end(), Z, Z + 4);
+            const uint8_t* of = st <= 64 && core->rocks.bare(c.ox + i * (double)st, c.oz + j * (double)st) ? BARE : Z;
+            m.c.insert(m.c.end(), of, of + 4);
             c.ymin = std::min(c.ymin, y);
             c.ymax = std::max(c.ymax, y);
         }

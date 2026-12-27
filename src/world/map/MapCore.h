@@ -287,6 +287,15 @@ struct Core {
     std::unordered_multimap<int64_t, int> venueSquares; // by squares of 256 m
     static int64_t venueKey(double x, double z) { return (int64_t)std::floor(x / 256) * 1000003 + (int64_t)std::floor(z / 256); }
     void set_venues(const Bytes& b); // game/data/map/venues.bin
+    struct Rocks { // the pillars of Meteora: heights every two metres in 1/32 m, the lowest bit says that it is bare rock
+        int x0 = 0, z0 = 0, nx = 0, nz = 0;
+        float step = 2;
+        std::vector<uint16_t> v;
+        bool in(double x, double z, double more = 0) const { return nx > 0 && x >= x0 - more && z >= z0 - more && x <= x0 + (nx - 1.) * step + more && z <= z0 + (nz - 1.) * step + more; }
+        float height(double x, double z) const; // only where in() is true
+        bool bare(double x, double z) const { return in(x, z) && v[(size_t)std::lround((z - z0) / step) * nx + (size_t)std::lround((x - x0) / step)] & 1; }
+    } rocks;
+    void set_rocks(const Bytes& b); // game/data/map/rocks.bin, see tools/build_rocks.py
     void venues_near(double x, double z, float reach, std::vector<const Venue*>& out) const;
     std::function<bool(uint64_t, uint32_t, uint32_t, Bytes&)> read; // offset, compressed length, raw length -> raw bytes
     std::vector<TileRef> idx;
@@ -356,6 +365,7 @@ struct Core {
             if (a * a + b * b < clr[i + 2] * (double)clr[i + 2]) return true;
         }
         if (on_site(x, z)) return true;
+        if (rocks.bare(x, z)) return true; // nobody lives on the pillars of Meteora but the monks, whose houses are models of their own
         for (int i = -1; i <= 1 && !venues.empty(); i++)
             for (int j = -1; j <= 1; j++) {
                 auto r = venueSquares.equal_range(venueKey(x + i * 256, z + j * 256));

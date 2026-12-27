@@ -549,6 +549,7 @@ void country_roads(Cell2& c, const Core* core, const Lat& L, const std::vector<E
     const float high = 8.2f, span = 44;
     for (const Edge& e : E) {
         if (e.x1 < -60 || e.z1 < -60 || e.x0 > c.size + 60 || e.z0 > c.size + 60 || !wired(e)) continue;
+        if (core->rocks.in(c.ox + c.size * .5, c.oz + c.size * .5, 200)) return; // none between the rocks of Meteora
         const float sg = side(e);
         size_t at = 0;
         auto place = [&](float s, V3& d) {

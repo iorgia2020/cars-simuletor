@@ -58,6 +58,8 @@ Surface groundSurface(WorldVertex i) {
     float3 s = seasonColour(satelliteColour(draw.tile.xy + local + (middle.rg - 0.5) * 9), height);
     float slope = 1 - wn.y, steep = smoothstep(0.20, 0.36, slope), close = 1 - smoothstep(70, 420, distance);
     float3 colour, bump = float3(0, 0, 1);
+    float pillar = smoothstep(0.020, 0.032, i.colour.a) * (1 - smoothstep(0.045, 0.060, i.colour.a)); // the bare rocks of Meteora, see Core::Rocks
+    steep = max(steep, pillar);
     bool athens = bigCity > 0.97 && i.uv.w > 0.5; // tiles lie along the street: its direction comes in steps of 3 degrees
     float turn = (round(i.uv.w) - 1) * 3.14159265 / 60;
     bool bends = false;
@@ -178,16 +180,19 @@ Surface groundSurface(WorldVertex i) {
                 Layer y = onRock(T_CLIFF, T_CLIFF_N, p, i.world, wn, 1260, bumps, iron_);
                 e = lerp(e, y.colour / mean_cliff_a, iron), small_ = lerp(small_, iron_, iron);
             }
-            float3 stone = lerp(float3(0.318, 0.298, 0.262), float3(0.330, 0.245, 0.165), iron) * lerp(1, clamp(lum(s) / 0.17, 0.75, 1.3), 0.6);
+            iron *= 1 - pillar;
+            float3 stone = lerp(lerp(float3(0.318, 0.298, 0.262), float3(0.225, 0.205, 0.178), pillar), float3(0.330, 0.245, 0.165), iron) * lerp(1, clamp(lum(s) / 0.17, 0.75, 1.3), 0.6);
             float beds = pattern(p, 3.1).r * 0.04 + (height + (i.world.x * 0.05 - i.world.z * 0.035)) / 5.5; // layers of different kinds of stone, thick and thin
             float layer = hash21(float2(floor(beds), 5)), crack = smoothstep(0.10, 0.0, abs(frac(beds) - 0.5) * 2 - 0.02 + (fine.g - 0.5) * 0.25);
-            x.colour = stone * lerp(e, lum(e), 0.35) * lerp(1, f, 0.72) * lerp(0.84, 1.12, layer) * (1 - 0.40 * crack);
+            x.colour = stone * lerp(e, lum(e), 0.35) * lerp(1, f, 0.72) * lerp(1, lerp(0.84, 1.12, layer) * (1 - 0.40 * crack), 1 - 0.6 * pillar);
             float drips = smoothstep(0.52, 0.80, pattern(placeOn(float2(along * 3.1, height * 0.16)), 331).g * 0.75 + middle.r * 0.25); // dark streaks where water runs down
-            x.colour *= 1 - 0.42 * drips * smoothstep(0.30, 0.55, slope);
+            x.colour *= 1 - lerp(0.42, 0.62, pillar) * drips * smoothstep(0.30, 0.55, slope);
+            x.colour *= lerp(1, 0.78 + 0.62 * smoothstep(0.55, 0.85, slope) * middle.b, pillar); // dark weathered tops, paler walls
             x.colour = lerp(x.colour, x.colour * float3(0.80, 0.86, 0.62), 0.55 * smoothstep(0.55, 0.85, u3)); // lichen
             x.roughness = 0.9;
             // Plants and earth hold on where it is less steep: a border like torn paper instead of a soft one
             float bare = smoothstep(-0.05, 0.05, slope - 0.265 + (u3 - 0.5) * 0.16 + (fine.b - 0.5) * 0.09 + (lum(e) - 1) * 0.05);
+            bare = max(bare, pillar * smoothstep(0.10, 0.16, slope + (1 - u3) * 0.30 + 0.02)); // thin grass only in the hollows
             l = blend(l, x, bare);
             rockNormal = small_ * close + large_ * 1.25;
             rocky = bare;
@@ -338,6 +343,7 @@ Surface groundSurface(WorldVertex i) {
         // Rock looks through on steep slopes: grey, with gullies that run down
         float cut = smoothstep(0.10, 0.26, slope + (middle.g - 0.5) * 0.14 + (wide.r - 0.5) * 0.10);
         float3 far_ = lerp(lum(s) * float3(1.05, 1.0, 0.92), float3(0.255, 0.245, 0.222), 0.45) * (0.72 + 0.56 * middle.b);
+        cut = max(cut, pillar), far_ *= 1 - 0.25 * pillar;
         colour = lerp(s * (0.80 + 0.40 * middle.r * wide.g + 0.1), far_, cut * 0.75);
         if (toWater < -1) {
             colour = lerp(float3(0.05, 0.11, 0.13), colour, 0.25);

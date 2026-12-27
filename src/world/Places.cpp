@@ -10,6 +10,7 @@ void Places::init(Device& device, GraphicsPipeline& pipelines, AssetManager& ass
     m_device = &device, m_pipelines = &pipelines, m_map = &map;
     Bytes list;
     if (files::read(files::data("map/venues.bin"), list)) map.core().set_venues(list);
+    if (Bytes rocks; files::read(files::data("map/rocks.bin"), rocks)) map.core().set_rocks(rocks);
     std::erase_if(map.core().venues, [&](const gr::Venue& v) { return !map.covers(v.x, v.z); }); // an edition with a part of Greece
     map.core().venueSquares.clear();
     for (size_t i = 0; i < map.core().venues.size(); i++) map.core().venueSquares.emplace(gr::Core::venueKey(map.core().venues[i].x, map.core().venues[i].z), int(i));

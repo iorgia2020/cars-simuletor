@@ -35,7 +35,7 @@ std::vector<StartPlace>& startPlaces() {
         {"Κέρκυρα", "Corfu", "Λεωφόρος Δημοκρατίας, στον κόλπο της Γαρίτσας", "Dimokratias Avenue at the bay of Garitsa", -349935, -143455, 0},
         {"Καβάλα", "Kavala", "Στην πόλη με το υδραγωγείο", "The town with the aqueduct", 34040, -281756, 270},
         {"Ναύπλιο", "Nafplio", "Κάτω από το Παλαμήδι", "Below the Palamidi fortress", -105369, 91676, 270},
-        {"Μετέωρα", "Meteora", "Ο δρόμος προς τα μοναστήρια", "The road to the monasteries", -191988, -150372, 90},
+        {"Μετέωρα", "Meteora", "Ο δρόμος ανάμεσα στους βράχους και τα μοναστήρια", "The road between the rocks and the monasteries", -202661, -149827, 270},
         {"Εγνατία Οδός – Μέτσοβο", "Egnatia motorway – Metsovo", "Ο αυτοκινητόδρομος μέσα στην Πίνδο, με σήραγγες και γέφυρες", "The motorway through the Pindus mountains, tunnels and bridges", -243786, -154166, 270},
         {"Αράχοβα – Δελφοί", "Arachova – Delphi", "Ορεινός δρόμος στον Παρνασσό", "Mountain road on Parnassus", -124456, -10353, 270},
         {"Πόρος", "Poros", "Ο παραλιακός δρόμος του νησιού", "The seafront road of the island", -48353, 99569, 45},

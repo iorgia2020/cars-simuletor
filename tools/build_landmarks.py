@@ -351,6 +351,15 @@ def large_ones(S, lm, add):
         add(lm.academy_columns, S, one(q[0][1]), S.shape(q[0][1])[1])
 
 
+def rock_heights():
+    """The heights of game/data/map/rocks.bin as a function"""
+    b = open(os.path.join(ROOT, 'game', 'data', 'map', 'rocks.bin'), 'rb').read()
+    x0, z0, nx, nz, step, size = struct.unpack('<iiiifI', b[4:28])
+    raw = np.frombuffer(zstandard.ZstdDecompressor().decompress(b[28:], max_output_size=size), np.uint8).astype(np.uint16)
+    v = np.cumsum((raw[:nx * nz] | raw[nx * nz:] << 8).reshape(nz, nx), axis=1, dtype=np.uint64) & 65535
+    return lambda x, z: float(v[int(np.clip(round((z - z0) / step), 0, nz - 1)), int(np.clip(round((x - x0) / step), 0, nx - 1))] >> 1) / 16
+
+
 def own_models(S):
     """Everything from tools/landmark_models.py at its place"""
     import landmark_models as lm
@@ -364,6 +373,7 @@ def own_models(S):
         except Exception as e:  # one broken outline must not stop the others
             print('  not built:', f.__name__, repr(e)[:160])
 
+    out += lm.meteora(S, rock_heights())
     mills = [a for a in S.load('bld', 'areas', 'points') if a[2].get('man_made') == 'windmill' or a[2].get('building') == 'windmill']
     seen = []
     for a in mills:

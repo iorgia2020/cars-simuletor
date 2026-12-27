@@ -90,7 +90,7 @@ def main():
     with cf.ThreadPoolExecutor(3) as ex:
         for (p, n), b in zip(models, ex.map(lambda q: packed(q[0]), models)):
             put(n, b, zipfile.ZIP_STORED)
-    for f in ('venues.bin', 'stations.bin'):
+    for f in ('venues.bin', 'stations.bin', 'rocks.bin'):
         put('data/map/' + f, open(os.path.join(GAME, 'data', 'map', f), 'rb').read())
     z.write(landmarks, NAME + 'data/map/landmarks.bin', zipfile.ZIP_STORED)
     z.write(area, NAME + 'data/map/greece.map', zipfile.ZIP_STORED)
