@@ -38,7 +38,7 @@ House houseFrom(float4 look, float2 code) {
     h.width = floor(q / 2048) * 0.1;
     h.number = int(fmod(q, 1024));
     h.storeys = look.a * 255;
-    h.paint = min(look.rgb * look.rgb, float3(0.80, 0.795, 0.78));
+    h.paint = min(look.rgb * look.rgb, h.style == kIsland || h.style == kIslandChurch ? float3(0.86, 0.857, 0.845) : float3(0.80, 0.795, 0.78));
     h.a = pick(0, 0, h.number + 8192);
     h.b = pick(0, 0, h.number + 15360);
     return h;
@@ -109,7 +109,7 @@ Bay bayAt(House h, float2 at) {
 }
 
 float3 woodPaint(int k, float a) { // doors and shutters
-    if (k == kIsland) return a < 0.62 ? float3(0.035, 0.13, 0.34) : (a < 0.8 ? float3(0.05, 0.20, 0.17) : float3(0.22, 0.13, 0.07));
+    if (k == kIsland) return a < 0.46 ? float3(0.035, 0.13, 0.34) : (a < 0.60 ? float3(0.05, 0.20, 0.17) : (a < 0.74 ? float3(0.30, 0.045, 0.035) : (a < 0.88 ? float3(0.20, 0.32, 0.40) : float3(0.22, 0.13, 0.07)))); // the same as WOODS in Town.cpp
     if (k == kHouse || k == kStoneHouse || k == kGarage) return a < 0.4 ? float3(0.10, 0.055, 0.03) : (a < 0.7 ? float3(0.05, 0.13, 0.08) : float3(0.18, 0.25, 0.30));
     return a < 0.5 ? float3(0.62, 0.60, 0.55) : (a < 0.8 ? float3(0.30, 0.25, 0.20) : float3(0.10, 0.12, 0.10));
 }

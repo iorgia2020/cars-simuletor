@@ -56,6 +56,7 @@ struct FrameInput {
     WeatherView weather;
     CarView car;
     std::vector<Lamp> lamps;
+    float white = 0; // 1: on an island of whitewashed towns, the Cyclades
     float town = 0; // light that a town throws into the air and between its houses at night, 0 to 1
     double time = 0;
     float dt = 1.0f / 60;

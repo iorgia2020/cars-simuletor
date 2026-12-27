@@ -43,4 +43,24 @@ WorldVertex worldVertex(VertexIn i) {
 // Place on the ground for patterns: does not move when the origin does
 float2 patternPlace(float3 world) { return world.xz + fOrigin.xz; }
 
+// The lanes of the Cyclades: slabs of grey stone without a common shape, their joints painted white by hand. q: metres; a: roughness
+float4 whiteJoints(float2 q, float pixel, float grime) {
+    float2 g = q / 0.62, c = floor(g), f = frac(g), nearest = 0, id = 0;
+    float best = 8, edge = 8;
+    [unroll] for (int k = 0; k < 9; k++) {
+        float2 o = float2(k % 3 - 1, k / 3 - 1), r = o + 0.12 + 0.76 * hash22(c + o) - f;
+        float d = dot(r, r);
+        if (d < best) best = d, nearest = r, id = c + o;
+    }
+    [unroll] for (int m = 0; m < 25; m++) {
+        float2 o = float2(m % 5 - 2, m / 5 - 2), r = o + 0.12 + 0.76 * hash22(c + o) - f, w = r - nearest;
+        if (dot(w, w) > 1e-4) edge = min(edge, dot(0.5 * (r + nearest), normalize(w)));
+    }
+    edge *= 0.62;
+    float one = hash21(id + 3.7), soft = max(pixel, 0.006), wide = 0.030 + 0.012 * one;
+    float joint = lerp(1 - smoothstep(wide - soft, wide + soft, edge), 0.24, smoothstep(0.05, 0.16, pixel));
+    float3 stone = lerp(float3(0.235, 0.232, 0.225), float3(0.375, 0.355, 0.320), one) * (1 - 0.30 * grime);
+    return float4(lerp(stone, float3(0.80, 0.795, 0.775) * (1 - 0.22 * grime), joint), lerp(0.70, 0.88, joint));
+}
+
 #endif

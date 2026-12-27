@@ -232,6 +232,8 @@ float3 shade(Surface s, float3 p, float3 v, Lighting g) {
 
     // Sky and ground
     float3 irradiance = skyIrradiance(n);
+    // White towns and bright ground: what the sun throws up to the shady walls. Near the eye the bounced light is calculated and counts instead
+    irradiance += fSkyMove.w * (0.5 - 0.5 * n.y) * 0.30 * float3(1.02, 1.0, 0.95) * fSunColour * saturate(fSunDir.y) * (1 - 0.7 * fCloud.x);
     if (s.translucency > 0) irradiance = lerp(irradiance, skyIrradiance(-n), 0.35 * s.translucency) ;
     light += (irradiance / PI * (1 - g.bounce.a) + g.bounce.rgb) * diffuse * rest * multiBounce(ao, diffuse);
 

@@ -589,6 +589,10 @@ static void canal(const Terrain& t, double x, double z, float& h, float& w, bool
 
 bool in_harbour(double x, double z, double more) {
     static const double all[][3] = {{-30750, 51090, 400}, {-29590, 50930, 220}, {-27490, 51490, 480}, {-25860, 53590, 560}, {-23370, 58000, 360}, {-19680, 64930, 280}}; // Zea, Mikrolimano, Flisvos, Alimos, Glyfada, Vouliagmeni
+    static const double mykonos[][3] = {{117505, 104305, 78}, {117560, 104385, 55}, {117255, 104715, 80}}; // the old port and Little Venice; the beaches stay open
+    if (x > 117100 - more && x < 117700 + more && z > 104100 - more && z < 104900 + more)
+        for (const auto& h : mykonos)
+            if (std::hypot(x - h[0], z - h[1]) < h[2] + more) return true;
     if (x < -31800 - more || x > -19000 + more || z < 50300 - more || z > 65600 + more) return false;
     for (const auto& h : all)
         if (std::hypot(x - h[0], z - h[1]) < h[2] + more) return true;

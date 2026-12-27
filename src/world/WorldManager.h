@@ -73,6 +73,7 @@ public:
     SurfacePoint surface(double x, double z) const;
     std::shared_ptr<WorldCell> nearCell(int column, int row) const; // level 0, for collisions
     Surroundings surroundings(DVec3 place) const; // reads the map: some times per second, not in every frame
+    bool isWhite(DVec3 p) const; // on an island of whitewashed towns, the Cyclades
     struct Found {
         DVec3 place;
         float yaw; // of its z axis

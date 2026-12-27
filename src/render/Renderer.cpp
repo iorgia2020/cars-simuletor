@@ -205,7 +205,7 @@ void Renderer::fillFrame(const FrameInput& in) {
         double m = at + double(wind) * in.time * 0.9;
         return float(m - std::floor(m / 32768) * 32768);
     };
-    f.skyMove = {drift(origin.x, w.windX * w.wind), drift(origin.z, w.windZ * w.wind), in.town * in.sky.night, 0};
+    f.skyMove = {drift(origin.x, w.windX * w.wind), drift(origin.z, w.windZ * w.wind), in.town * in.sky.night, in.white};
     f.season = w.season;
     const CarView& car = in.car;
     f.carPos = Vec4(car.centre, car.present ? 1.0f : 0.0f);
@@ -260,6 +260,7 @@ void Renderer::render(const FrameInput& in, const SceneCallbacks& scene) {
         float dark = lerp(0.62f, 1.0f, smoothstep(-9.0f, 1.0f, average)); // a night picture stays dark
         // The bright parts keep their drawing: a sunny road between dark trees must not turn white
         float wanted = std::min(0.37f * dark / std::max(light, 1e-6f), 0.86f / std::max(std::exp2(measured[1]), 1e-6f));
+        wanted *= 1 + 0.26f * in.white * smoothstep(-1.0f, 2.0f, average); // white towns under the sun of the Aegean are dazzling
         wanted = clamp(wanted, 0.004f, 260.0f) * m_settings.brightness;
         float seconds = wanted < m_exposure ? 0.25f : 0.55f;
         m_prevExposure = m_exposure;

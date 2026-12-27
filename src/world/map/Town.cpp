@@ -319,8 +319,11 @@ static void church(Cell2& c, const Poly& p, const Obb& o0, float y, float y1, in
         W[1] = 178;
         W[2] = 162;
     }
-    uint8_t DB[4] = {44, 96, 168, 255}, TL[4] = {176, 92, 58, 255}, LD[4] = {150, 158, 160, 255};
-    const uint8_t* D = isl ? DB : (sty == 8 || sty == 0 ? LD : TL);
+    const double wx = c.ox + (double)o.c.x, wz = c.oz + (double)o.c.y;
+    const bool mykonos = sty == 2 && wx > 113000 && wx < 131000 && wz > 98000 && wz < 111000; // there most of the domes are red
+    const uint32_t luck = hash(s * 13u + 7u) % 100;
+    uint8_t DB[4] = {44, 96, 168, 255}, RD[4] = {168, 58, 44, 255}, TL[4] = {176, 92, 58, 255}, LD[4] = {150, 158, 160, 255};
+    const uint8_t* D = isl ? (mykonos ? (luck < 58 ? RD : luck < 80 ? DB : W) : (luck < 70 ? DB : W)) : (sty == 8 || sty == 0 ? LD : TL);
     float cover = isl ? 4.f : (D == LD ? 7.f : 1.f); // painted, lead or tiles
     if (o.u.x < 0) {
         o.u = {-o.u.x, -o.u.y};
@@ -342,7 +345,20 @@ static void church(Cell2& c, const Poly& p, const Obb& o0, float y, float y1, in
         flat(c.roof, p, yt - .12f, W, 3);
     } else
         hip(c.roof, o, .35f, yt, .42f, true, c.wall, TL, W, 20, y1, sd);
-    if (ar > 34) {
+    if (isl && ar <= 80 && o.hu > o.hv * 1.15f) { // the small chapels have a barrel vault
+        const float r = o.hv * .93f;
+        const int arc = lod ? 5 : 10;
+        const float x = o.hu - .12f;
+        for (int k = 0; k < arc; k++) {
+            const float a0 = 3.14159265f * k / arc, a1 = 3.14159265f * (k + 1) / arc, rise = r * .82f;
+            auto on = [&](float along, float a) { return P(along, std::cos(a) * r, yt - .1f + std::sin(a) * rise); };
+            tris(c.roof, on(-x, a0), on(x, a0), on(x, a1), D, cover, 0), tris(c.roof, on(-x, a0), on(x, a1), on(-x, a1), D, cover, 0);
+            for (float e : {-x, x}) { // the white gables
+                const V3 m = P(e, 0, yt - .1f), u = on(e, a0), v = on(e, a1);
+                qd(c.roof, m, u, v, v, W, 0, 0, 1, 1, 3), qd(c.roof, m, v, u, u, W, 0, 0, 1, 1, 3);
+            }
+        }
+    } else if (ar > 34) {
         float r = clampf(o.hv * (ar > 150 ? .42f : .5f), 1.1f, 5.5f), dr = r * (ar > 150 ? .85f : .5f);
         V3 cc = P(ar > 150 ? o.hu * .12f : 0, 0, yt + (isl ? -.15f : o.hv * .30f));
         if (ar > 150) {
@@ -472,6 +488,205 @@ static void fronts(Cell2& c, V2 q, V2 r, float l, float g, float top, int k, boo
         }
 }
 
+// ---------------------------------------------------------------- houses of the Cyclades
+static const uint8_t WOODS[5][4] = {{48, 92, 149, 255}, {57, 114, 105, 255}, {140, 54, 48, 255}, {114, 144, 161, 255}, {120, 92, 67, 255}}; // the paints of woodPaint in shaders/facade.hlsli
+static const uint8_t* woods(int seed) {
+    const float a = hi(0, 0, seed + 8192);
+    return WOODS[a < .46f ? 0 : a < .60f ? 1 : a < .74f ? 2 : a < .88f ? 3 : 4];
+}
+
+static Poly softened(const Poly& p, float r) { // no corner of these houses is sharp
+    Poly out;
+    const size_t n = p.size();
+    for (size_t i = 0; i < n; i++) {
+        const V2 a = p[(i + n - 1) % n], b = p[i], d = p[(i + 1) % n];
+        const float l0 = std::hypot(b.x - a.x, b.y - a.y), l1 = std::hypot(d.x - b.x, d.y - b.y);
+        const float turn = ((b.x - a.x) * (d.y - b.y) - (b.y - a.y) * (d.x - b.x)) / std::max(l0 * l1, 1e-4f);
+        if (turn < .5f || l0 < r * 3 || l1 < r * 3) {
+            out.push_back(b);
+            continue;
+        }
+        const V2 u{b.x + (a.x - b.x) * r / l0, b.y + (a.y - b.y) * r / l0}, w{b.x + (d.x - b.x) * r / l1, b.y + (d.y - b.y) * r / l1};
+        out.push_back(u);
+        out.push_back({u.x * .25f + b.x * .5f + w.x * .25f, u.y * .25f + b.y * .5f + w.y * .25f});
+        out.push_back(w);
+    }
+    return out;
+}
+
+static Poly half(const Poly& p, V2 at, V2 n) { // the part of a footprint where (q - at) * n >= 0
+    Poly out;
+    auto side = [&](V2 q) { return (q.x - at.x) * n.x + (q.y - at.y) * n.y; };
+    for (size_t i = 0; i < p.size(); i++) {
+        const V2 a = p[i], b = p[(i + 1) % p.size()];
+        const float s = side(a), t = side(b);
+        if (s >= 0) out.push_back(a);
+        if ((s >= 0) != (t >= 0)) out.push_back({a.x + (b.x - a.x) * s / (s - t), a.y + (b.y - a.y) * s / (s - t)});
+    }
+    return out;
+}
+
+// White cubes beside and above each other: a higher and a lower part with a terrace, stairs outside, galleries of painted wood, chimneys, bougainvilleas
+static void cycladic(Cell2& c, const Lat& L, const Poly& p, const Obb& ob, float y0, float g, int fl, float height, bool shop, float ar, uint32_t s, int lod) {
+    static const uint8_t RW[4] = {250, 250, 248, 255}, REED[4] = {168, 140, 98, 255}, DARK[4] = {60, 58, 56, 255};
+    const int seed = (int)(s & 1023);
+    const uint8_t* pc = PAL[2][(s >> 3) & 7];
+    const uint8_t col[4] = {pc[0], pc[1], pc[2], (uint8_t)std::min(255, fl)};
+    const uint8_t* wood = woods(seed);
+    const float code = 3.f + (shop ? 40 : 0), fh = 3.05f;
+    struct Part {
+        Poly p;
+        float top; // of its roof
+        bool high;
+    };
+    std::vector<Part> parts;
+    V2 at{}, n{};
+    float lower = g + height;
+    uint32_t luck = hash(s * 77u + 5u);
+    const bool split = ob.hu > 3.4f && (fl >= 2 ? ar > 48 : ar > 75 && (luck & 3)) && lod < 2;
+    if (split) {
+        const float side = luck >> 4 & 1 ? 1.f : -1.f, share = .42f + .26f * ((luck >> 5 & 15) / 15.f); // of the higher part
+        n = {ob.u.x * side, ob.u.y * side};
+        const float o = ob.hu * (1 - 2 * share);
+        at = {ob.c.x + n.x * o, ob.c.y + n.y * o};
+        Poly a = half(p, at, n), b = half(p, at, {-n.x, -n.y});
+        if (a.size() > 2 && b.size() > 2 && parea(a) > 12 && parea(b) > 12) {
+            lower = fl >= 2 ? g + height - fh : g + height;
+            parts.push_back({b, lower, false});
+            parts.push_back({a, fl >= 2 ? g + height : g + height + .55f + .5f * ((luck >> 9 & 7) / 7.f), true});
+        }
+    }
+    if (parts.empty()) parts.push_back({p, g + height, true});
+    const bool two = parts.size() > 1, terrace = two && fl >= 2;
+    auto free_ = [&](V2 q) {
+        const int i = (int)std::floor(q.x / L.st + L.m + .5f), j = (int)std::floor(q.y / L.st + L.m + .5f);
+        return i >= 0 && j >= 0 && i < L.N && j < L.N && (c.solid.empty() || !c.solid[(size_t)(j * L.N + i)]) && L.houses.distance(q.x, q.y, .3f) > .28f;
+    };
+    bool stairs = false, flowers = false;
+    int galleries = 0;
+    for (const Part& part : parts) {
+        const Poly q = lod ? part.p : softened(part.p, .24f);
+        const float pw = terrace && !part.high ? .72f : .24f, rim = part.top + pw;
+        const size_t m = q.size();
+        for (size_t i = 0; i < m; i++) {
+            const V2 a = q[i], b = q[(i + 1) % m];
+            const float l = std::hypot(b.x - a.x, b.y - a.y);
+            if (l < .02f) continue;
+            const bool inner = two && std::fabs((a.x - at.x) * n.x + (a.y - at.y) * n.y) < .03f && std::fabs((b.x - at.x) * n.x + (b.y - at.y) * n.y) < .03f;
+            if (inner && !part.high) continue;
+            const V3 u{(b.x - a.x) / l, 0, (b.y - a.y) / l}, nn{u.z, 0, -u.x};
+            bool real = false;
+            if (!lod && !inner && l > 1.4f) {
+                for (float f : {.2f, .5f, .8f}) real |= free_({a.x + u.x * l * f + nn.x * 1.6f, a.y + u.z * l * f + nn.z * 1.6f});
+                if (real) {
+                    fronts(c, a, b, l, g, part.top, 3, shop, fl, seed);
+                    c.fronts.push_back({a, b, g, 3, seed, shop});
+                }
+            }
+            wall(c.wall, a, b, inner ? lower - .1f : y0 - .6f, rim, g, col, code, (float)seed, real);
+            if (lod) continue;
+            colq(c, {b.x, inner ? lower : y0 - .6f, b.y}, {a.x, inner ? lower : y0 - .6f, a.y}, {a.x, rim, a.y}, {b.x, rim, b.y});
+            if (!real || inner) continue;
+            const V2 mid{(a.x + b.x) * .5f, (a.y + b.y) * .5f};
+            const float road = L.bil(L.raw, clampf(mid.x + nn.x * 1.5f, -14, c.size + 14.f), clampf(mid.y + nn.z * 1.5f, -14, c.size + 14.f));
+            const uint32_t h = hash(s + (uint32_t)i * 191u);
+            // stairs up to the terrace
+            const int steps = std::max(8, (int)std::ceil((lower - g) / .185f));
+            const float run = .27f;
+            if (terrace && !stairs && !part.high && l > steps * run + .5f && road > 1.5f && free_({a.x + u.x * .6f + nn.x * .9f, a.y + u.z * .6f + nn.z * .9f}) && free_({b.x - u.x * .6f + nn.x * .9f, b.y - u.z * .6f + nn.z * .9f}) &&
+                free_({mid.x + nn.x * 1.1f, mid.y + nn.z * 1.1f})) {
+                stairs = true;
+                const bool back = h & 1;
+                const V3 d = back ? u * -1.f : u, from{(back ? b.x : a.x) + d.x * .25f + nn.x * .46f, 0, (back ? b.y : a.y) + d.z * .25f + nn.z * .46f};
+                for (int k = 0; k < steps; k++) {
+                    const float y = g + (lower - g) * (k + 1) / steps, low = std::min(y0 - .3f, y - .3f);
+                    const V3 q0 = from + d * ((k + .5f) * run);
+                    boxm(c.detail, {q0.x, (y + low) * .5f, q0.z}, d * (run * .5f + .004f), {0, (y - low) * .5f, 0}, nn * .46f, RW, 4, 8);
+                }
+                const V3 e = from + d * (steps * run), w = nn * .46f;
+                colq(c, {from.x - w.x, g, from.z - w.z}, {from.x + w.x, g, from.z + w.z}, {e.x + w.x, lower, e.z + w.z}, {e.x - w.x, lower, e.z - w.z});
+                colq(c, {from.x + w.x, y0 - .3f, from.z + w.z}, {e.x + w.x, y0 - .3f, e.z + w.z}, {e.x + w.x, lower, e.z + w.z}, {from.x + w.x, g, from.z + w.z});
+                for (int k = 0; k <= steps; k += 4) { // a rail of painted wood
+                    const V3 q0 = from + d * (std::min(k + .5f, steps - .5f) * run) + nn * .40f;
+                    boxm(c.detail, {q0.x, g + (lower - g) * std::min(k + 1.f, (float)steps) / steps + .45f, q0.z}, u * .03f, {0, .45f, 0}, nn * .03f, wood, 4, 8);
+                }
+                const V3 r0 = from + nn * .40f + V3{0, g + .95f, 0}, r1 = e + nn * .40f + V3{0, lower + .90f, 0}, rd = norm(r1 - r0);
+                boxm(c.detail, (r0 + r1) * .5f, rd * (len(r1 - r0) * .5f), norm(cross(nn, rd)) * .03f, nn * .035f, wood, 4, 0);
+                continue;
+            }
+            // a gallery of wood on the upper floor
+            if (part.high && fl >= 2 && galleries < 2 && l > 3.2f && (h >> 4 & 7) < (road < 6 ? 5u : 3u) && free_({mid.x + nn.x * 1.5f, mid.y + nn.z * 1.5f})) {
+                galleries++;
+                const float w = std::min(l * .72f, 4.6f), dep = road > 0 && road < 1.2f ? .75f : 1.05f, y = g + (shop ? .9f : 0) + (fl - 1) * fh;
+                const V3 m0{mid.x + nn.x * dep * .5f, y, mid.y + nn.z * dep * .5f}, e = nn * (dep * .5f - .05f);
+                boxm(c.detail, m0 + V3{0, -.06f, 0}, u * (w * .5f), {0, .06f, 0}, nn * (dep * .5f), WOODS[4], 4, 0);
+                for (float x = -w * .5f + .15f; x < w * .5f; x += .8f) boxm(c.detail, m0 + u * x + V3{0, -.17f, 0}, u * .04f, {0, .06f, 0}, nn * (dep * .5f), WOODS[4], 4, 0);
+                const int posts = std::max(2, (int)std::lround(w / 1.4f) + 1);
+                const bool roofed = h >> 8 & 1;
+                for (int k = 0; k < posts; k++) boxm(c.detail, m0 + e + u * (w * (k / (posts - 1.f) - .5f) * .97f) + V3{0, roofed ? 1.1f : .5f, 0}, u * .04f, {0, roofed ? 1.1f : .5f, 0}, nn * .04f, wood, 4, 0);
+                for (float r : {.12f, .96f}) {
+                    boxm(c.detail, m0 + e + V3{0, r, 0}, u * (w * .5f), {0, .035f, 0}, nn * .035f, wood, 4, 0);
+                    for (float x : {-w * .485f, w * .485f}) boxm(c.detail, m0 + u * x + V3{0, r, 0}, u * .035f, {0, .035f, 0}, nn * (dep * .5f), wood, 4, 0);
+                }
+                for (float x = -w * .5f + .12f; x < w * .5f - .05f; x += .13f) boxm(c.detail, m0 + e + u * x + V3{0, .54f, 0}, u * .014f, {0, .40f, 0}, nn * .014f, wood, 4, 12);
+                if (roofed) boxm(c.detail, m0 + V3{0, 2.24f, 0} + nn * .06f, u * (w * .5f + .12f), {0, .04f, 0}, nn * (dep * .5f + .12f), WOODS[4], 4, 0);
+            }
+            // flowers at the wall
+            if (!flowers && l > 3 && road > .5f && (h >> 12) % 100 < 38) {
+                const float o = l * (h >> 20 & 1 ? .18f : .82f);
+                const V2 q0{a.x + u.x * o + nn.x * .16f, a.y + u.z * o + nn.z * .16f};
+                if (q0.x > 0 && q0.y > 0 && q0.x < c.size && q0.y < c.size && free_({q0.x + nn.x * .6f, q0.y + nn.z * .6f})) {
+                    flowers = true;
+                    const bool large = h >> 21 & 1;
+                    const float size = .85f + .3f * ((h >> 22 & 15) / 15.f);
+                    add_inst(c, large ? I_BOUGAINVILLEA : I_POTS, {q0.x + (large ? 0.f : nn.x * .15f), L.bil(L.z, q0.x, q0.y) + (c.raise.empty() ? 0.f : L.bil(c.raise, q0.x, q0.y)), q0.y + (large ? 0.f : nn.z * .15f)}, std::atan2(nn.x, nn.z), size, size, size, 0, 0, 0, 0);
+                }
+            }
+        }
+        flat(c.roof, q, part.top + .05f, RW, 0, (float)seed);
+        if (lod) continue;
+        const Poly in = inset(q, .22f), edge = inset(q, .07f);
+        const float up = rim + .055f;
+        for (size_t i = 0; i < m; i++) { // the rim of the roof is round
+            const size_t j = (i + 1) % m;
+            if (std::hypot(q[j].x - q[i].x, q[j].y - q[i].y) < .02f) continue;
+            if (two && !part.high && std::fabs((q[i].x - at.x) * n.x + (q[i].y - at.y) * n.y) < .03f && std::fabs((q[j].x - at.x) * n.x + (q[j].y - at.y) * n.y) < .03f) continue;
+            const V3 A{q[i].x, rim, q[i].y}, B{q[j].x, rim, q[j].y}, C{edge[j].x, up, edge[j].y}, D{edge[i].x, up, edge[i].y}, F{in[j].x, rim, in[j].y}, G{in[i].x, rim, in[i].y};
+            for (const auto& t : {std::array<V3, 4>{A, B, C, D}, std::array<V3, 4>{D, C, F, G}}) tris(c.roof, t[0], t[1], t[2], RW, 3, (float)seed), tris(c.roof, t[0], t[2], t[3], RW, 3, (float)seed);
+            wall(c.wall, in[j], in[i], part.top, rim, part.top, col, 21, (float)seed);
+        }
+        // ---- on the roof
+        const Obb r = obb(part.p);
+        auto on = [&](float x, float z) { return V3{r.c.x + r.u.x * x + r.v.x * z, part.top + .05f, r.c.y + r.u.y * x + r.v.y * z}; };
+        const V3 U{r.u.x, 0, r.u.y}, V{r.v.x, 0, r.v.y};
+        const uint32_t k = hash(s + (part.high ? 31u : 7u));
+        if (part.high && (k & 7) < 6) { // the chimney: a white box with slits below its lid
+            const V3 b = on((k >> 3 & 1 ? 1 : -1) * r.hu * .62f, (k >> 4 & 1 ? 1 : -1) * r.hv * .55f);
+            if (inside(inset(part.p, .5f), b.x, b.z)) {
+                boxm(c.roof, b + V3{0, .45f, 0}, U * .27f, {0, .45f, 0}, V * .23f, RW, 3, 8);
+                boxm(c.roof, b + V3{0, 1.0f, 0}, U * .17f, {0, .12f, 0}, V * .14f, DARK, 3, 12);
+                for (int o = 0; o < 4; o++) boxm(c.roof, b + V3{0, 1.0f, 0} + U * (o & 1 ? .2f : -.2f) + V * (o & 2 ? .16f : -.16f), U * .05f, {0, .12f, 0}, V * .05f, RW, 3, 12);
+                boxm(c.roof, b + V3{0, 1.16f, 0}, U * .32f, {0, .05f, 0}, V * .28f, RW, 3, 0);
+            }
+        }
+        if (terrace && !part.high && r.hu > 1.7f && r.hv > 1.5f && (k >> 5 & 3)) { // shade of reeds on posts
+            const float x = r.hu * .72f, z = r.hv * .70f;
+            bool fits = true;
+            const Poly room_ = inset(part.p, .28f);
+            for (int o = 0; o < 4; o++)
+                if (const V3 q0 = on(o & 1 ? x : -x, o & 2 ? z : -z); !inside(room_, q0.x, q0.z)) fits = false;
+            if (fits) {
+                for (int o = 0; o < 4; o++) boxm(c.detail, on(o & 1 ? x : -x, o & 2 ? z : -z) + V3{0, 1.12f, 0}, U * .055f, {0, 1.12f, 0}, V * .055f, WOODS[4], 4, 8);
+                boxm(c.detail, on(0, 0) + V3{0, 2.34f, 0}, U * (x + .25f), {0, .05f, 0}, V * (z + .25f), REED, 4, 0);
+                for (float o = -x; o <= x + .01f; o += std::max(x / 2, .6f)) boxm(c.detail, on(o, 0) + V3{0, 2.24f, 0}, U * .045f, {0, .055f, 0}, V * (z + .3f), WOODS[4], 4, 0);
+            }
+        } else if (part.high && r.hv > 1.8f && (k >> 7) % 100 < 34) {
+            const V3 b = on(-(k >> 3 & 1 ? 1 : -1) * r.hu * .45f, 0);
+            if (inside(inset(part.p, 1.1f), b.x, b.z)) add_inst(c, I_SOLAR, b, 0, 1, 1, 1);
+        }
+    }
+}
+
 void buildings(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E, int lod) {
     int a = (int)std::floor((double)c.ox / T) - I0, b = (int)std::floor((double)c.oz / T) - J0;
     TileP t = core->tile(a, b, 4);
@@ -564,6 +779,11 @@ void buildings(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>
                 qd(c.roof, {q.x, y, q.y}, {r.x, y, r.y}, {w.x, y, w.y}, {v.x, y, v.y}, RM, 0, 0, 1, 1, 3);
                 wall(c.wall, q, r, y0 - .3f, y, y, RM, 30, 0);
             }
+            continue;
+        }
+        if (sty == 2 && use != 3 && use != 4 && use != 7 && use != 8 && use != 9 && use != 10 && use != 11) {
+            const bool shops = use == 2;
+            cycladic(c, L, p, ob, y0, g, fl, B.hm[k] > 2 ? B.hm[k] : fl * 3.05f + (shops ? .9f : 0), shops, ar, s, lod);
             continue;
         }
         if (use == 4) {

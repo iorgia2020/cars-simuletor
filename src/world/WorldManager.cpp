@@ -505,6 +505,12 @@ SurfacePoint WorldManager::surface(double x, double z) const {
     return s;
 }
 
+bool WorldManager::isWhite(DVec3 p) const {
+    const auto& core = m_map->core();
+    const int i = int(std::floor(p.x / gr::T)) - gr::I0, j = int(std::floor(p.z / gr::T)) - gr::J0;
+    return i >= 0 && j >= 0 && i < gr::NI && j < gr::NJ && core.style[size_t(j) * gr::NI + size_t(i)] == 2;
+}
+
 Surroundings WorldManager::surroundings(DVec3 p) const {
     Surroundings s;
     const int reach = 260;

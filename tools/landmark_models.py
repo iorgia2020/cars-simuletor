@@ -611,7 +611,7 @@ def paraportiani(S):
 def little_venice(S, houses, coast, at):
     """Balconies of painted wood on the houses that stand in the sea. houses: outlines, coast: line of the sea (all from `at`)"""
     m = Model('Μικρή Βενετία', at, None, y=0.0, rings=[])
-    paints = [(170, 48, 38), (32, 84, 150), (44, 104, 72), (120, 72, 40), (196, 120, 44), (58, 130, 140), (150, 44, 60)]
+    paints = [(146, 52, 42), (44, 84, 136), (52, 98, 74), (112, 74, 46), (164, 112, 58), (74, 122, 130), (122, 50, 56), (96, 64, 42)]
     rng = np.random.default_rng(8)
     jobs = []
     for h in houses:
@@ -659,6 +659,66 @@ def little_venice(S, houses, coast, at):
             for k in np.arange(-l / 2 + 0.9, l / 2 - 0.4, 1.9):
                 b = p + d * (l / 2 + k)
                 opening(s, (b[0] + o[0] * 0.02, 1.35, b[1] + o[1] * 0.02), (o[0], 0, o[1]), 0.9, 1.25, col, frame=col)
+    return m.each(f).done()
+
+
+def cruise_ship(at, turn):
+    """A white ship for the summer guests at the new port of Mykonos: 290 m, no real one. turn: radians, +x is the bow"""
+    m = Model('', at, None, y=0.0, rings=[])
+    SHIP, NAVY, GLASS, BOAT = (244, 244, 242), (28, 44, 78), (34, 44, 54), (222, 104, 36)
+    L, W = 145.0, 16.2
+    ca, sa = np.cos(turn), np.sin(turn)
+    P = lambda x, y, z: (x * ca - z * sa, y, x * sa + z * ca)
+
+    def half(x, y):  # half of its width at a place of the hull
+        flare = np.clip(y / 14, 0, 1)
+        bow = 62 + 14 * flare
+        t = np.clip((x - bow) / (L - 12 + 14 * flare - bow), 0, 1)
+        stern = np.clip((-x - (L - 9)) / 9, 0, 1)
+        return W * (1 - t ** 1.9) * (1 - 0.35 * stern ** 2)
+
+    def f(s, g):
+        xs = np.unique(np.r_[np.linspace(-L, 60, (4, 8, 12)[g]), np.linspace(60, L + 2, (7, 14, 26)[g])])
+        ys = [-1.5, 0.6, 1.2, 7.0, 14.0]
+        for side in (-1, 1):
+            for x0, x1 in zip(xs[:-1], xs[1:]):
+                for y0, y1 in zip(ys[:-1], ys[1:]):
+                    q = [P(x0, y0, side * half(x0, y0)), P(x1, y0, side * half(x1, y0)), P(x1, y1, side * half(x1, y1)), P(x0, y1, side * half(x0, y1))]
+                    s.quad(*(q if side > 0 else q[::-1]), NAVY if y1 < 7.5 else SHIP, 'metal')
+        flat = lambda x0, x1, y, inset: shapely.Polygon([P(x, 0, half(x, 14) - inset)[::2] for x in np.linspace(x0, x1, (5, 9, 17)[g])] + [P(x, 0, inset - half(x, 14))[::2] for x in np.linspace(x1, x0, (5, 9, 17)[g])]).buffer(0)
+        lp.part(s, flat(-L, L - 3, 14, 0.0), 13.7, 14.0, (SHIP, 'white'), ((150, 116, 84), 'wood'), bottom=False)
+        stern = np.array([P(-L, y, z) for y, z in ((-1.5, half(-L, 0)), (-1.5, -half(-L, 0)), (14, -half(-L, 14)), (14, half(-L, 14)))])
+        s.quad(*stern[::-1], NAVY, 'metal')
+        for k in range(9):  # decks with cabins: a glass front behind a white balcony
+            y, x0, x1 = 14 + k * 2.95, -L + 5 + max(k - 5, 0) * 7, 92 - k * 4.2 - (8 if k > 7 else 0)
+            lp.part(s, flat(x0, x1, y, 2.0), y, y + 2.95, (GLASS, 'glass'), (SHIP, 'white'), bottom=False)
+            rim = flat(x0, x1 + 0.6, y, 0.25)
+            lp.part(s, rim, y - 0.12, y + 0.95 if k else y + 0.12, (SHIP, 'white'), (SHIP, 'white'), bottom=True)
+            if g and k:
+                for x in np.arange(x0 + 2, x1 - 4, (0, 9.0, 3.0)[g]):  # walls between the balconies
+                    for side in (-1, 1):
+                        w = half(x, 14)
+                        a, b = P(x, 0, side * (w - 0.3)), P(x, 0, side * (w - 2.05))
+                        box(s, ((a[0] + b[0]) / 2, y, (a[2] + b[2]) / 2), (0.14, 2.9, 1.75), SHIP, 'white', turn)
+        top = 14 + 9 * 2.95
+        lp.part(s, flat(-88, 44, top, 1.0), top - 0.1, top + 0.25, (SHIP, 'white'), ((92, 140, 168), 'paving'), bottom=True)
+        for x, l, h in ((38, 22, 4.0), (-8, 30, 3.2), (-60, 26, 5.0)):
+            box(s, P(x, top, 0), (l, h, 19), SHIP, 'white', turn)
+            box(s, P(x, top + 0.9, 0), (l + 0.1, 1.3, 19.1), GLASS, 'glass', turn)
+        q = P(-66, 0, 0)  # the funnel leans back
+        for k, (h, col) in enumerate(((5.0, SHIP), (4.0, NAVY), (3.0, SHIP))):
+            box(s, P(-64 - k * 1.8, top + 5 + sum((5.0, 4.0, 3.0)[:k]), 0), (15 - k * 2.2, h, 9 - k * 0.8), col, 'metal', turn)
+        for x, h in ((40, 13.0), (-18, 9.0)):
+            a = P(x, top + 3, 0)
+            beam(s, a, (a[0], a[1] + h, a[2]), 0.45, SHIP, 'metal', 6)
+            box(s, (a[0], a[1] + h * 0.7, a[2]), (0.8, 0.5, 7), SHIP, 'metal', turn)
+        for z in (-9, 9):
+            lp.lathe(s, np.array(P(18, 0, z))[[0, 2]], [(0.6, top + 3), (2.3, top + 3.6), (2.7, top + 5.4), (2.0, top + 7.3), (0, top + 7.9)], SHIP, 'white', (8, 12, 20)[g])
+        for k in range(12):  # boats for an emergency
+            for side in (-1, 1):
+                a = P(-104 + k * 14.2, 14.35, side * (W + 0.7))
+                box(s, a, (10.4, 1.5, 3.4), SHIP, 'white', turn)
+                box(s, (a[0], a[1] + 1.5, a[2]), (9.4, 1.4, 3.0), BOAT, 'metal', turn)
     return m.each(f).done()
 
 

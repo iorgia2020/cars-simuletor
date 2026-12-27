@@ -1554,9 +1554,18 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
         const float t = (b - 1) * 3.14159265f / 60;
         return p.x * std::cos(t) + p.z * std::sin(t);
     };
-    std::vector<int8_t> between(athens ? N * N : 0, -1); // streets for people on foot are paved from house to house
+    const bool chora = region == 2 && std::hypot(c.ox + c.size * .5 - 117460, c.oz + c.size * .5 - 104830) < 430 && !lod; // the old town of Mykonos: slabs everywhere between the houses
+    std::vector<int8_t> between(athens || chora ? N * N : 0, -1); // streets for people on foot are paved from house to house
     auto footway = [&](int k) {
         const int e = L.ne[k];
+        if (chora) {
+            if ((!L.cover.empty() && L.cover[k]) || L.wsd[k] < 5 || L.hole[k]) return false;
+            if (between[k] < 0) {
+                const V3 p = pos(k);
+                between[k] = L.houses.distance(p.x, p.z, 11) < 11 && L.normal(k % N, k / N).y > .86f;
+            }
+            return between[k] > 0;
+        }
         if (!athens || e < 0 || E[e].cls != PEDES || E[e].fl & F_UNPAVED || L.sd[k] > 6 || (!L.cover.empty() && L.cover[k])) return false;
         if (between[k] < 0) {
             const V3 p = pos(k);
@@ -1573,7 +1582,7 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
         if (int between = e >= 0 && L.sd[k] < 9 && !(o[1] >= 40) ? median(E[e], L.lat[k]) : 0) o[1] = between == 1 ? (athens ? 1.6f : 3.f) : -2.f; // slabs, or earth and plants inside a kerb
         o[2] = e >= 0 && E[e].fl & F_URBAN ? 1.f : 0.f;
     };
-    if (athens) { // nothing grows there
+    if (athens || chora) { // nothing grows there
         if (c.cover.empty()) c.cover.assign(N * N, 0);
         for (int k = 0; k < N * N; k++)
             if (footway(k)) c.cover[k] = 14;

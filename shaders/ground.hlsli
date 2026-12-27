@@ -262,6 +262,10 @@ Surface groundSurface(WorldVertex i) {
                         c0 = lerp(c0, lerp(float3(0.50, 0.385, 0.17), float3(0.40, 0.32, 0.18), hash21(plate_)) * (0.6 + 0.4 * concrete) * (1 - 0.5 * gap) * (1 - 0.3 * ribs) * (1 - 0.4 * grime), strip);
                     } else c0 = lerp(c0, float3(0.52, 0.40, 0.12) * (0.6 + 0.4 * concrete), strip * 0.85);
                 }
+                if (fSkyMove.w > 0.5) {
+                    float4 lane = whiteJoints(q, max(fwidth(q.x), fwidth(q.y)), middle.g * fine.r * 1.6);
+                    c0 = lane.rgb * (0.86 + 0.28 * fine.g), slabBump = float3(0, 0, 1);
+                }
                 float kerb = (1 - smoothstep(0.15, 0.17, toRoad)) * smoothstep(60, 110, distance); // near the eye it is a strip of its own
                 float3 stone = float3(0.47, 0.455, 0.42) * (0.5 + 0.5 * concrete);
                 if (athens) {
@@ -329,6 +333,10 @@ Surface groundSurface(WorldVertex i) {
                 smoothness = 0.9;
             }
             c0 = lerp(c0, float3(0.47, 0.455, 0.42) * (0.5 + 0.5 * concrete), kerb);
+            if (fSkyMove.w > 0.5 && pavement < 65) {
+                float4 lane = whiteJoints(q, max(fwidth(q.x), fwidth(q.y)), middle.g * fine.r * 1.6);
+                c0 = lane.rgb * (0.86 + 0.28 * fine.g), smoothness = lane.a, plate = float3(0, 0, 1);
+            }
             colour = lerp(colour, c0, seen);
             roughness = lerp(roughness, smoothness, seen);
             bump = lerp(bump, plate, seen * (1 - smoothstep(20, 60, distance)));

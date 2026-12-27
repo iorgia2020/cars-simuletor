@@ -71,7 +71,7 @@ cbuffer Frame : register(b1) {
     uint fBufLights, fLightCount, fTexAerial;
     float fEnvLevels; // number of the roughest level of the environment picture
     float4 fPyramid; // depth pyramid: part of it that is used (x, y), size of its first level
-    float4 fSkyMove; // clouds: place of the origin and drift by the wind in metres, 0 to 32768; light of a town at night, 0 to 1
+    float4 fSkyMove; // clouds: place of the origin and drift by the wind in metres, 0 to 32768; light of a town at night, 0 to 1; 1 on the white islands
     float4 fHaze; // aerosol: density at sea level per metre, scale height, direction dependence, share of light that is absorbed
     float4x4 fCarShadow; // shadow map 4 holds only the player's car
     float4 fCarShadowSize; // width of a texel, depth range, 1 when it is there

@@ -474,6 +474,7 @@ def own_models(S):
     houses = [h if h.is_valid else h.buffer(0) for h in houses]
     houses = [h for h in houses if h.geom_type == 'Polygon' and h.area > 25 and h.area < 900]
     add(lm.little_venice, S, houses, lambda p: S.sea(p[0] + at[0], p[1] + at[1]) < 3.0, at)
+    add(lm.cruise_ship, (116946, 102745), float(np.arctan2(250, 513)))
     return out
 
 

@@ -38,7 +38,9 @@ bool hanging_lamps(const Cell2& c, const Core* core, const Edge& e) { // narrow 
 }
 
 void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E) {
-    if (c.region != 1) return;
+    const bool white = c.region == 2; // only the harbour of Mykonos
+    if (c.region != 1 && !white) return;
+    if (white && !in_harbour(c.ox + c.size * .5, c.oz + c.size * .5, c.size * .75)) return;
     auto own = [&](V3 p) { return p.x >= 0 && p.z >= 0 && p.x < c.size && p.z < c.size; };
     auto near = [&](V3 p) { return p.x > -14 && p.z > -14 && p.x < c.size + 14 && p.z < c.size + 14; };
     auto ground = [&](V3 p) { return L.bil(L.z, p.x, p.z) + (c.raise.empty() ? 0.f : L.bil(c.raise, p.x, p.z)); };
@@ -69,7 +71,7 @@ void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E
     const double cx = c.ox + c.size * .5, cz = c.oz + c.size * .5;
     const bool centre = from(cx, cz, kSyntagmaX, kSyntagmaZ) < 6500, port = from(cx, cz, kPiraeusX, kPiraeusZ) < 2200;
     for (const Edge& e : E) {
-        if (e.fl & (F_BRIDGE | F_TUNNEL | F_UNPAVED | F_LINK | F_ROUND) || !(e.fl & F_URBAN) || e.cls == MOTORWAY || e.cls > TERTIARY || e.p.size() < 2) continue;
+        if (white || e.fl & (F_BRIDGE | F_TUNNEL | F_UNPAVED | F_LINK | F_ROUND) || !(e.fl & F_URBAN) || e.cls == MOTORWAY || e.cls > TERTIARY || e.p.size() < 2) continue;
         if (e.x1 < -20 || e.z1 < -20 || e.x0 > c.size + 20 || e.z0 > c.size + 20) continue;
         size_t at = 0;
         auto place = [&](float s, V3& d) { // the middle of the road, s metres from its start
@@ -170,7 +172,7 @@ void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E
 
     // ---- harbours
     if (!in_harbour(cx, cz, c.size * .75)) return;
-    static const uint8_t DECK[4] = {186, 182, 174, 255}, MARBLE[4] = {232, 228, 218, 255}, BROWN[4] = {196, 164, 120, 255}, EDGE[4] = {214, 176, 44, 255};
+    static const uint8_t DECK[4] = {186, 182, 174, 255}, SLABS[4] = {232, 228, 218, 255}, BROWN[4] = {196, 164, 120, 255}, GRANITE[4] = {172, 168, 160, 255}, *MARBLE = white ? GRANITE : SLABS, EDGE[4] = {214, 176, 44, 255};
     auto contour = [&](const std::vector<float>& f, const std::function<void(V3, V3, V3, V3)>& each) { // where this field changes its sign; it is positive on land
         auto slope = [&](V3 p) { // away from the sea
             const float h = 1.5f;
@@ -198,8 +200,9 @@ void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E
     std::vector<V3> moored;
     // A boat with its stern at this place of a quay, its bow in the direction of n
     auto moor = [&](V3 at, V3 n, float gap, uint32_t h, bool careful) {
+        if (white && c.ox + (double)at.x < 117345 && c.oz + (double)at.z > 104625) return; // open sea before Little Venice
         const float which = (h & 1023) / 1024.f;
-        const int kind = which < .50f ? I_FISHBOAT : (which < .78f ? I_SAILBOAT : I_YACHT);
+        const int kind = which < (white ? .80f : .50f) ? I_FISHBOAT : (which < (white ? .93f : .78f) ? I_SAILBOAT : I_YACHT);
         const float length = kind == I_YACHT ? 19.f : (kind == I_SAILBOAT ? 12.f : 7.4f), wide = kind == I_YACHT ? 5.f : (kind == I_SAILBOAT ? 3.7f : 2.6f);
         const V3 p = at + n * (gap + length * .5f), tip = at + n * (gap + length + 4);
         if (!near(tip) || L.bil(L.wsd, tip.x, tip.z) > -4 || L.bil(L.wsd, p.x, p.z) > -2.5f) return;
@@ -250,12 +253,12 @@ void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E
             if (cross(s - p, q - p).y < 0) std::swap(q, s);
             qd(c.detail, p, q, r, s, col, 0, 0, 1, 1, mat);
         };
-        up(A, B, C, D, DECK, (float)kConcrete);
-        up(at(a, na, out, quay + .012f), at(b, nb, out, quay + .012f), at(b, nb, out + .22f, quay + .012f), at(a, na, out + .22f, quay + .012f), EDGE, 4);
+        up(A, B, C, D, white ? GRANITE : DECK, white ? (float)kPath : (float)kConcrete);
+        if (!white) up(at(a, na, out, quay + .012f), at(b, nb, out, quay + .012f), at(b, nb, out + .22f, quay + .012f), at(a, na, out + .22f, quay + .012f), EDGE, 4);
         const V3 low{0, -4.2f, 0};
         const V3 face = cross(B - A, V3{0, -1, 0});
-        if (face.x * na.x + face.z * na.z < 0) qd(c.detail, A + low, B + low, B, A, DECK, 0, 0, 1, 4, (float)kConcrete);
-        else qd(c.detail, B + low, A + low, A, B, DECK, 0, 0, 1, 4, (float)kConcrete);
+        if (face.x * na.x + face.z * na.z < 0) qd(c.detail, A + low, B + low, B, A, white ? GRANITE : DECK, 0, 0, white ? len(B - A) : 1.f, 4, white ? (float)kStone : (float)kConcrete);
+        else qd(c.detail, B + low, A + low, A, B, white ? GRANITE : DECK, 0, 0, white ? len(B - A) : 1.f, 4, white ? (float)kStone : (float)kConcrete);
         for (V3 p : {A, B, C, A, C, D, A + low, B + low, B, A + low, B, A}) c.col.insert(c.col.end(), {p.x, p.y, p.z});
         moor(mid, norm(na + nb) * -1.f, -out + .9f, hash2((int)std::floor(c.ox + mid.x), (int)std::floor(c.oz + mid.z)), true);
     });
@@ -278,7 +281,7 @@ void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E
         face(at(a, na, 0, ya), at(b, nb, 0, yb), at(b, nb, wb, yb), at(a, na, wa, ya), {0, 1, 0}, MARBLE, (float)kPath);
         const V3 A = at(a, na, 0, ya), B = at(b, nb, 0, yb), C = at(b, nb, wb, yb), D = at(a, na, wa, ya);
         for (V3 p : {A, B, C, A, C, D}) c.col.insert(c.col.end(), {p.x, p.y, p.z});
-        const float high = .62f;
+        const float high = white ? .10f : .62f; // of the wall; in Mykonos only a step
         face(at(a, na, 0, quay - .3f), at(b, nb, 0, quay - .3f), at(b, nb, 0, yb + high), at(a, na, 0, ya + high), n * -1.f, BROWN, (float)kStone);
         face(at(a, na, .4f, ya - .1f), at(b, nb, .4f, yb - .1f), at(b, nb, .4f, yb + high), at(a, na, .4f, ya + high), n, BROWN, (float)kStone);
         face(at(a, na, -.07f, ya + high), at(b, nb, -.07f, yb + high), at(b, nb, -.07f, yb + high + .09f), at(a, na, -.07f, ya + high + .09f), n * -1.f, MARBLE, (float)kPath);
@@ -299,7 +302,8 @@ void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E
 // The small things of the streets: lamps on cables, plates with names, tables of cafes, bollards, cabinets, bins, oleanders, benches and names on the walls.
 // After houses, trees and parked cars: nothing stands inside of something else
 void street_life(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E) {
-    if (c.region != 1) return;
+    const bool white = c.region == 2;
+    if (c.region != 1 && !white) return;
     const double cx = c.ox + c.size * .5, cz = c.oz + c.size * .5;
     const bool city = from(cx, cz, kSyntagmaX, kSyntagmaZ) < 9000 || from(cx, cz, kPiraeusX, kPiraeusZ) < 5000;
     auto own = [&](V3 p) { return p.x >= 0 && p.z >= 0 && p.x < c.size && p.z < c.size; };
@@ -480,6 +484,32 @@ void street_life(Cell2& c, const Core* core, const Lat& L, const std::vector<Edg
             }
     }
 
+    // ---- the organised beaches of Mykonos: rows of parasols
+    if (white && cx > 115000 && cx < 127500 && cz > 101000 && cz < 109500) {
+        static const double beaches[][3] = {{118372, 108179, 110}, {118974, 108357, 150}, {119406, 109045, 110}, {119311, 108879, 70}, {120050, 108762, 150}, {121127, 108222, 150}, {122367, 107505, 150}, {122971, 107339, 230}, {124379, 106100, 210},
+                                            {125698, 105313, 210}, {125644, 105906, 80}, {117088, 107427, 110}, {115982, 107524, 90}, {116585, 102263, 110}, {120353, 101530, 120}, {117330, 105626, 90}};
+        for (const auto& b : beaches) {
+            if (from(cx, cz, b[0], b[1]) > b[2] + c.size) continue;
+            const Terrain land(core, (int)b[0] - 40, (int)b[1] - 40, (int)b[0] + 40, (int)b[1] + 40);
+            const float gx = land.sdf(b[0] + 12, b[1]) - land.sdf(b[0] - 12, b[1]), gz = land.sdf(b[0], b[1] + 12) - land.sdf(b[0], b[1] - 12), l = std::max(std::hypot(gx, gz), 1e-3f);
+            const V3 up{gx / l, 0, gz / l}, along{-up.z, 0, up.x}; // away from the sea
+            const float wide = 4.1f, deep = 4.6f;
+            const int n = (int)(b[2] / wide) + 1;
+            for (int j = -20; j <= 20; j++)
+                for (int i = -n; i <= n; i++) {
+                    if (((i % 9) + 9) % 9 == 8) continue; // ways to the water
+                    const V3 q = up * (j * deep) + along * (i * wide);
+                    const V3 p{(float)(b[0] - c.ox) + q.x, 0, (float)(b[1] - c.oz) + q.z};
+                    if (!own(p) || std::hypot(q.x, q.z) > b[2]) continue;
+                    const float sea = L.bil(L.wsd, p.x, p.z);
+                    if (sea < 7.5f || sea > 26 || L.bil(L.sd, p.x, p.z) < 2.5f || L.covered(p.x, p.z) >= 14) continue;
+                    const float g0 = L.bil(L.z, p.x + 2, p.z), g1 = L.bil(L.z, p.x - 2, p.z), g2 = L.bil(L.z, p.x, p.z + 2), g3 = L.bil(L.z, p.x, p.z - 2);
+                    if (std::fabs(g0 - g1) > 1.0f || std::fabs(g2 - g3) > 1.0f || !room(p, 1.3f, 2.2f, 2)) continue;
+                    put(I_UMBRELLA, p, std::atan2(-up.x, -up.z), 1.2f);
+                }
+        }
+    }
+
     // ---- along the walls: cafes, cabinets, names
     for (const Cell2::Front& f : c.fronts) {
         const float sx = f.b.x - f.a.x, sz = f.b.y - f.a.y, l = std::hypot(sx, sz);
@@ -503,14 +533,14 @@ void street_life(Cell2& c, const Core* core, const Lat& L, const std::vector<Edg
                     if (const int below = L.covered(p.x, p.z); row && (below < 14 || below > 16)) continue;
                     const V3 q = p + n * 2.6f; // people must be able to pass
                     if (!room(p, 1.25f, 1.45f, 2.6f) || L.houses.distance(q.x, q.z, .5f) < .4f) continue;
-                    put(I_CAFE, p, std::atan2(n.x, n.z), 1.25f);
+                    put(white ? I_TAVERNA : I_CAFE, p, std::atan2(n.x, n.z), 1.25f);
                     any = true;
                 }
             }
             if (any)
                 for (float u : {.35f, l - .35f})
-                    if (const V3 p = foot + t * u + n * 2.3f; room(p, .5f, .6f, 1.2f)) put(I_PLANTER, p, std::atan2(t.x, t.z), .5f);
-        } else if (!f.shop && (h >> 5) % 11 == 0) {
+                    if (const V3 p = foot + t * u + n * 2.3f; room(p, .5f, .6f, 1.2f)) put(white ? I_POTS : I_PLANTER, p, std::atan2(t.x, t.z), .5f);
+        } else if (!white && !f.shop && (h >> 5) % 11 == 0) {
             const V3 p = foot + t * (l * .5f) + n * .36f;
             if (own(p) && vacant(p, .5f) && L.houses.distance(p.x, p.z, .4f) > .28f && !traffic(p, .75f) && L.bil(L.sd, p.x, p.z) > .9f && L.bil(L.sd, p.x, p.z) < 5) put(I_CABINET, p, std::atan2(n.x, n.z), .6f);
         }

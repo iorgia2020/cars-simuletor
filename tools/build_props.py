@@ -14,7 +14,7 @@ from meshkit import Mesh, disc, polygon, rounded, turn  # noqa: E402
 # must match shaders/prop.hlsl
 STEEL, PAINT, CONCRETE, WOOD, PANE, LAMP, SIGNAL, SIGN, SPEED, CURVE, FAN, ABSORBER, DARKGLASS, BOARD, LITBOARD, LED, OWN, BLADE, BAR, LANE = range(20)
 # must match enum in src/world/map/CellBuilder.h
-KIND = dict(lamp=1, lamp_big=2, signal=3, stop=4, yield_=5, bus=6, pylon=7, solar=8, tank=9, antenna=10, limit=11, curve=12, bench=13, bin=14, shrine=15, kiosk=17, km=19, lantern=20, trolley=21, fishboat=22, yacht=23, ac=24, sailboat=25, fuel=26, totem=27, wind=28, lighthouse=29, toll_booth=32, toll_arm=33, toll_cushion=34, toll_light=35, rio1=36, rio2=37, rio3=38, rio4=39, bollard=90, cabinet=91, planter=92, cafe=93, litter=94, hanglamp=95, statue=96, woodpole=97)
+KIND = dict(lamp=1, lamp_big=2, signal=3, stop=4, yield_=5, bus=6, pylon=7, solar=8, tank=9, antenna=10, limit=11, curve=12, bench=13, bin=14, shrine=15, kiosk=17, km=19, lantern=20, trolley=21, fishboat=22, yacht=23, ac=24, sailboat=25, fuel=26, totem=27, wind=28, lighthouse=29, toll_booth=32, toll_arm=33, toll_cushion=34, toll_light=35, rio1=36, rio2=37, rio3=38, rio4=39, bollard=90, cabinet=91, planter=92, cafe=93, litter=94, hanglamp=95, statue=96, woodpole=97, bougainvillea=98, umbrella=99, taverna=100, pots=101)
 GALV, BLACK, WHITE, DARK, GREY = (0.52, 0.54, 0.55), (0.018, 0.019, 0.02), (0.74, 0.74, 0.72), (0.055, 0.06, 0.065), (0.30, 0.31, 0.32)
 CELL = dict(stop=0, right=1, left=2, yield_=3, bus=4, crossing=5, parking=6, no_parking=7, no_entry=8, one_way=9, roundabout=10, kiosk=11, poster=12)
 
@@ -962,12 +962,112 @@ def woodpole(d):  # the poles of the electricity company along the roads of the 
     return m
 
 
+def blossom(m, d, points, colours, size, seed):  # small plates that look out of the wall and up
+    rng = np.random.default_rng(seed)
+    for p in points:
+        v = unit_(rng.normal(size=3) + np.array((0, 0.45, 1.0)))
+        t = unit_(np.cross(v, rng.normal(size=3)))
+        w = size * rng.uniform(0.7, 1.3)
+        b = np.cross(v, t)
+        q = np.vstack([p - t * w, p - b * w * 0.7, p + t * w, p + b * w * 0.7])
+        tri = [[0, 1, 2], [0, 2, 3]]
+        if np.dot(np.cross(q[1] - q[0], q[2] - q[0]), v) < 0:
+            tri = [x[::-1] for x in tri]
+        c = np.array(colours[rng.integers(len(colours))]) * rng.uniform(0.75, 1.25)
+        m.put(q, unit_(v + rng.normal(size=3) * 0.25), tri, np.minimum(c, 0.9), PAINT, None, 0.75)
+
+
+def bougainvillea(d):  # climbs up the white wall behind it (-z), 3 m high
+    m, rng = Mesh(), np.random.default_rng(4)
+    for x, bend in ((0.0, 0.25), (0.08, -0.35)):
+        m.tube([(x, -0.1, 0.02), (x + bend * 0.3, 0.8, 0.05), (x + bend, 1.7, 0.06), (x + bend * 1.8, 2.4, 0.08)], pick(d, 0.028, 0.028, 0.03), (0.13, 0.10, 0.07), WOOD, pick(d, 7, 5, 3))
+    lumps = [(0.0, 2.05, 0.95, 0.60), (0.75, 2.45, 0.70, 0.42), (-0.80, 2.30, 0.72, 0.48), (0.25, 1.35, 0.50, 0.42), (-1.25, 2.62, 0.40, 0.26), (1.28, 2.62, 0.36, 0.24)]
+    P = []
+    for k, (x, y, w, h) in enumerate(lumps):
+        n = int(pick(d, 330, 80, 16) * w * h / 0.35)
+        a, r = rng.uniform(0, 2 * np.pi, n), np.sqrt(rng.uniform(0, 1, n))
+        z = 0.05 + 0.30 * np.sqrt(np.maximum(1 - r * r, 0)) * rng.uniform(0.55, 1.0, n)
+        P.append(np.c_[x + np.cos(a) * r * w, y + np.sin(a) * r * h, z])
+    P = np.concatenate(P)
+    green = rng.random(len(P)) < 0.27
+    s = pick(d, 0.052, 0.105, 0.24)
+    blossom(m, d, P[green] - (0, 0, 0.05), [(0.05, 0.115, 0.03), (0.075, 0.15, 0.04)], s, 1)
+    blossom(m, d, P[~green], [(0.62, 0.035, 0.26), (0.52, 0.02, 0.30), (0.70, 0.07, 0.30)], s, 2)
+    return m
+
+
+def umbrella(d):  # a parasol of straw and two sunbeds; their feet point to the sea, +z
+    m, straw, wood, cloth = Mesh(), (0.40, 0.29, 0.145), (0.30, 0.20, 0.11), (0.74, 0.72, 0.66)
+    s = pick(d, 28, 14, 8)
+    m.tube([(0, -0.4, 0), (0, 2.35, 0)], 0.035, wood, WOOD, pick(d, 9, 6, 4))
+    for k in range(pick(d, 4, 2, 1)):  # layers of straw
+        n = pick(d, 4, 2, 1)
+        r0, r1, y0, y1 = 1.32 - 1.05 * k / n, max(1.32 - 1.05 * (k + 1.45) / n, 0.02), 2.02 + 0.52 * k / n, 2.05 + 0.52 * min((k + 1.4) / n, 1.05)
+        m.lathe([(r0 * 0.96, y0 - 0.02), (r0, y0 - 0.05), (r0, y0), (r1, y1)], np.array(straw) * (0.88 + 0.08 * k), PAINT, s, extra=0.95)
+    m.lathe([(0.02, 2.48), (1.25, 2.0)], np.array(straw) * 0.5, PAINT, s, extra=0.95)
+    if d == 0:
+        rng = np.random.default_rng(3)
+        for a in np.linspace(0, 2 * np.pi, 90, endpoint=False):  # the fringe
+            c, q = np.array((np.cos(a), 0, np.sin(a))), rng.uniform(0.07, 0.16)
+            m.tube([c * 1.31 + (0, 2.0, 0), c * 1.33 + (0, 2.0 - q, 0)], 0.007, np.array(straw) * rng.uniform(0.7, 1.2), PAINT, 3, extra=0.95)
+    for x in (-0.78, 0.78):
+        m.box((x, 0.26, 0.1), (0.64, 0.05, 1.86), wood, WOOD, 0.008 if d == 0 else 0)
+        if d < 2:
+            for z in (-0.65, 0.85):
+                for w in (-0.27, 0.27):
+                    m.box((x + w, 0.12, z), (0.05, 0.26, 0.05), wood, WOOD)
+        m.box((x, 0.32, 0.38), (0.58, 0.07, 1.26), cloth, PAINT, 0.02 if d == 0 else 0, extra=0.9)
+        m.box((x, 0.50, -0.50), (0.58, 0.07, 0.62), cloth, PAINT, 0.02 if d == 0 else 0, rot=turn((1, 0, 0), 38), extra=0.9)
+    m.box((0.0, 0.38, -0.35), (0.42, 0.04, 0.42), wood, WOOD, 0.006 if d == 0 else 0)
+    return m
+
+
+def taverna(d):  # a square table with a white cloth, four chairs of blue wood with seats of rush
+    m, blue, rush = Mesh(), (0.045, 0.15, 0.38), (0.44, 0.33, 0.17)
+    m.box((0, 0.745, 0), (0.80, 0.03, 0.80), (0.76, 0.76, 0.74), PAINT, 0.008 if d == 0 else 0, extra=0.85)
+    for k in range(4):
+        r = turn((0, 1, 0), 90 * k)
+        m.box(np.array((0, 0.64, 0.402)) @ r.T, (0.80, 0.21, 0.008), (0.72, 0.72, 0.70), PAINT, rot=r, extra=0.85)
+        if d < 2:
+            m.box(np.array((0.32, 0.36, 0.32)) @ r.T, (0.045, 0.72, 0.045), blue, WOOD)
+        chair = Mesh()
+        w = 0.036
+        for x in (-0.19, 0.19):
+            chair.box((x, 0.44, 0.19), (w, 0.90, w), blue, PAINT, 0.005 if d == 0 else 0, extra=0.55)
+            chair.box((x, 0.22, -0.18), (w, 0.44, w), blue, PAINT, 0.005 if d == 0 else 0, extra=0.55)
+            if d == 0:
+                chair.box((x, 0.18, 0.0), (0.022, 0.022, 0.36), blue, PAINT, extra=0.55)
+        chair.box((0, 0.44, 0.0), (0.41, 0.035, 0.40), rush, PAINT, 0.01 if d == 0 else 0, extra=0.95)
+        for y in pick(d, (0.60, 0.72, 0.84), (0.66, 0.82), (0.75,)):
+            chair.box((0, y, 0.19), (0.36, 0.055, 0.018), blue, PAINT, extra=0.55)
+        a = turn((0, 1, 0), 90 * k + (6, -9, 4, -5)[k])
+        m.add(chair, np.array((0, 0, 0.72)) @ a.T, a)
+    if d == 0:
+        m.lathe([(0.03, 0.76), (0.034, 0.80), (0.014, 0.90), (0.014, 0.97), (0, 0.97)], (0.03, 0.09, 0.05), PAINT, 10, (0.08, 0, 0.1), extra=0.15)
+        for x, z in ((-0.2, 0.1), (0.2, -0.18)):
+            m.lathe([(0.115, 0.765), (0.12, 0.775), (0.02, 0.768), (0, 0.768)], (0.75, 0.75, 0.74), PAINT, 14, (x, 0, z), extra=0.2)
+    return m
+
+
+def pots(d):  # flower pots at the wall behind them (-z), whitewashed or of clay
+    m = Mesh()
+    for k, (x, h, r, c) in enumerate(((-0.42, 0.42, 0.19, (0.78, 0.78, 0.76)), (0.02, 0.32, 0.16, (0.46, 0.19, 0.10)), (0.42, 0.50, 0.21, (0.10, 0.24, 0.48)))):
+        m.lathe([(0, 0), (r * 0.66, 0), (r * 0.95, h * 0.86), (r * 1.06, h * 0.87), (r * 1.06, h), (r * 0.9, h), (r * 0.86, h * 0.9), (0, h * 0.9)], c, PAINT, pick(d, 18, 10, 6), (x, 0, 0), extra=0.8)
+        leaves(m, d, (x, h + r * 0.9, 0), np.array((r * 1.25, r * 1.15, r * 1.2)), 150, k + 60)
+        rng = np.random.default_rng(k)
+        v = rng.normal(size=(pick(d, 46, 16, 4), 3))
+        v[:, 1] = np.abs(v[:, 1])
+        v /= np.linalg.norm(v, axis=1, keepdims=True)
+        blossom(m, d, v * r * 1.32 + (x, h + r * 0.9, 0), [[(0.62, 0.03, 0.03), (0.72, 0.06, 0.05)], [(0.70, 0.12, 0.30), (0.75, 0.30, 0.45)], [(0.75, 0.74, 0.72), (0.66, 0.05, 0.05)]][k], pick(d, 0.032, 0.055, 0.12), k)
+    return m
+
+
 def unit_(v):
     return v / np.linalg.norm(v)
 
 
 PROPS = dict(lamp=lamp, lamp_big=lambda d: lamp(d, 8.6, 1.9, 0.098, 0.048, 0.72, 0.30), signal=signal, stop=stop, yield_=yield_, bus=bus, pylon=pylon, solar=solar, tank=tank, antenna=antenna, limit=limit,
-             curve=curve, bench=bench, bin=container, shrine=shrine, kiosk=kiosk, km=km, lantern=lantern, trolley=trolley, fishboat=fishboat, yacht=yacht, sailboat=sailboat, bollard=bollard, cabinet=cabinet, planter=planter, cafe=cafe, litter=litter, hanglamp=hanglamp, statue=statue, woodpole=woodpole, ac=ac, fuel=fuel, totem=totem, wind=wind, lighthouse=lighthouse,
+             curve=curve, bench=bench, bin=container, shrine=shrine, kiosk=kiosk, km=km, lantern=lantern, trolley=trolley, fishboat=fishboat, yacht=yacht, sailboat=sailboat, bollard=bollard, cabinet=cabinet, planter=planter, cafe=cafe, litter=litter, hanglamp=hanglamp, statue=statue, woodpole=woodpole, bougainvillea=bougainvillea, umbrella=umbrella, taverna=taverna, pots=pots, ac=ac, fuel=fuel, totem=totem, wind=wind, lighthouse=lighthouse,
              toll_booth=toll_booth, toll_arm=toll_arm, toll_cushion=toll_cushion, toll_light=toll_light,
              rio1=rio(0), rio2=rio(1), rio3=rio(2), rio4=rio(3))
 VERTEX = np.dtype([('p', '<f4', 3), ('n', '<i2', 2), ('c', 'u1', 4), ('uv', '<f4', 2), ('uv2', '<f4', 2)])

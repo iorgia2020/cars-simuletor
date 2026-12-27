@@ -63,6 +63,12 @@ Surface roadSurface(WorldVertex i) {
         l.normal = bumps ? unpackNormal(look(T_COBBLE_N, p, 5851)) : float3(0, 0, 1);
         strength = 1.25;
         height = saturate(lum(e) * 0.8);
+        if (fSkyMove.w > 0.5) {
+            float4 lane = whiteJoints(q, max(fwidth(q.x), fwidth(q.y)), middle.g * fine.r * 1.6);
+            l.colour = lane.rgb * (0.86 + 0.28 * fine.g);
+            l.roughness = lane.a;
+            strength = 0.25;
+        }
     } else {
         float worn = saturate(old * 0.95 + (wide.g - 0.5) * 0.35), age = smoothstep(0.30, 0.90, old);
         float broken = covers(age * 0.26, middle.b * 0.75 + wide.r * 0.25, 0.06);

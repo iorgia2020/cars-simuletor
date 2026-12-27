@@ -104,6 +104,11 @@ GBuffer ps(WorldVertex i) {
         l.colour = lerp(lum(l.colour) / lum(mean_paving_a), l.colour / mean_paving_a, 0.5) * paint * 0.66 * (0.8 + 0.35 * wide.g) * (1 - 0.3 * smoothstep(0.35, 0.8, middle.g));
         l.roughness = 0.85;
         o.specular = 0.35;
+        if (fSkyMove.w > 0.5 && n.y > 0.6) {
+            float2 at = patternPlace(i.world);
+            l.colour = whiteJoints(at, max(fwidth(at.x), fwidth(at.y)), middle.g * wide.r * 1.6).rgb;
+            l.normal = float3(0, 0, 1);
+        }
     } else if (kind == kEarthPath) {
         l = lay(T_GRAVEL, T_GRAVEL_N, q, 2.0, bumps);
         float side = saturate(abs(i.uv.y) - 0.2);

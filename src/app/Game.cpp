@@ -957,6 +957,7 @@ void Game::frame() {
     m_traffic.collectLamps(m_moving, m_input.camera.position, origin, m_input.lamps);
     float town = saturate(float(m_input.lamps.size() - rooms) / 130.0f);
     m_input.town = m_cut ? town : damp(m_input.town, town, 1.5f, dt);
+    m_input.white = m_world.isWhite(m_input.camera.position) ? 1.0f : 0.0f;
     m_input.car = carView(origin);
     bool car = m_input.car.present && !other();
     m_world.setPlayer(m_input.car.present && other() ? &m_otherCar : nullptr);

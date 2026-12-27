@@ -117,10 +117,14 @@ Skin plainWall(House h, Spot q, float top, bool foundation) {
 
     // Painted plaster
     bool white = k == kIsland || k == kIslandChurch;
-    float age = white ? 0.12 : (k == kParapet ? 0.6 : h.b * h.b * 0.9 + 0.08);
+    float age = white ? 0.05 : (k == kParapet ? 0.6 : h.b * h.b * 0.9 + 0.08);
     Layer fine = lay(T_PLASTER, T_PLASTER_N, q, white ? 2.6 : 2.0, bumps);
-    Skin s = fromLayer(fine, white ? 2.2 : 1.1);
-    s.colour = h.paint * lerp(1, fine.colour / mean_plaster_a, 0.75) * (0.93 + 0.14 * wide.r * (0.4 + age));
+    Skin s = fromLayer(fine, white ? 0.7 : 1.1);
+    if (white && bumps) { // many coats of whitewash, put on with a brush: soft and uneven
+        float4 a = pattern(q, 1.7), c = pattern(q, 0.6);
+        s.normal = normalize(s.normal + float3((a.r - a.g) * 0.035 + (c.r - c.b) * 0.03, (a.b - a.a) * 0.035 + (c.g - c.a) * 0.03, 0));
+    }
+    s.colour = h.paint * lerp(1, fine.colour / mean_plaster_a, white ? 0.25 : 0.75) * (white ? 0.97 + 0.06 * wide.r : 0.93 + 0.14 * wide.r * (0.4 + age));
     s.roughness = 0.88;
     Layer old = lay(T_OLD_PLASTER, T_OLD_PLASTER_N, q, 2.9, bumps);
     float3 stain = old.colour / mean_plaster_old_a;

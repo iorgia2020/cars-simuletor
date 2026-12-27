@@ -9,7 +9,7 @@
 namespace gcs {
 
 namespace {
-constexpr int kMore = 90, kLast = 99, kKinds = 40 + kLast - kMore + 1, // things up to 39 and those from 90 on; the numbers between them are plants
+constexpr int kMore = 90, kLast = 101, kKinds = 40 + kLast - kMore + 1, // things up to 39 and those from 90 on; the numbers between them are plants
      kCarNumbers = 64; // materials from this number on belong to the cars
 enum : uint32_t { kIsCar = 1 };
 constexpr uint32_t kIsMoving = 2; // its numbers are in the lists of the frame
@@ -64,6 +64,8 @@ void PropSystem::addSolids(const InstanceGroup& g, std::vector<Vec3>& out) const
         {gr::I_LITTER, {{{0, 0.45f, 0}, {0.40f, 0.9f, 0.40f}}}},
         {gr::I_STATUE, {{{0, 1.2f, 0}, {1.5f, 2.4f, 1.5f}}}},
         {gr::I_WOODPOLE, {{{0, 1.5f, 0}, {0.26f, 3.4f, 0.26f}}}},
+        {gr::I_UMBRELLA, {{{0, 1.1f, 0}, {0.1f, 2.2f, 0.1f}}, {{0.78f, 0.2f, 0.1f}, {0.66f, 0.4f, 1.9f}}, {{-0.78f, 0.2f, 0.1f}, {0.66f, 0.4f, 1.9f}}}},
+        {gr::I_TAVERNA, {{{0, 0.4f, 0}, {0.8f, 0.8f, 0.8f}}}},
         {gr::I_LANTERN, {{{0, 1.8f, 0}, {0.36f, 3.6f, 0.36f}}}},
         {gr::I_TROLLEY, {{{0, 3, 0}, {0.28f, 6, 0.28f}}}},
         {gr::I_SIGNAL, {{{0, 1.6f, 0}, {0.12f, 3.2f, 0.12f}}}},

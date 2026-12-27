@@ -65,7 +65,11 @@ enum {
     I_LITTER,
     I_HANGLAMP,
     I_STATUE,
-    I_WOODPOLE
+    I_WOODPOLE,
+    I_BOUGAINVILLEA,
+    I_UMBRELLA, // of straw, with two beds
+    I_TAVERNA,  // a table with a cloth and four chairs of blue wood
+    I_POTS
 };
 
 struct Cell2 : Cell {
