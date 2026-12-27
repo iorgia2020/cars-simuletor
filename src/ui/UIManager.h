@@ -10,6 +10,7 @@
 #include "ui/MapView.h"
 #include "ui/Menu.h"
 #include "ui/WorldMap.h"
+#include "vehicle/CarRenderer.h"
 #include "weather/WeatherSystem.h"
 
 namespace gcs {
@@ -80,6 +81,7 @@ public:
     Page page() const { return m_page; }
     bool isOpen() const { return m_page != Page::None; }
     bool lookInside() const { return side() == Side::Cabin; }
+    CarOpen lookOpen() const; // the workshop: lids that hide what is being chosen
     bool lookSound() const { return m_page == Page::Tune && m_group == kSoundGroup; } // loudspeakers are being chosen
     Side side() const { return m_page == Page::Tune ? m_side : Side::Free; }
     void frame(UiContext& c, float dt); // reads the input, changes the settings, prepares the picture

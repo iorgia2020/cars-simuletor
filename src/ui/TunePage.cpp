@@ -156,8 +156,10 @@ void UIManager::tunePage(UiContext& c, float dt) {
         m_draw.clip(x0, y, std::max(x1 - x0, 0.0f), high);
         float letters = 20 * s;
         while (letters > 13 * s && m_draw.width(Font::Strong, letters, name) > w - 26 * s) letters -= 0.5f * s;
-        m_draw.text(Font::Strong, letters, x + 14 * s, y + 16 * s + (20 * s - letters) * 0.4f, name, kWhite);
-        m_draw.paragraph(Font::Text, 14 * s, x + 14 * s, y + 40 * s, w - 26 * s, text, kSoft, 1.25f);
+        const bool two = letters <= 13 * s && m_draw.width(Font::Strong, letters, name) > w - 26 * s; // long names take two lines
+        if (two) m_draw.paragraph(Font::Strong, 14.5f * s, x + 14 * s, y + 11 * s, w - 26 * s, name, kWhite, 1.18f);
+        else m_draw.text(Font::Strong, letters, x + 14 * s, y + 16 * s + (20 * s - letters) * 0.4f, name, kWhite);
+        m_draw.paragraph(Font::Text, 14 * s, x + 14 * s, y + (two ? 50 : 40) * s, w - 26 * s, text, kSoft, 1.25f);
         m_draw.box(x + 14 * s, y + high - 46 * s, w - 28 * s, 1 * s, Colour{1, 1, 1, 0.12f + 0.2f * glow});
         m_draw.text(Font::Strong, 16 * s, x + 14 * s, y + high - 32 * s, below, mix(kSoft, kWhite, glow));
         if (mark.empty()) { // an arrow
@@ -414,6 +416,7 @@ void UIManager::tunePage(UiContext& c, float dt) {
     else if (m_group != 5) tuneBars(o, q.tuning, listY - 60 * s);
     m_try = mine;
     m_leather = m_side == Side::Cabin;
+    if (q.id == CarCatalogue::kSmart && (m_place == int(Tune::Swap) || m_place == int(Tune::Charger) || m_place == int(Tune::Cooler))) m_side = Side::Rear; // its engine is in the back
     look = {q.id, seenPaint, seenLeather, seen, q.damage};
 
     if (removed) removed();
@@ -429,6 +432,15 @@ void UIManager::tunePage(UiContext& c, float dt) {
         m_tuneFresh = true;
         m_tuneAsk = m_group < 0 ? -1 : 2 + (m_place == kNoPlace ? 0 : (m_place == kPaint ? m_tryPaint : (m_place == kLeather ? m_tryLeather : cardOf(Tune(m_place), m_try[Tune(m_place)]))));
     }
+}
+
+CarOpen UIManager::lookOpen() const {
+    CarOpen o;
+    if (m_page != Page::Tune) return o;
+    if (m_place == int(Tune::BootSound)) o.trunk = 1;
+    if (m_place == int(Tune::DoorSound) && look.tuning[Tune::DoorSound] == 1) o.door[0] = 1; // these are only inside
+    if (m_place == int(Tune::Swap) || m_place == int(Tune::Charger) || m_place == int(Tune::Cooler)) o.hood = 1;
+    return o;
 }
 
 bool UIManager::tuneBack() { // one step back inside of this page; false: leave it

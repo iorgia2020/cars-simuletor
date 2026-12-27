@@ -80,7 +80,8 @@ def main():
                 b = half(open(p, 'rb').read())
                 if f[:-4] in SMALL or f.startswith('person_') or f == 'murals_a.dds':
                     b = half(b, 2048)
-                put(n, half(b, 1024) if '_bark' in f else b)
+                far = '_bark' in f or (f.startswith('person_') and f.endswith('_n.dds') and not f.startswith('person_man_'))
+                put(n, half(b, 1024) if far else b)
             elif n.startswith('data/sounds/') and f.endswith('.wav') and os.path.getsize(p) > 300000:
                 b = adpcm.pack(open(p, 'rb').read())
                 put(n, b[0] if b else open(p, 'rb').read())

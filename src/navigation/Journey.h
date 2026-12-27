@@ -11,10 +11,10 @@ public:
     struct Leg {
         float from = 0, to = 0; // m along the route
     };
-    void plan(const Route& route, float at);
-    void clear() { m_legs.clear(), m_route = nullptr; }
+    void plan(const std::shared_ptr<const Route>& route, float at);
+    void clear() { m_legs.clear(), m_route.reset(); }
     bool active() const { return m_legs.size() > 1; }
-    bool of(const Route* route) const { return route && route == m_route; }
+    bool of(const Route* route) const { return route && route == m_route.get(); }
     // The car is at this place of the route: number of the leg that begins now, -1: goes on driving
     int due(float at) const;
     const std::vector<Leg>& legs() const { return m_legs; }
@@ -22,7 +22,7 @@ public:
     static float speed(const Route& route, size_t point); // m/s that a calm driver has there
 
 private:
-    const Route* m_route = nullptr;
+    std::shared_ptr<const Route> m_route; // kept, so that no other one can lie at its place in memory
     std::vector<Leg> m_legs;
     float m_minutes = 0;
 };

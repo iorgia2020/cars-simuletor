@@ -874,6 +874,7 @@ void Game::frame() {
     m_world.update(onCar ? (m_foot.outside() ? m_foot.feet() : m_vehicle.pose().position) : m_input.camera.position, onCar && m_running ? m_vehicle.velocity() : Vec3{}, 12ull << 20);
     if (m_vehicle.ready()) {
         m_mapView.update(m_vehicle.pose().position);
+        m_mapView.route = m_navigation.shared(), m_mapView.routeAt = m_navigation.driven();
         m_worldMap.upload();
         ScreenInfo info;
         info.hour = m_progress.hour;

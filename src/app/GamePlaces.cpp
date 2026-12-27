@@ -137,12 +137,21 @@ void Game::openShop(const std::string& id) {
     enter(State::Shop);
     m_ui.open(m_shopKind == 1 ? UIManager::Page::Dealer : UIManager::Page::Tune);
     m_ui.showOpen = false;
+    m_shown3D = CarOpen();
     m_ui.shopOffer(m_catalogue, id);
 }
 
 void Game::shopCamera(float dt) {
     if (!m_venue) return;
-    if (m_shopKind != 1) return menuCamera(dt);
+    if (m_shopKind != 1) {
+        if (!other()) {
+            const CarOpen want = m_ui.lookOpen();
+            for (int k = 0; k < 2; k++) m_shown3D.door[k] = approach(m_shown3D.door[k], want.door[k], dt * 1.3f);
+            m_shown3D.hood = approach(m_shown3D.hood, want.hood, dt * 1.1f), m_shown3D.trunk = approach(m_shown3D.trunk, want.trunk, dt * 1.1f);
+            carNow().setOpen(m_shown3D);
+        }
+        return menuCamera(dt);
+    }
     Camera& c = m_input.camera;
     const Places& p = m_world.places();
     Stand& s = m_stands[1];

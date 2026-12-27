@@ -493,7 +493,7 @@ void UIManager::instruments(UiContext& c, float dt) {
             float mw = 330 * s, mh = 214 * s, mx = 40 * s, my = m_h - mh - 44 * s;
             Vec3 f = rotate(c.car.pose().rotation, {0, 0, -1});
             m_draw.shadow(mx, my, mw, mh, Colour{0, 0, 0, 0.45f}, 12 * s, 22 * s);
-            c.map.route = c.navigation.route();
+            c.map.route = c.navigation.shared();
             c.map.routeAt = c.navigation.driven();
             c.map.finish = c.missions.phase() == MissionSystem::Phase::Race || c.missions.phase() == MissionSystem::Phase::Countdown;
             c.map.draw(m_draw, mx, my, mw, mh, c.car.pose().position, std::atan2(f.x, -f.z), 330 + std::fabs(p.speed()) * 9, 11 * s);

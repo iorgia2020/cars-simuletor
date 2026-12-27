@@ -196,7 +196,7 @@ void Game::travel() {
     const Route* r = m_navigation.route();
     if (!r || !m_settings.driving.shortTrips || m_missions.closedRoad() || m_foot.outside()) return m_journey.clear();
     if (!m_journey.of(r)) {
-        m_journey.plan(*r, m_navigation.driven());
+        m_journey.plan(m_navigation.shared(), m_navigation.driven());
         m_travelTime = 0;
         if (m_journey.active()) {
             m_ui.message(tr("Μακρινό ταξίδι: οδηγείς τα κυριότερα κομμάτια, περίπου ", "A long trip: you drive the main parts, about ") + format("%.0f", double(m_journey.minutes())) + tr(" λεπτά", " minutes"), 7);
@@ -261,9 +261,9 @@ void Game::career(float dt) {
     if (m_state != State::Driving && m_state != State::Test) return;
     if (m_auto) {
         const bool race = m_missions.phase() == MissionSystem::Phase::Countdown;
-        if (!m_navigation.route() || race) m_testDriver.stop(), m_autoRoute = nullptr;
-        else if (m_autoRoute != m_navigation.route() && m_missions.phase() != MissionSystem::Phase::Loading) {
-            m_autoRoute = m_navigation.route();
+        if (!m_navigation.route() || race) m_testDriver.stop(), m_autoRoute.reset();
+        else if (m_autoRoute != m_navigation.shared() && m_missions.phase() != MissionSystem::Phase::Loading) {
+            m_autoRoute = m_navigation.shared();
             Vec3 f = rotate(p.rotation(), {0, 0, -1});
             if (m_navigation.driven() < 200 && std::fabs(wrapAngle(std::atan2(f.x, -f.z) - m_autoRoute->direction)) > 1.2f) placeOnRoad(m_autoRoute->points[0].x, m_autoRoute->points[0].z, m_autoRoute->direction, true); // this driver cannot turn round
             m_testDriver.start(m_map.core(), *m_autoRoute, m_vehicle, m_autoLimit, m_autoBend);

@@ -214,6 +214,7 @@ private:
     int m_standDetail = -1; // of m_detailed, the one that stands there
     CarPose m_standPose;
     float m_standOpen = 0, m_step = 0;
+    CarOpen m_shown3D; // of the player's car while parts are chosen in the workshop
     struct ShopJob {
         int kind = 0, stage = 0; // stage: 0 waits, 1 goes up, 2 work, 3 comes down, 4 done
         float time = 0, work = 8;
@@ -291,7 +292,7 @@ private:
     uint64_t m_nextFrame = 0; // for the limit of pictures per second
     bool m_auto = false;        // tests: the test driver follows the navigation
     float m_autoLimit = 60, m_autoBend = 3;
-    const Route* m_autoRoute = nullptr;
+    std::shared_ptr<const Route> m_autoRoute;
     int m_waited = 0;
     MissionSystem::Phase m_autoPhase = MissionSystem::Phase::None;
     bool m_showUi = false;      // tests: menu and instruments on the picture

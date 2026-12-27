@@ -32,7 +32,7 @@ const TunePlace& tunePlace(Tune t) {
         {"hood", "Καπό", "Hood", true, {{"εργοστασίου", "factory", 0}, {"ανθρακόνημα", "carbon fibre", 2400}, {"ανθρακόνημα με εξαγωγές αέρα", "carbon fibre with vents", 3300}, {"στο χρώμα, με εξαγωγές αέρα", "painted, with vents", 1700}}},
         {"fenders", "Φτερά", "Fenders", true, {{"εργοστασίου", "factory", 0}, {"φαρδιά  +25 mm", "wide  +25 mm", 3200}, {"πολύ φαρδιά  +50 mm", "very wide  +50 mm", 6400}}},
         {"kit", "Κιτ αμαξώματος", "Body kit", true, {{"εργοστασίου", "factory", 0}, {"BRABUS", "BRABUS", 2400}, {"BRABUS φαρδύ, με βίδες", "BRABUS wide body, screwed on", 4900}}},
-        {"doorsound", "Ηχεία στις πόρτες", "Loudspeakers in the doors", true, {{"εργοστασίου", "factory", 0}, {"3 σε κάθε πόρτα", "3 in every door", 450}, {"6 σε κάθε πόρτα, μέσα-έξω, LED", "6 in every door, in and out, LED", 1250}}},
+        {"doorsound", "Ηχεία στις πόρτες", "Loudspeakers in the doors", true, {{"εργοστασίου", "factory", 0}, {"3 σε κάθε πόρτα", "3 in every door", 450}, {"6 σε κάθε πόρτα, μέσα και έξω", "6 in every door, inside and out", 1250}}},
         {"bootsound", "Ηχεία στο πορτμπαγκάζ", "Loudspeakers in the boot", true, {{"χωρίς", "none", 0}, {"subwoofer 30 cm, ενισχυτής", "30 cm subwoofer, amplifier", 690}, {"τοίχος 2 × 38 cm, LED", "wall, 2 × 38 cm, LED", 2350}}},
         {"nosesound", "Ηχεία στη μούρη", "Loudspeakers in the nose", true, {{"χωρίς", "none", 0}, {"4 ηχεία, LED", "4 loudspeakers, LED", 980}}},
         {"roofsound", "Ηχεία στην οροφή", "Loudspeakers on the roof", true, {{"χωρίς", "none", 0}, {"μπάρα με 4 ηχεία", "bar with 4 loudspeakers", 1400}, {"4 ηχεία, κόρνες, προβολείς", "4 loudspeakers, horns, lamps", 2100}}},

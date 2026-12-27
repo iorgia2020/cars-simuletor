@@ -233,7 +233,7 @@ void UIManager::mapPage(UiContext& c, float dt) {
     if (m.wheel != 0) c.world.zoom(std::pow(0.80f, m.wheel), m.x - middle.x, m.y - middle.y);
     if (n.zoom != 0) c.world.zoom(std::pow(0.25f, n.zoom * dt), 0, 0);
     c.world.update(dt, m_w, m_h);
-    c.world.draw(m_draw, m_w, m_h, s, car, std::atan2(f.x, -f.z), c.navigation.active() ? c.map.route : nullptr);
+    c.world.draw(m_draw, m_w, m_h, s, car, std::atan2(f.x, -f.z), c.navigation.active() ? c.navigation.route() : nullptr);
 
     // Dealers and workshops
     const gr::Venue* venue = nullptr;

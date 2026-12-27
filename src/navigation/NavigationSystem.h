@@ -51,6 +51,7 @@ public:
     void stay(bool on) { m_stay = on; } // races: always the same way, never a new one
 
     const Route* route() const { return m_route.get(); }
+    const std::shared_ptr<const Route>& shared() const { return m_route; } // for those who keep it longer than this moment: another way may take its place at any time
     const std::string& name() const { return m_name; }
     float driven() const { return m_at; }                                       // m along the route
     float left() const { return m_route ? std::max(m_route->length - m_at, 0.0f) : 0; }

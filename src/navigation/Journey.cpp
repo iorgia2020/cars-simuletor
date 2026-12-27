@@ -12,9 +12,10 @@ float Journey::speed(const Route& r, size_t i) {
     return std::min(limit, 130.0f) / 3.6f * (limit >= 100 ? 0.93f : (limit >= 70 ? 0.85f : 0.68f)); // junctions and traffic lights in towns
 }
 
-void Journey::plan(const Route& r, float at) {
+void Journey::plan(const std::shared_ptr<const Route>& route, float at) {
+    const Route& r = *route;
     clear();
-    m_route = &r;
+    m_route = route;
     const size_t n = r.points.size();
     if (n < 3) return;
     std::vector<float> time(n, 0); // seconds from the start

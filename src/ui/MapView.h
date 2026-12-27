@@ -20,7 +20,7 @@ public:
     std::string place;    // nearest town or village
     int limit = 50;       // km/h on this road
     bool unpaved = false;
-    const Route* route = nullptr; // drawn on the map
+    std::shared_ptr<const Route> route; // drawn on the map
     float routeAt = 0;            // m of it are behind the car
     bool finish = false;          // its end is a finish line
     struct Mark {
