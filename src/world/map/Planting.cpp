@@ -103,7 +103,7 @@ static int street_tree(uint32_t street, int sty, float height, float& sc) {
     const float u = (hash(street ^ 0x3b1) >> 8) / 16777216.f;
     int k;
     if (sty == 2 || sty == 3) k = one_of(u, {{.5f, I_TAMARISK}, {.2f, I_PALM}, {.3f, I_OLEANDER}});
-    else if (sty == 1) k = one_of(u, {{.42f, I_CITRUS}, {.34f, I_PLANE}, {.08f, I_OLIVE}, {.09f, I_OAK}, {.07f, I_OLEANDER}});
+    else if (sty == 1) k = one_of(u, {{.40f, I_CITRUS}, {.28f, I_PLANE}, {.12f, I_PALM}, {.07f, I_OLIVE}, {.07f, I_OAK}, {.06f, I_OLEANDER}});
     else k = one_of(u, {{.42f, I_CITRUS}, {.32f, I_PLANE}, {.12f, I_OLEANDER}, {.14f, I_OAK}});
     if (k == I_CITRUS && (height > 420 || sty == 6)) k = I_PLANE;
     if (k == I_OLEANDER && height > 700) k = I_OAK;
@@ -326,7 +326,7 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                     const bool tall = trees && number % 3 == 0 && !L.under(q.x, q.z, q.y, 9);
                     if (!tall && (!bushes || (h & 7) == 0 || L.under(q.x, q.z, q.y, 3))) continue;
                     static const int TREES[4] = {I_PLANE, I_PINE, I_PALM, I_CYPRESS};
-                    int kd = tall ? (sty == 2 || sty == 3 ? I_PALM : TREES[kinds >> 5 & 3]) : I_OLEANDER;
+                    int kd = tall ? (sty == 2 || sty == 3 || (sty == 1 && (kinds >> 5 & 7) < 5) ? I_PALM : TREES[kinds >> 5 & 3]) : I_OLEANDER;
                     if (kd == I_PALM && (q.y > 250 || sty == 6 || sty == 8)) kd = I_PLANE;
                     const float sc = (tall ? (kd == I_PLANE ? .5f : .62f) : .62f) * (.85f + .3f * (h >> 8 & 15) / 15.f);
                     add_inst(c, kd, q, h * .001f, sc, sc, sc, (h >> 4 & 255) / 255.f, .5f);

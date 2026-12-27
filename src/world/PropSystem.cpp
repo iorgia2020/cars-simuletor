@@ -55,6 +55,8 @@ void PropSystem::addSolids(const InstanceGroup& g, std::vector<Vec3>& out) const
     static const std::map<int, std::vector<Block>> blocks = {
         {gr::I_LAMP, {{{0, 3, 0}, {0.13f, 6, 0.13f}}}},
         {gr::I_LAMP_BIG, {{{0, 4, 0}, {0.17f, 8, 0.17f}}}},
+        {gr::I_LANTERN, {{{0, 1.8f, 0}, {0.36f, 3.6f, 0.36f}}}},
+        {gr::I_TROLLEY, {{{0, 3, 0}, {0.28f, 6, 0.28f}}}},
         {gr::I_SIGNAL, {{{0, 1.6f, 0}, {0.12f, 3.2f, 0.12f}}}},
         {gr::I_STOP, {{{0, 1.4f, 0}, {0.07f, 2.8f, 0.07f}}}},
         {gr::I_YIELD, {{{0, 1.4f, 0}, {0.07f, 2.8f, 0.07f}}}},

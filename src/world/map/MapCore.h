@@ -428,4 +428,7 @@ struct Terrain {
 };
 
 float vnoise(double x, double z, uint32_t seed);
+bool in_harbour(double x, double z, double more); // in one of the harbours of Athens that have quays and boats, see Athens.cpp, or so many metres beside it
+inline float behind_quay(float sea, float road) { return std::max(sea - 5.f, 2.4f - road); } // metres behind the wall of such a harbour; it stays in front of a street
+constexpr float kQuay = 7.f; // metres from the sea up to where the ground of such a harbour is as low as its quay
 } // namespace gr

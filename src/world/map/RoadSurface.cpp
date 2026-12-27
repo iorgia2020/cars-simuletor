@@ -691,6 +691,12 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
         } // otherwise a road passes right above
         else if (q.s < 1.0f) under.push_back(q);
     }
+    if (in_harbour(ox + size * .5, oz + size * .5, size * .8)) // the ground is as low as the quay up to its wall, marble behind it
+        for (int k = 0; k < NN; k++) {
+            if (wsd[k] > 18 || sd[k] < .3f || !in_harbour(ox + x0 + (k % N) * (double)st, oz + x0 + (k / N) * (double)st, 0)) continue;
+            if (behind_quay(wsd[k], sd[k]) < 2.05f) z[k] = std::min(dem[k], 1.12f);
+            else if (!cover.empty() && cover[k] < 14) cover[k] = 15;
+        }
     if (fine) { // splinters of ground between two carriageways, smaller than one step of the grid: asphalt
         std::vector<int> small;
         for (int j = 1; j + 1 < N; j++)
@@ -1382,6 +1388,14 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
         c.z = L.z;
         for (int k = 0; k < N * N; k++)
             if (L.hole[k] & 1) c.z[k] = NAN;
+        if (in_harbour(c.ox + c.size * .5, c.oz + c.size * .5, c.size * .75)) // see cut() below: wheels do not feel the quay under the border of the street
+            for (int j = 1; j + 1 < N; j++)
+                for (int i = 1; i + 1 < N; i++) {
+                    const int k = j * N + i;
+                    if (L.sd[k] < 0 || L.sd[k] > 3) continue;
+                    for (int w : {k - N - 1, k - N, k - N + 1, k - 1, k + 1, k + N - 1, k + N, k + N + 1})
+                        if (L.sd[w] < 0 && L.z[w] > c.z[k] + .6f) c.z[k] = L.z[w];
+                }
     }
     c.mat.assign(N * N, 0);
     for (int k = 0; k < N * N; k++) {
@@ -1423,13 +1437,28 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
     };
     const int region = core->style[std::min(std::max((int)std::floor((double)c.oz / T) - J0, 0), NJ - 1) * NI + std::min(std::max((int)std::floor((double)c.ox / T) - I0, 0), NI - 1)];
     c.region = region;
-    const uint8_t city = region == 1 || region == 8 ? 255 : (region == 2 ? 100 : (region == 3 ? 85 : 0)); // for the shader of the ground: blocks of flats, bare islands
+    const bool athens = region == 1 && !lod;
+    const uint8_t city = region == 1 ? 255 : region == 8 ? 235 : (region == 2 ? 100 : (region == 3 ? 85 : 0)); // for the shader of the ground: blocks of flats, bare islands
+    // In Athens the tiles and the stripes of the kerbs run along the street: its direction in steps of 3 degrees, 1 to 60
+    auto bearing = [&](int k) -> float {
+        const int e = L.ne[k];
+        if (!athens || e < 0 || L.sd[k] > 14 || E[e].p.size() < 2) return 0;
+        const Edge& g = E[e];
+        const size_t v = std::min(std::max<size_t>(std::upper_bound(g.s.begin(), g.s.end(), L.al[k]) - g.s.begin(), 1), g.p.size() - 1);
+        float turn = std::atan2(g.p[v].z - g.p[v - 1].z, g.p[v].x - g.p[v - 1].x) / 3.14159265f;
+        turn -= std::floor(turn);
+        return 1.f + (float)((int)std::lround(turn * 60) % 60);
+    };
+    auto along = [&](V3 p, float b) { // the same place in metres along the street as in the shader
+        const float t = (b - 1) * 3.14159265f / 60;
+        return p.x * std::cos(t) + p.z * std::sin(t);
+    };
     auto gval = [&](int k, float* o) {
         int e = L.ne[k];
         o[0] = std::min(L.sd[k], 60.f);
         o[1] = e >= 0 ? walk(E[e], L.lat[k]) : 0;
         if (const int v = L.cover.empty() ? 0 : L.cover[k]; v >= 14 && v != 17 && v != 18 && v != 19 && v != 21) o[1] = 40.f + 10 * (v <= 16 ? v - 14 : v - 19); // 40 slabs 50 marble 60 cobbles 70 courts 80 tennis
-        if (int between = e >= 0 && L.sd[k] < 9 ? median(E[e], L.lat[k]) : 0) o[1] = between == 1 ? 3.f : -2.f; // slabs, or earth and plants inside a kerb
+        if (int between = e >= 0 && L.sd[k] < 9 ? median(E[e], L.lat[k]) : 0) o[1] = between == 1 ? (athens ? 1.6f : 3.f) : -2.f; // slabs, or earth and plants inside a kerb
         o[2] = e >= 0 && E[e].fl & F_URBAN ? 1.f : 0.f;
     };
     auto gcol = [&](int k, float town, uint8_t* q) { // colour.b: paved, colour.a: 60 beaten earth, 140 park, 255 lawn; the kind of the pavement is in its width
@@ -1446,7 +1475,7 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
             gval(k, o);
             uint8_t q[4];
             gcol(k, o[2], q);
-            vert(c.ground, p, L.normal(k % N, k / N), o[0], o[1], q, L.wsd[k], 0);
+            vert(c.ground, p, L.normal(k % N, k / N), o[0], o[1], q, L.wsd[k], bearing(k));
         }
         return b.gv[k];
     };
@@ -1491,6 +1520,7 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
         }
         return clampf(t, .03f, .97f);
     };
+    const bool quays = in_harbour(c.ox + c.size * .5, c.oz + c.size * .5, c.size * .75);
     auto cut = [&](int a, int d, bool road) {
         if (a > d) std::swap(a, d);
         int ty = d == a + 1 ? 0 : (d == a + N ? 1 : 2);
@@ -1499,6 +1529,7 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
         if (tab[id] >= 0) return tab[id];
         float t = cutt(a, d);
         V3 A = pos(a), D = pos(d), p = A + (D - A) * t;
+        if (quays && std::fabs(A.y - D.y) > .6f) p.y = L.sd[a] < 0 ? A.y : D.y; // the street above a quay keeps its height up to its border
         V3 n = norm(L.normal(a % N, a / N) * (1 - t) + L.normal(d % N, d / N) * t);
         if (road) {
             tab[id] = (int)c.road.nv();
@@ -1516,7 +1547,7 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
             uint8_t q[4];
             gcol(L.sd[a] < 0 ? d : a, mixf(o[2], w[2], t), q);
             p.y += mixf(rz[a], rz[d], t);
-            vert(c.ground, p, n, 0, L.sd[a] < 0 ? w[1] : o[1], q, mixf(L.wsd[a], L.wsd[d], t), 0);
+            vert(c.ground, p, n, 0, L.sd[a] < 0 ? w[1] : o[1], q, mixf(L.wsd[a], L.wsd[d], t), bearing(L.sd[a] < 0 ? d : a));
         }
         return tab[id];
     };
@@ -1618,11 +1649,16 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
             V3 r0 = ptc(c.road, cut(A, B, true)), r1 = ptc(c.road, cut(A, C, true)), g0 = ptc(c.ground, cut(A, B, false)),
                g1 = ptc(c.ground, cut(A, C, false));
             if (g0.y - r0.y > .01f || g1.y - r1.y > .01f) {
-                static const uint8_t KB[4] = {188, 184, 176, 255};
+                static const uint8_t PLAIN[4] = {188, 184, 176, 255}, STRIPES[4] = {236, 196, 60, 255}; // see kKerb in shaders/structure.hlsl
+                const int out = one ? B : A, own_ = L.ne[one ? A : B];
+                const float way = own_ >= 0 && E[own_].fl & F_URBAN ? bearing(out) : 0;
+                const uint8_t* KB = way > 0 ? STRIPES : PLAIN;
+                const float kind = way > 0 && median(E[own_], L.lat[out]) ? 1.f : 0.f; // an island: always striped
+                const float u0 = way > 0 ? along(r0, way) : 0, u1 = way > 0 ? along(r1, way) : 1;
                 if (one)
-                    qd(c.detail, r0, r1, g1, g0, KB, 0, 0, 1, .13f, 2);
+                    qd(c.detail, r0, r1, g1, g0, KB, u0, 0, u1, .13f, 2, kind);
                 else
-                    qd(c.detail, r1, r0, g0, g1, KB, 0, 0, 1, .13f, 2);
+                    qd(c.detail, r1, r0, g0, g1, KB, u1, 0, u0, .13f, 2, kind);
             }
         }
     };
@@ -1815,8 +1851,9 @@ void furniture(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>
                 if (L.under(p.x, p.z, p.y, 9.5f)) continue; // a bridge is in the way
                 float yaw = std::atan2(l.n[q].x * side, l.n[q].z * side); // the arm (-z) reaches over the road
                 int kind = e.cls <= SECONDARY ? I_LAMP_BIG : I_LAMP;
+                if (kind == I_LAMP && old_lamps(c, e)) kind = I_LANTERN;
                 inst(c, kind, p, yaw, 1, 1, 1);
-                float H = kind == I_LAMP_BIG ? 8.6f : 6.2f, A = kind == I_LAMP_BIG ? 1.9f : 1.1f;
+                float H = kind == I_LAMP_BIG ? 8.6f : (kind == I_LANTERN ? 4.0f : 6.2f), A = kind == I_LAMP_BIG ? 1.9f : (kind == I_LANTERN ? 0.f : 1.1f);
                 c.lights.insert(c.lights.end(), {p.x - l.n[q].x * side * A, p.y + H, p.z - l.n[q].z * side * A, kind == I_LAMP_BIG ? 1.5f : 1.f});
             }
         }
@@ -1870,7 +1907,7 @@ std::shared_ptr<Cell> Core::build(int lod, int ci, int cj, int flags) const {
         c.n = c.size / (int)st + 1;
         surface(c, this, L, E, lod);
         furniture(c, this, L, E, lod);
-        if (!lod) parking_areas(c, L, E), sports(c, L), median_kerbs(c, L, E);
+        if (!lod) parking_areas(c, L, E), sports(c, L), median_kerbs(c, L, E), athens(c, this, L, E);
         if (flags & 1) buildings(c, this, L, E, lod);
         if (flags & 2) scatter(c, this, L, E, lod);
         if (flags & 4) points(c, this, L, E, lod);

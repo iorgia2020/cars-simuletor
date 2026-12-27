@@ -556,9 +556,21 @@ static void canal(const Terrain& t, double x, double z, float& h, float& w, bool
     w = mixf(w, wn, k);
 }
 
+bool in_harbour(double x, double z, double more) {
+    static const double all[][3] = {{-30750, 51090, 400}, {-29590, 50930, 220}, {-27490, 51490, 480}, {-25860, 53590, 560}, {-23370, 58000, 360}, {-19680, 64930, 280}}; // Zea, Mikrolimano, Flisvos, Alimos, Glyfada, Vouliagmeni
+    if (x < -31800 - more || x > -19000 + more || z < 50300 - more || z > 65600 + more) return false;
+    for (const auto& h : all)
+        if (std::hypot(x - h[0], z - h[1]) < h[2] + more) return true;
+    return false;
+}
+
 float Terrain::shore(double x, double z, float& w, float& level) const { // ground with sea bed, lake beds and beaches
     float h = dem(x, z);
     w = sdf(x, z);
+    if (in_harbour(x, z, 0)) { // the measured heights are those of the houses around it, also on the water
+        level = 0;
+        return w <= 0 ? std::max(-.9f + w * .2f, -5.f) : (w < kQuay ? 1.12f : std::max(h, 1.2f));
+    }
     canal(*this, x, z, h, w, false);
     bool sea = h < 1.6f;
     level = sea ? 0.f : h;

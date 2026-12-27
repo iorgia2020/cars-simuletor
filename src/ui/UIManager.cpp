@@ -17,6 +17,7 @@ std::vector<StartPlace>& startPlaces() {
         {"Αθήνα – ΟΑΚΑ", "Athens – Olympic stadium", "Μπροστά στο Ολυμπιακό Στάδιο του Μαρουσιού", "Before the Olympic stadium of Marousi", -18678, 40368, 272},
         {"Αθήνα – Λεωφόρος Συγγρού", "Athens – Syngrou Avenue", "Η μεγάλη λεωφόρος από το κέντρο προς τη θάλασσα", "The great avenue from the centre to the sea", -24186, 48271, 215},
         {"Πειραιάς", "Piraeus", "Στους δρόμους του μεγαλύτερου λιμανιού", "The streets of the largest port", -31011, 50433, 200},
+        {"Πειραιάς – Πασαλιμάνι", "Piraeus – Zea marina", "Ακτή Μουτσοπούλου, πάνω από τα σκάφη", "Akti Moutsopoulou above the boats", -30691, 51042, 180},
         {"Ναός του Ποσειδώνα", "Temple of Poseidon", "Το ακρωτήριο Σούνιο, στο νότιο άκρο της Αττικής", "Cape Sounio, the southern end of Attica", 1673, 81976, 200},
         {"Θεσσαλονίκη", "Thessaloniki", "Λεωφόρος Νίκης, δίπλα στον Θερμαϊκό", "Nikis Avenue beside the Thermaic Gulf", -89801, -248597, 130},
         {"Πάτρα", "Patras", "Όθωνος και Αμαλίας, μπροστά στο λιμάνι", "Othonos and Amalias Street in front of the port", -198042, 13763, 220},

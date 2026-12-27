@@ -14,7 +14,7 @@ from meshkit import Mesh, disc, polygon, rounded, turn  # noqa: E402
 # must match shaders/prop.hlsl
 STEEL, PAINT, CONCRETE, WOOD, PANE, LAMP, SIGNAL, SIGN, SPEED, CURVE, FAN, ABSORBER, DARKGLASS, BOARD, LITBOARD, LED, OWN, BLADE, BAR, LANE = range(20)
 # must match enum in src/world/map/CellBuilder.h
-KIND = dict(lamp=1, lamp_big=2, signal=3, stop=4, yield_=5, bus=6, pylon=7, solar=8, tank=9, antenna=10, limit=11, curve=12, bench=13, bin=14, shrine=15, kiosk=17, km=19, ac=24, fuel=26, totem=27, wind=28, lighthouse=29, toll_booth=32, toll_arm=33, toll_cushion=34, toll_light=35, rio1=36, rio2=37, rio3=38, rio4=39)
+KIND = dict(lamp=1, lamp_big=2, signal=3, stop=4, yield_=5, bus=6, pylon=7, solar=8, tank=9, antenna=10, limit=11, curve=12, bench=13, bin=14, shrine=15, kiosk=17, km=19, lantern=20, trolley=21, fishboat=22, yacht=23, ac=24, sailboat=25, fuel=26, totem=27, wind=28, lighthouse=29, toll_booth=32, toll_arm=33, toll_cushion=34, toll_light=35, rio1=36, rio2=37, rio3=38, rio4=39)
 GALV, BLACK, WHITE, DARK, GREY = (0.52, 0.54, 0.55), (0.018, 0.019, 0.02), (0.74, 0.74, 0.72), (0.055, 0.06, 0.065), (0.30, 0.31, 0.32)
 CELL = dict(stop=0, right=1, left=2, yield_=3, bus=4, crossing=5, parking=6, no_parking=7, no_entry=8, one_way=9, roundabout=10, kiosk=11, poster=12)
 
@@ -656,12 +656,179 @@ def rio(number):  # one of the four pylons with its 92 cables. x: across the bri
     return make
 
 
+GREEN = (0.030, 0.075, 0.048)  # the paint of railings, lamps and poles in Athens
+
+
+def lantern(d):  # the old cast iron lamps of Athens and of the promenade of Zea
+    m = Mesh()
+    s = pick(d, 20, 10, 6)
+    iron = lambda profile, y=0: m.lathe(profile, GREEN, PAINT, s, (0, y, 0), extra=0.5)
+    iron([(0.25, 0), (0.25, 0.10), (0.21, 0.14), (0.21, 0.42), (0.24, 0.45), (0.24, 0.50), (0.15, 0.58), (0.13, 0.80), (0.155, 0.86), (0.155, 0.90), (0.095, 0.98), (0.080, 1.35), (0.11, 1.40), (0.11, 1.45), (0.062, 1.52),
+          (0.050, 2.55), (0.075, 2.59), (0.075, 2.64), (0.045, 2.70), (0.038, 3.55), (0.085, 3.60), (0.085, 3.64), (0.05, 3.68)])
+    if d == 0:  # flutes of the foot
+        for k in range(8):
+            a = k * np.pi / 4
+            m.tube([(np.cos(a) * 0.205, 0.16, np.sin(a) * 0.205), (np.cos(a) * 0.205, 0.41, np.sin(a) * 0.205)], 0.018, GREEN, PAINT, 6, extra=0.5)
+    # the lantern: narrow below, six panes, a roof with a tip
+    n = pick(d, 6, 6, 4)
+    ring = lambda r, y: np.array([(r * np.cos(a), y, r * np.sin(a)) for a in np.arange(n) * 2 * np.pi / n])
+    m.loft([ring(0.095, 3.68), ring(0.185, 4.13)], (0.86, 0.80, 0.66), LAMP, smooth=False)
+    if d < 2:
+        for a, b in zip(ring(0.099, 3.67), ring(0.190, 4.14)):
+            m.tube([a, b], 0.010, GREEN, PAINT, 5, extra=0.5)
+    m.loft([ring(0.215, 4.13), ring(0.215, 4.16), ring(0.12, 4.27), ring(0.05, 4.32)], GREEN, PAINT, extra=0.5)
+    m.tube([(0, 4.30, 0), (0, 4.46, 0)], pick(d, 0.018, 0.02, 0.03), GREEN, PAINT, 6, extra=0.5)
+    return m
+
+
+def trolley(d):  # pole that holds the wires of the trolley buses: eight sides, slightly thinner above
+    m = Mesh()
+    s = pick(d, 8, 8, 5)
+    m.tube([(0, 0, 0), (0, 4, 0), (0, 7.9, 0)], [0.150, 0.128, 0.105], GREEN, PAINT, s, extra=0.55, flat=True)
+    if d < 2:
+        m.tube([(0, 7.88, 0), (0, 7.96, 0)], 0.115, GREEN, PAINT, s, extra=0.55)
+        m.tube([(0, 0, 0), (0, 0.05, 0)], 0.24, (0.33, 0.32, 0.30), CONCRETE, 10)
+        for y in (6.55, 7.25):  # clamps of the cables
+            m.tube([(0, y, 0), (0, y + 0.07, 0)], 0.135, GALV, STEEL, s)
+    if d == 0:  # posters and stickers at the height of a hand
+        rng = np.random.default_rng(3)
+        for k in range(7):
+            a = rng.integers(8) * np.pi / 4 + np.pi / 8
+            m.box((np.cos(a) * 0.134, rng.uniform(1.0, 1.9), np.sin(a) * 0.134), (0.004, rng.uniform(0.06, 0.22), rng.uniform(0.05, 0.09)), [(0.6, 0.6, 0.58), (0.5, 0.42, 0.1), (0.35, 0.05, 0.05), (0.1, 0.2, 0.4)][rng.integers(4)], PAINT, rot=turn((0, 1, 0), -np.degrees(a)), extra=0.7)
+    return m
+
+
+def hull(m, d, length, beam, high, draught, colours, sheer=0.5, stern=0.75, bow=-1):
+    """A ship from ring to ring, its bow to -z. colours: (below the water, side, band below the deck); returns the outline of the deck"""
+    steps = pick(d, 14, 8, 5)
+    z = np.linspace(0.5, -0.5, steps + 1) * length
+    t = np.linspace(0, 1, steps + 1)  # from the stern to the bow
+    wide = beam / 2 * np.clip(stern + (1 - stern) * np.sin(np.minimum(t / 0.45, 1) * np.pi / 2), 0, 1) * (1 - np.clip((t - 0.45) / 0.55, 0, 1) ** 2.2 * 0.97)
+    top = high + sheer * np.clip((t - 0.35) / 0.65, 0, 1) ** 1.7
+    rake = np.clip((t - 0.7) / 0.3, 0, 1) ** 1.5 * length * 0.07
+    rows = []
+    for k in range(steps + 1):
+        row = [(-draught, 0.08), (-draught * 0.5, 0.58), (0.05, 0.86), (top[k] - 0.20, 0.97), (top[k], 1.0)]
+        rows.append([(wide[k] * w, y, z[k] - (rake[k] * (y + draught) / (top[k] + draught))) for y, w in row])
+    rows = np.array(rows)
+    for band, colour in ((0, colours[0]), (1, colours[0]), (2, colours[1]), (3, colours[2])):
+        for side in (1, -1):
+            q = rows[:, band:band + 2].copy()
+            q[:, :, 0] *= side
+            n = len(q)
+            p = q.reshape(-1, 3)
+            tri, normal = [], np.zeros_like(p)
+            for i in range(n - 1):
+                a, b, c, e = 2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2
+                f = np.cross(p[c] - p[a], p[e] - p[b])
+                flip = f[0] * side < 0 or (abs(f[0]) < 1e-9 and f[1] > 0)
+                f = -f if flip else f
+                for v in (a, b, c, e):
+                    normal[v] += f
+                quad = [[a, c, b], [a, e, c]] if np.dot(np.cross(p[c] - p[a], p[b] - p[a]), f) > 0 else [[a, b, c], [a, c, e]]
+                tri += quad
+            m.put(p, normal, tri, colour, PAINT, p[:, [2, 1]], 0.25)
+    edge = rows[0]
+    back = np.vstack([edge * (1, 1, 1), edge[::-1] * (-1, 1, 1)])  # the stern
+    c = back.mean(0)
+    k = len(back)
+    tri = [[0, 1 + j, 1 + (j + 1) % k] for j in range(k)]
+    if np.cross(back[1] - c, back[2] - c)[2] < 0:
+        tri = [x[::-1] for x in tri]
+    m.put(np.vstack([c, back]), (0, 0, 1), tri, colours[1], PAINT, None, 0.25)
+    return rows[:, 4]
+
+
+def deck(m, outline, down, colour, material=WOOD, inside=0.94):
+    o = outline * (inside, 1, 1) - (0, down, 0)
+    n = len(o)
+    p = np.vstack([o, o * (-1, 1, 1)])
+    tri = []
+    for i in range(n - 1):
+        tri += [[i, i + 1, n + i + 1], [i, n + i + 1, n + i]]
+    f = np.cross(p[tri[0][1]] - p[tri[0][0]], p[tri[0][2]] - p[tri[0][0]])
+    m.put(p, (0, 1, 0), tri if f[1] > 0 else [x[::-1] for x in tri], colour, material, p[:, [0, 2]], 0.6)
+
+
+def fishboat(d):  # a small caique, 7.4 m
+    m = Mesh()
+    white, blue, red = (0.70, 0.70, 0.67), (0.035, 0.13, 0.34), (0.36, 0.045, 0.035)
+    o = hull(m, d, 7.4, 2.6, 0.72, 0.55, (red, white, blue), 0.62, 0.62)
+    deck(m, o, 0.10, (0.34, 0.24, 0.14))
+    b = 0.02 if d == 0 else 0
+    m.box((0, 1.32, 0.35), (1.35, 1.35, 1.30), white, PAINT, b, extra=0.35)  # wheelhouse
+    m.box((0, 2.04, 0.35), (1.60, 0.07, 1.65), blue, PAINT, b, extra=0.4)
+    m.box((0, 1.62, 0.35), (1.37, 0.42, 1.06), (0.02, 0.03, 0.035), DARKGLASS)
+    m.box((0, 1.62, 0.35), (1.10, 0.42, 1.32), (0.02, 0.03, 0.035), DARKGLASS)
+    if d < 2:
+        m.tube([(0, 0.7, -1.6), (0, 3.7, -1.6)], [0.05, 0.03], (0.42, 0.29, 0.15), PAINT, 8, extra=0.6)
+        for x in (-0.95, 0.95):  # awning over the stern
+            m.tube([(x, 0.7, 3.2), (x, 2.05, 3.2)], 0.022, GALV, STEEL, 6)
+        m.box((0, 2.07, 2.15), (2.05, 0.03, 2.30), (0.09, 0.33, 0.24), PAINT, extra=0.9)
+        rng = np.random.default_rng(8)
+        for k in range(pick(d, 7, 3)):  # boxes, nets, buoys
+            c = [(0.55, 0.40, 0.03), (0.50, 0.12, 0.02), (0.6, 0.6, 0.57), (0.05, 0.25, 0.33)][k % 4]
+            m.box((rng.uniform(-0.6, 0.6), 0.80, rng.uniform(1.5, 3.0)), (0.55, 0.32, 0.38), c, PAINT, b, turn((0, 1, 0), rng.uniform(0, 90)), extra=0.7)
+        for z in (-1.8, 0, 1.8):  # fenders
+            for x in (-1, 1):
+                m.tube([(x * 1.36, 0.18, z), (x * 1.36, 0.62, z)], 0.10, (0.02, 0.02, 0.022), PAINT, 8, extra=0.8)
+    return m
+
+
+def yacht(d):  # a motor yacht, 19 m
+    m = Mesh()
+    white, glass = (0.78, 0.78, 0.77), (0.012, 0.016, 0.02)
+    o = hull(m, d, 19, 5.0, 1.75, 1.1, ((0.02, 0.03, 0.05), white, white), 0.9, 0.92)
+    deck(m, o, 0.06, (0.50, 0.36, 0.22))
+    def cabin(y0, y1, z0, z1, w0, w1, slope, colour, material, extra=0.25):  # both ends lean back
+        def ring(y, w, s):
+            return np.array([(-w, y, z1), (w, y, z1), (w, y, z0 + s + 1.2), (w * 0.72, y, z0 + s), (-w * 0.72, y, z0 + s), (-w, y, z0 + s + 1.2)])
+        m.loft([ring(y0, w0, 0), ring(y1, w1, slope)], colour, material, extra=extra, smooth=False)
+    cabin(1.70, 2.25, -5.6, 5.6, 2.02, 1.98, 0.9, white, PAINT)
+    cabin(2.25, 2.98, -4.7, 5.0, 1.93, 1.80, 1.5, glass, DARKGLASS, 0)
+    cabin(2.98, 3.30, -3.1, 6.9, 2.05, 2.05, 0.3, white, PAINT)
+    cabin(3.30, 3.95, -1.6, 2.0, 1.50, 1.36, 1.2, glass, DARKGLASS, 0)
+    cabin(3.95, 4.10, -0.3, 3.6, 1.65, 1.60, 0.2, white, PAINT)
+    m.box((0, 1.05, -1.0), (5.02, 0.30, 7.0), glass, DARKGLASS)  # windows of the hull
+    if d < 2:
+        m.tube([(0, 4.1, 2.6), (0, 5.4, 3.1)], 0.06, white, PAINT, 8, extra=0.3)
+        m.box((0, 5.0, 2.95), (1.5, 0.10, 0.22), white, PAINT, extra=0.3)
+        for x in (-1, 1):  # railing at the bow
+            pts = [(x * a, h + 0.75, z) for a, h, z in o[len(o) // 2:]]
+            m.tube(pts, 0.022, GALV, STEEL, 6)
+            for a, h, z in o[len(o) // 2:]:
+                m.tube([(x * a * 0.98, h, z), (x * a, h + 0.75, z)], 0.016, GALV, STEEL, 5)
+    return m
+
+
+def sailboat(d):  # 12 m, the sails are down
+    m = Mesh()
+    white = (0.76, 0.76, 0.75)
+    o = hull(m, d, 12, 3.7, 1.15, 0.7, ((0.03, 0.05, 0.12), white, (0.05, 0.10, 0.26)), 0.30, 0.78)
+    deck(m, o, 0.04, (0.62, 0.60, 0.55), PAINT)
+    b = 0.05 if d == 0 else 0
+    m.box((0, 1.42, -0.8), (1.9, 0.50, 4.4), white, PAINT, b, extra=0.3)
+    m.box((0, 1.45, -0.8), (1.93, 0.20, 3.4), (0.015, 0.02, 0.03), DARKGLASS)
+    mast = pick(d, 0.085, 0.09, 0.11)
+    m.tube([(0, 1.1, -1.3), (0, 16.4, -1.2)], [mast, mast * 0.7], (0.62, 0.63, 0.64), STEEL, pick(d, 10, 6, 4))
+    m.tube([(0, 2.35, -1.2), (0, 2.45, 3.4)], pick(d, 0.17, 0.17, 0.2), (0.045, 0.10, 0.25), PAINT, pick(d, 10, 6, 4), extra=0.9)  # the sail in its cover
+    if d < 2:
+        for y, w in ((6.4, 1.25), (11.2, 0.95)):
+            m.tube([(-w, y, -1.05), (w, y, -1.05)], 0.03, (0.62, 0.63, 0.64), STEEL, 6)
+        m.tube([(0, 1.35, -5.9), (0, 15.9, -1.35)], 0.055 if d == 0 else 0.06, (0.70, 0.70, 0.68), PAINT, 6, extra=0.8)  # the rolled foresail
+        for x in (-1, 1):
+            for y, w in ((6.4, 1.25), (11.2, 0.95)):
+                m.tube([(x * 1.7, 1.2, -0.9), (x * w, y, -1.05), (0, min(y + 4.6, 16.2), -1.2)], 0.012, GALV, STEEL, 4)
+        m.tube([(0, 1.2, 5.8), (0, 16.3, -1.2)], 0.012, GALV, STEEL, 4)
+    return m
+
+
 def unit_(v):
     return v / np.linalg.norm(v)
 
 
 PROPS = dict(lamp=lamp, lamp_big=lambda d: lamp(d, 8.6, 1.9, 0.098, 0.048, 0.72, 0.30), signal=signal, stop=stop, yield_=yield_, bus=bus, pylon=pylon, solar=solar, tank=tank, antenna=antenna, limit=limit,
-             curve=curve, bench=bench, bin=container, shrine=shrine, kiosk=kiosk, km=km, ac=ac, fuel=fuel, totem=totem, wind=wind, lighthouse=lighthouse,
+             curve=curve, bench=bench, bin=container, shrine=shrine, kiosk=kiosk, km=km, lantern=lantern, trolley=trolley, fishboat=fishboat, yacht=yacht, sailboat=sailboat, ac=ac, fuel=fuel, totem=totem, wind=wind, lighthouse=lighthouse,
              toll_booth=toll_booth, toll_arm=toll_arm, toll_cushion=toll_cushion, toll_light=toll_light,
              rio1=rio(0), rio2=rio(1), rio3=rio(2), rio4=rio(3))
 VERTEX = np.dtype([('p', '<f4', 3), ('n', '<i2', 2), ('c', 'u1', 4), ('uv', '<f4', 2), ('uv2', '<f4', 2)])

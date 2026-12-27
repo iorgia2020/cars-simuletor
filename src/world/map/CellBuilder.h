@@ -22,12 +22,12 @@ enum {
     I_KIOSK,
     I_PARKED,
     I_KMPOST,
-    I_FAL,
-    I_FWD,
-    I_FDOOR,
-    I_FSHOP,
+    I_LANTERN, // see Athens.cpp
+    I_TROLLEY,
+    I_FISHBOAT,
+    I_YACHT,
     I_AC,
-    I_FROLL,
+    I_SAILBOAT,
     I_FUEL,
     I_TOTEM,
     I_WIND, // turbine
@@ -228,6 +228,8 @@ void clear_venues(Cell2& c, const Lat& L); // nothing else stands on their lots
 void clear_sites(Cell2& c, const Core* core);
 void median_kerbs(Cell2& c, const Lat& L, const std::vector<Edge>& E); // between two carriageways that are close to each other
 void sports(Cell2& c, const Lat& L); // lines, goals and baskets
+void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E); // railings, trolley wires, harbours
+bool old_lamps(const Cell2& c, const Edge& e);
 void lines(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E, int lod); // walls, fences, steps
 void find_stations(const Core* core, Lat& L, const std::vector<Edge>& E, int size);
 void landmarks(Cell2& c);

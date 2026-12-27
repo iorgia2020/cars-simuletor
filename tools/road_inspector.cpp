@@ -490,6 +490,7 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
     c.n = 129;
     surface(c, &core, L, E, 0);
     furniture(c, &core, L, E, 0);
+    median_kerbs(c, L, E), athens(c, &core, L, E);
     const size_t rails = c.col.size(); // up to here: guard rails, parapets, piers and tunnels
     buildings(c, &core, L, E, 0);
     scatter(c, &core, L, E, 0);

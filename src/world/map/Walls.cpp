@@ -28,15 +28,15 @@ struct Builder {
         for (V3 p : {a, b, d, a, d, e}) c.col.insert(c.col.end(), {p.x, p.y, p.z});
     }
     // An upright wall: feet and tops at both ends, half its thickness
-    void slab(Mesh& m, V3 a, V3 b, float la, float lb, float ta, float tb, float half, const uint8_t* col, float mat, float along, bool collide, bool ends) const {
+    void slab(Mesh& m, V3 a, V3 b, float la, float lb, float ta, float tb, float half, const uint8_t* col, float mat, float along, bool collide, bool ends, float wide = 0) const { // wide: for materials that want to know the width
         const float dx = b.x - a.x, dz = b.z - a.z, l = std::max(std::hypot(dx, dz), 1e-4f);
         const V3 n{-dz / l * half, 0, dx / l * half};
         const V3 A0{a.x - n.x, la, a.z - n.z}, A1{a.x + n.x, la, a.z + n.z}, B0{b.x - n.x, lb, b.z - n.z}, B1{b.x + n.x, lb, b.z + n.z};
         const V3 C0{A0.x, ta, A0.z}, C1{A1.x, ta, A1.z}, D0{B0.x, tb, B0.z}, D1{B1.x, tb, B1.z};
-        qd(m, A0, B0, D0, C0, col, along, 0, along + l, ta - la, mat);
-        qd(m, B1, A1, C1, D1, col, along + l, 0, along, tb - lb, mat);
-        qd(m, C0, D0, D1, C1, col, along, 0, along + l, 2 * half, mat);
-        if (ends) qd(m, A1, A0, C0, C1, col, 0, 0, 2 * half, ta - la, mat), qd(m, B0, B1, D1, D0, col, 0, 0, 2 * half, tb - lb, mat);
+        qd(m, A0, B0, D0, C0, col, along, 0, along + l, ta - la, mat, wide);
+        qd(m, B1, A1, C1, D1, col, along + l, 0, along, tb - lb, mat, wide);
+        qd(m, C0, D0, D1, C1, col, along, 0, along + l, 2 * half, mat, wide);
+        if (ends) qd(m, A1, A0, C0, C1, col, 0, 0, 2 * half, ta - la, mat, wide), qd(m, B0, B1, D1, D0, col, 0, 0, 2 * half, tb - lb, mat, wide);
         if (collide) solid(A0, B0, D0, C0), solid(B1, A1, C1, D1), solid(C0, D0, D1, C1);
     }
     std::vector<V3> pieces(const std::vector<V2>& p, float step) const { // points along a line, y: distance from its start
@@ -105,7 +105,7 @@ void median_kerbs(Cell2& c, const Lat& L, const std::vector<Edge>& E) { // the g
             for (size_t k = 1; k < run.size(); k++) {
                 const Point &u = run[k - 1], &v = run[k];
                 const V3 mid = (u.p + v.p) * .5f;
-                if (q.own(mid.x, mid.z)) q.slab(c.detail, u.p, v.p, u.p.y - .15f, v.p.y - .15f, u.p.y + .14f, v.p.y + .14f, (u.half + v.half) * .5f + .015f, SLABS, (float)kPath, v.s, false, k == 1 || k + 1 == run.size());
+                if (q.own(mid.x, mid.z)) q.slab(c.detail, u.p, v.p, u.p.y - .15f, v.p.y - .15f, u.p.y + .14f, v.p.y + .14f, (u.half + v.half) * .5f + .015f, SLABS, c.region == 1 && e.fl & F_URBAN ? 17.f : (float)kPath, v.s, false, k == 1 || k + 1 == run.size(), side * (u.half + v.half + .03f)); // 17: kIsland, its sign tells which side is the kerb
             }
             run.clear();
         };

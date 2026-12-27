@@ -2,7 +2,7 @@
 #include "envlight.hlsli"
 #include "world.hlsli"
 
-static const int kSteel = 0, kConcrete = 1, kKerb = 2, kTunnel = 3, kPainted = 4, kLamp = 5, kBars = 6, kPanes = 7, kAwning = 8, kBeam = 9, kFarBeam = 10, kDryStone = 11, kStoneWall = 12, kWire = 13, kPath = 14, kEarthPath = 15; // written in src/world/map
+static const int kSteel = 0, kConcrete = 1, kKerb = 2, kTunnel = 3, kPainted = 4, kLamp = 5, kBars = 6, kPanes = 7, kAwning = 8, kBeam = 9, kFarBeam = 10, kDryStone = 11, kStoneWall = 12, kWire = 13, kPath = 14, kEarthPath = 15, kCityRail = 16, kIsland = 17, kCable = 18; // written in src/world/map
 
 float2 wallPlace(float3 p, float3 n) { return abs(n.y) > 0.6 ? p.xz * float2(1, -1) : float2(p.x * -n.z + p.z * n.x, p.y); }
 
@@ -34,11 +34,38 @@ float railing(float2 at, float3 paint, float pixel, out float2 bend) {
     return all;
 }
 
+// The green railings of Athens, two metres from post to post: balls on the posts, crosses between two bars
+float cityRail(float2 at, float pixel, out float2 bend) {
+    float2 p = float2(frac(at.x / 2 + 0.5) * 2 - 1, at.y); // the post is in the middle
+    float w = max(pixel, 1e-4), all = 0;
+    bend = 0;
+    float ball = length(p - float2(0, 0.955)) - 0.045, post = p.y < 0.92 ? abs(p.x) - 0.035 : 1;
+    all = saturate(0.5 - min(ball, post) / w);
+    if (all > 0.5) bend = float2(clamp(p.x / 0.04, -1, 1), ball < post ? clamp((p.y - 0.955) / 0.045, -1, 1) : 0);
+    float bar = min(min(abs(p.y - 0.84) - 0.022, abs(p.y - 0.66) - 0.012), abs(p.y - 0.14) - 0.016);
+    float2 c = float2(abs(frac(p.x * 1.5) - 0.5) / 1.5, abs(p.y - 0.40)); // crosses
+    float cross_ = abs(c.x * 0.26 - c.y * 0.3333) / 0.4227 - 0.009, ring = abs(length(float2(c.x, p.y - 0.40)) - 0.075) - 0.008;
+    if (p.y < 0.14 || p.y > 0.66) cross_ = ring = 1;
+    float upright = p.y > 0.66 && p.y < 0.84 ? abs(frac(p.x * 6) - 0.5) / 6 - 0.007 : 1;
+    float thin = saturate(0.5 - min(min(bar, upright), min(cross_, ring)) / w) * lerp(1, 0.55, smoothstep(0.012, 0.05, w));
+    if (thin > all) bend = float2(0, 0.4);
+    return max(all, thin);
+}
+
+// Yellow and white in turn, 80 cm each, worn by tyres. along: metres, returns the colour and how much of it is there
+float4 kerbPaint(float along, float wear) {
+    float f = frac(along / 1.6), w = max(fwidth(along) / 1.6, 1e-4);
+    float yellow = smoothstep(0, w, f) * (1 - smoothstep(0.5, 0.5 + w, f));
+    if (w > 0.5) yellow = 0.5;
+    return float4(lerp(float3(0.62, 0.61, 0.57), float3(0.62, 0.36, 0.035), yellow), 1 - 0.75 * smoothstep(0.55, 0.80, wear));
+}
+static const float3 kRose[2] = {float3(0.385, 0.190, 0.195), float3(0.300, 0.150, 0.160)}; // tiles of cement
+
 GBuffer ps(WorldVertex i) {
     int kind = int(i.uv.z + 0.5);
     float3 eye = normalize(vEye - i.world), n = normalize(i.normal), paint = i.colour.rgb * i.colour.rgb, place = i.world - draw.offset;
     if (dot(n, eye) < 0) n = -n; // thin things are seen from both sides
-    float2 at = kind == kTunnel || kind == kBars || kind == kPanes || kind == kAwning || kind == kBeam || kind == kFarBeam || kind == kWire ? i.uv.xy : wallPlace(place, n);
+    float2 at = kind == kTunnel || kind == kBars || kind == kPanes || kind == kAwning || kind == kBeam || kind == kFarBeam || kind == kWire || kind == kCityRail || kind == kIsland || kind == kCable ? i.uv.xy : wallPlace(place, n);
     Spot q = spotOn(at, 0);
     bool bumps = q.pixel < 0.045;
     float4 wide = pattern(q, 13), middle = pattern(q, 3.1);
@@ -94,6 +121,12 @@ GBuffer ps(WorldVertex i) {
         float x = abs(frac(at.x) - 0.5);
         float joint = smoothstep(0.5 - 0.006 - q.pixel, 0.5 - 0.004, x) * saturate(0.012 / q.pixel);
         l.colour = lerp(lum(l.colour / mean_concrete_a), l.colour / mean_concrete_a, 0.5) * lerp(paint * 0.62, 0.40, 0.4) * (0.75 + 0.4 * middle.r) * (1 - 0.5 * joint);
+        if (paint.b < paint.r * 0.4) { // see bearing() in RoadSurface.cpp
+            float stretch = hash21(float2(floor(i.uv.x / 24), 7)); // beside pavements only here and there, or yellow alone
+            float4 c = kerbPaint(stretch < 0.55 || i.uv.w > 0.5 ? i.uv.x : 0.2, middle.g * 0.6 + pattern(q, 0.7).r * 0.4);
+            if (i.uv.w < 0.5 && stretch > 0.80) c.a = 0;
+            l.colour = lerp(lum(l.colour) * 1.15, c.rgb * (0.8 + 0.25 * middle.r), c.a);
+        }
         l.colour *= lerp(0.62, 1, smoothstep(0.0, 0.07, i.uv.y)); // dirt from the wheels at its foot
         l.roughness = 0.75;
         o.specular = 0.35;
@@ -130,6 +163,31 @@ GBuffer ps(WorldVertex i) {
         l.roughness = metal ? 0.32 : 0.05;
         o.metal = metal ? 1 : 0;
         o.specular = metal ? 0.5 : 0.8;
+    } else if (kind == kCityRail) {
+        float2 bend;
+        cut = cityRail(at, q.pixel, bend) < max(noise, 0.02);
+        l.normal = float3(bend * 0.85, sqrt(saturate(1 - 0.72 * dot(bend, bend))));
+        l.colour = paint * (0.75 + 0.5 * middle.r);
+        l.roughness = 0.42;
+    } else if (kind == kCable) { // 16 mm thick, never thinner than what can be seen
+        float away_ = abs(at.y - 0.5) * 0.1; // at least as wide as a pixel, and gone far away
+        cut = away_ > 0.5 * max(0.016, min(q.pixel * 1.1, 0.09)) || noise < smoothstep(0.05, 0.16, q.pixel);
+        l.colour = paint;
+        l.roughness = 0.5;
+    } else if (kind == kIsland) { // between two carriageways: tiles, and a striped kerb on the side of the traffic
+        l = lay(T_CONCRETE, T_CONCRETE_N, q, 1.6, bumps);
+        float3 grain = lerp(1, l.colour / mean_concrete_a, 0.6);
+        float side = i.uv.w > 0 ? at.y : -i.uv.w - at.y;
+        if (abs(n.y) < 0.6 || side < 0.17) {
+            float4 c = kerbPaint(at.x, middle.g * 0.6 + pattern(q, 0.7).r * 0.4);
+            l.colour = lerp(0.36, c.rgb, c.a) * grain * (0.8 + 0.25 * middle.r);
+        } else {
+            float2 t = at / 0.4, f = abs(frac(t) - 0.5) * 0.4;
+            float joint = smoothstep(0.2 - 0.004 - q.pixel, 0.2 - 0.003, max(f.x, f.y)) * saturate(0.010 / q.pixel);
+            l.colour = lerp(kRose[0], kRose[1], hash21(floor(t))) * grain * (0.75 + 0.4 * middle.r) * (1 - 0.5 * joint);
+        }
+        l.roughness = 0.8;
+        o.specular = 0.35;
     } else if (kind == kAwning) {
         bool front = abs(n.y) < 0.12;
         float period = 0.42, w = max(q.pixel / period, 0.001), stripes = frac(dot(paint, float3(91.7, 47.3, 13.1))), f = abs(frac(at.x / period) - 0.5) * 2;
@@ -172,7 +230,7 @@ GBuffer ps(WorldVertex i) {
     float3 along = abs(n.y) > 0.95 ? float3(1, 0, 0) : normalize(float3(-n.z, 0, n.x)), rise = cross(along, n);
     if (rise.y < 0) rise = -rise;
     o.normal = normalize(along * l.normal.x + rise * l.normal.y + n * l.normal.z);
-    o.roughness = kind == kPanes || kind == kBars ? l.roughness : filteredRoughness(o.normal, l.roughness);
+    o.roughness = kind == kPanes || kind == kBars || kind == kCityRail || kind == kCable ? l.roughness : filteredRoughness(o.normal, l.roughness);
     return pack(o, i.now, i.before);
 }
 
@@ -181,6 +239,10 @@ void psShadow(float4 position : SV_Position, float2 at : PLACE, nointerpolation 
     float2 bend, w = max(abs(ddx(at)), abs(ddy(at)));
     if (int(look.x + 0.5) == kBars) {
         if (railing(at, look.y, max(w.x, w.y), bend) < 0.4 + 0.2 * ditherNoise(position.xy)) discard;
+    } else if (int(look.x + 0.5) == kCityRail) {
+        if (cityRail(at, max(w.x, w.y), bend) < 0.4 + 0.2 * ditherNoise(position.xy)) discard;
+    } else if (int(look.x + 0.5) == kCable) {
+        discard;
     } else if (int(look.x + 0.5) == kWire) {
         if (ditherNoise(position.xy) > 0.10) discard;
     } else if (int(look.x + 0.5) == kPanes) {
@@ -198,9 +260,11 @@ float4 psLit(WorldVertex i) : SV_Target {
     float3 n = normalize(i.normal), c = i.colour.rgb * i.colour.rgb * 0.7;
     if (dot(n, vEye - i.world) < 0) n = -n;
     if (kind == kPanes) c = 0.12;
-    if (kind == kWire) discard;
+    if (kind == kWire || kind == kCable) discard;
+    if (kind == kIsland) c = float3(0.32, 0.17, 0.17);
     if (kind == kLamp) return float4(float3(1.0, 0.72, 0.40) * 5, 1);
     float2 bend;
+    if (kind == kCityRail && cityRail(i.uv.xy, 0.03, bend) < 0.5) discard;
     if (kind == kBars && railing(i.uv.xy, c, 0.03, bend) < 0.5) discard;
     return float4(litSurface(min(c, 0.7), n, i.world), 1);
 }
