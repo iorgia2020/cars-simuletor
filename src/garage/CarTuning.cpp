@@ -1,5 +1,6 @@
 #include "garage/CarTuning.h"
 #include "core/Log.h"
+#include "garage/CarCatalogue.h"
 #include <sstream>
 
 namespace gcs {
@@ -12,17 +13,17 @@ const TunePlace& tunePlace(Tune t) {
         {"brakes", "Φρένα", "Brakes", false, {{"εργοστασίου", "factory", 0}, {"σπορ τακάκια, δίσκοι", "sports pads, discs", 1300}, {"μεγάλα, 6 έμβολα", "large, 6 pistons", 4600}}},
         {"height", "Ανάρτηση", "Suspension", false, {{"εργοστασίου", "factory", 0}, {"ελατήρια  -15 mm", "springs  -15 mm", 700}, {"ρυθμιζόμενη  -25 mm", "coilovers  -25 mm", 2300}, {"πίστας  -35 mm", "track  -35 mm", 4100}}},
         {"wheels", "Ζάντες", "Wheels", true, {{"εργοστασίου", "factory", 0}, {"σφυρήλατες, 5 διπλές", "forged, 5 twin spokes", 4200}, {"σφυρήλατες, πλέγμα Y", "forged, Y mesh", 4900}, {"πλατιές, 5 ακτίνες", "wide, 5 spokes", 3900}}},
-        {"rims", "Χρώμα ζάντας", "Colour of the wheels", true, {{"σκούρο γκρι", "dark grey", 0}, {"μαύρο γυαλιστερό", "gloss black", 380}, {"ασημί", "silver", 380}, {"χρυσό", "gold", 420}, {"μπρονζέ ματ", "matt bronze", 420}, {"λευκό", "white", 380}}},
+        {"rims", "Χρώμα ζάντας", "Colour of the wheels", true, {{"σκούρο γκρι", "dark grey", 0}, {"μαύρο γυαλιστερό", "gloss black", 380}, {"ασημί", "silver", 380}, {"χρυσό", "gold", 420}, {"μπρονζέ ματ", "matt bronze", 420}, {"λευκό", "white", 380}, {"χρώμιο", "chrome", 650}, {"ροζ", "pink", 420}, {"λαχανί", "lime green", 420}}},
         {"calipers", "Δαγκάνες", "Brake calipers", true, {{"μπλε M", "M blue", 0}, {"κόκκινο", "red", 290}, {"κίτρινο", "yellow", 290}, {"μαύρο", "black", 290}, {"χρυσό", "gold", 340}}},
         {"finish", "Φινίρισμα βαφής", "Finish of the paint", true, {{"γυαλιστερό", "gloss", 0}, {"σατινέ", "satin", 1900}, {"ματ (frozen)", "matt (frozen)", 2600}}},
         {"tint", "Φιμέ τζάμια", "Window tint", true, {{"χωρίς", "none", 0}, {"ελαφρύ", "light", 220}, {"μεσαίο", "medium", 260}, {"σκούρο", "dark", 300}}},
         {"splitter", "Εμπρός σπλίτερ", "Front splitter", true, {{"χωρίς", "none", 0}, {"ανθρακόνημα", "carbon fibre", 1450}}},
         {"skirts", "Πλαϊνά", "Side skirts", true, {{"εργοστασίου", "factory", 0}, {"ανθρακόνημα", "carbon fibre", 1250}}},
-        {"spoiler", "Αεροτομή", "Spoiler", true, {{"χωρίς", "none", 0}, {"χείλος, ανθρακόνημα", "lip, carbon fibre", 750}, {"πίστας, ανθρακόνημα", "track wing, carbon fibre", 3400}}},
+        {"spoiler", "Αεροτομή", "Spoiler", true, {{"χωρίς", "none", 0}, {"χείλος, ανθρακόνημα", "lip, carbon fibre", 750}, {"πίστας, ανθρακόνημα", "track wing, carbon fibre", 3400}, {"τεράστια διπλή, με νέον", "huge, double, with neon", 3900}}},
         {"diffuser", "Διαχύτης", "Rear diffuser", true, {{"εργοστασίου", "factory", 0}, {"ανθρακόνημα", "carbon fibre", 1150}}},
         {"tips", "Απολήξεις εξάτμισης", "Exhaust tips", true, {{"ατσάλι", "steel", 0}, {"μαύρες", "black", 240}, {"μπλε τιτάνιο", "blue titanium", 480}}},
         {"ambient", "Φως καμπίνας", "Cabin light", true, {{"μπλε", "blue", 0}, {"λευκό", "white", 160}, {"κόκκινο", "red", 160}, {"πορτοκαλί", "orange", 160}, {"πράσινο", "green", 160}, {"μωβ", "purple", 160}}},
-        {"swap", "Αλλαγή κινητήρα", "Engine swap", false, {{"εργοστασίου", "factory", 0}, {"2.0 Turbo, 4κύλινδρος", "2.0 turbo, 4 cylinders", 9500}, {"3.2 S54, 6 σε σειρά", "3.2 S54, straight six", 15500}, {"3.0 S58 Biturbo, 6 σε σειρά", "3.0 S58 twin turbo, straight six", 27000}, {"5.0 V8 ατμοσφαιρικός", "5.0 V8, no turbo", 21000}, {"4.0 V8 Biturbo", "4.0 V8 twin turbo", 38000}}},
+        {"swap", "Αλλαγή κινητήρα", "Engine swap", false, {{"εργοστασίου", "factory", 0}, {"2.0 Turbo, 4κύλινδρος", "2.0 turbo, 4 cylinders", 9500}, {"3.2 S54, 6 σε σειρά", "3.2 S54, straight six", 15500}, {"3.0 S58 Biturbo, 6 σε σειρά", "3.0 S58 twin turbo, straight six", 27000}, {"5.0 V8 ατμοσφαιρικός", "5.0 V8, no turbo", 21000}, {"4.0 V8 Biturbo", "4.0 V8 twin turbo", 38000}, {"1.3 Hayabusa, από μηχανή", "1.3 Hayabusa, from a motorcycle", 6900}}},
         {"charger", "Υπερπλήρωση", "Forced induction", false, {{"εργοστασίου", "factory", 0}, {"κομπρέσορας", "supercharger", 6800}, {"μεγάλο turbo", "large single turbo", 7900}, {"διπλά turbo", "twin turbos", 9600}}},
         {"cooler", "Intercooler", "Intercooler", false, {{"εργοστασίου", "factory", 0}, {"μεγάλο, μπροστά", "large, at the front", 1350}, {"αγωνιστικό με νερό", "racing, water cooled", 2900}}},
         {"ecu", "Εγκέφαλος (ECU)", "Control unit (ECU)", false, {{"εργοστασίου", "factory", 0}, {"δικό σου πρόγραμμα", "your own programme", 900}}},
@@ -30,13 +31,55 @@ const TunePlace& tunePlace(Tune t) {
         {"bumper", "Εμπρός προφυλακτήρας", "Front bumper", true, {{"εργοστασίου", "factory", 0}, {"με πτερύγια, ανθρακόνημα", "with wings, carbon fibre", 980}}},
         {"hood", "Καπό", "Hood", true, {{"εργοστασίου", "factory", 0}, {"ανθρακόνημα", "carbon fibre", 2400}, {"ανθρακόνημα με εξαγωγές αέρα", "carbon fibre with vents", 3300}, {"στο χρώμα, με εξαγωγές αέρα", "painted, with vents", 1700}}},
         {"fenders", "Φτερά", "Fenders", true, {{"εργοστασίου", "factory", 0}, {"φαρδιά  +25 mm", "wide  +25 mm", 3200}, {"πολύ φαρδιά  +50 mm", "very wide  +50 mm", 6400}}},
+        {"kit", "Κιτ αμαξώματος", "Body kit", true, {{"εργοστασίου", "factory", 0}, {"BRABUS", "BRABUS", 2400}, {"BRABUS φαρδύ, με βίδες", "BRABUS wide body, screwed on", 4900}}},
+        {"doorsound", "Ηχεία στις πόρτες", "Loudspeakers in the doors", true, {{"εργοστασίου", "factory", 0}, {"3 σε κάθε πόρτα", "3 in every door", 450}, {"6 σε κάθε πόρτα, μέσα-έξω, LED", "6 in every door, in and out, LED", 1250}}},
+        {"bootsound", "Ηχεία στο πορτμπαγκάζ", "Loudspeakers in the boot", true, {{"χωρίς", "none", 0}, {"subwoofer 30 cm, ενισχυτής", "30 cm subwoofer, amplifier", 690}, {"τοίχος 2 × 38 cm, LED", "wall, 2 × 38 cm, LED", 2350}}},
+        {"nosesound", "Ηχεία στη μούρη", "Loudspeakers in the nose", true, {{"χωρίς", "none", 0}, {"4 ηχεία, LED", "4 loudspeakers, LED", 980}}},
+        {"roofsound", "Ηχεία στην οροφή", "Loudspeakers on the roof", true, {{"χωρίς", "none", 0}, {"μπάρα με 4 ηχεία", "bar with 4 loudspeakers", 1400}, {"4 ηχεία, κόρνες, προβολείς", "4 loudspeakers, horns, lamps", 2100}}},
+        {"neon", "Νέον", "Neon lights", true, {{"χωρίς", "none", 0}, {"μπλε", "blue", 350}, {"μωβ", "purple", 350}, {"πράσινο", "green", 350}, {"κόκκινο", "red", 350}, {"λευκό", "white", 350}, {"ουράνιο τόξο", "rainbow", 590}, {"χτυπάει με τη μουσική", "beats with the music", 790}}},
+        {"horn", "Κόρνα", "Horn", true, {{"εργοστασίου", "factory", 0}, {"αέρος, από νταλίκα", "air horn of a lorry", 180}, {"La Cucaracha", "La Cucaracha", 260}}},
+        {"frame", "Χρώμα πλαισίου", "Colour of the frame", true, {{"ασημί", "silver", 0}, {"μαύρο", "black", 600}, {"ίδιο με τη βαφή", "like the paint", 700}, {"λευκό", "white", 600}, {"χρυσό", "gold", 900}, {"ροζ", "pink", 900}, {"λαχανί", "lime green", 900}}},
     };
     return list[size_t(t)];
 }
 
+bool tuneFits(Tune t, int option, const CarData& data, const std::string& car) {
+    if (option < 0 || option >= int(tunePlace(t).options.size())) return false;
+    if (option == 0) return true;
+    const bool smart = car == CarCatalogue::kSmart, fuel = !data.engine.electric;
+    switch (t) {
+        case Tune::Exhaust:
+        case Tune::Ecu:
+        case Tune::Gearbox: return fuel;
+        case Tune::Swap: return fuel && (smart ? option == 1 || option == 6 : option < 6 || data.mass < 1150); // the engine of a motorcycle pulls only light cars
+        case Tune::Charger: return fuel && (!smart || option == 2);
+        case Tune::Cooler: return fuel && (!smart || option == 1);
+        case Tune::Engine:
+        case Tune::Tyres:
+        case Tune::Brakes:
+        case Tune::Height:
+        case Tune::Neon:
+        case Tune::Horn: return true;
+        case Tune::Kit:
+        case Tune::DoorSound:
+        case Tune::BootSound:
+        case Tune::NoseSound:
+        case Tune::RoofSound:
+        case Tune::Frame: return smart;
+        case Tune::Splitter: // the kit of the Smart has all of these
+        case Tune::Skirts:
+        case Tune::Diffuser:
+        case Tune::Bumper:
+        case Tune::Hood:
+        case Tune::Fenders: return !smart && CarCatalogue::detailed(car);
+        case Tune::Spoiler: return smart || (option < 3 && CarCatalogue::detailed(car));
+        default: return CarCatalogue::detailed(car);
+    }
+}
 bool tuneFits(Tune t, const CarData& data, const std::string& car) {
-    if (tunePlace(t).look) return car == "bmw_m4_competition_2022" || car == "bmw_m3_e46_2003";
-    return !data.engine.electric || (t != Tune::Exhaust && t != Tune::Swap && t != Tune::Charger && t != Tune::Cooler && t != Tune::Ecu && t != Tune::Gearbox);
+    for (int k = 1; k < int(tunePlace(t).options.size()); k++)
+        if (tuneFits(t, k, data, car)) return true;
+    return false;
 }
 
 namespace {
@@ -61,12 +104,32 @@ double tuneWorth(const CarTuning& t, const CarData& data) { // the dealer pays l
 
 Vec2 tunedWider(const CarTuning& t) {
     static const Vec2 wide[] = {{0, 0}, {0.022f, 0.028f}, {0.042f, 0.056f}};
-    return wide[t[Tune::Fenders]];
+    return t[Tune::Kit] == 2 ? Vec2{0.052f, 0.064f} : wide[t[Tune::Fenders]];
 }
 
 float tunedLower(const CarTuning& t) {
     static const float lower[] = {0, 0.015f, 0.025f, 0.035f};
     return lower[t[Tune::Height]];
+}
+
+CarSpeakers speakersOf(const CarTuning& t) {
+    static const float inDoor[] = {0, 0.45f, 0.75f}, outDoor[] = {0, 0.05f, 0.45f}, inBoot[] = {0, 0.35f, 0.70f}, outBoot[] = {0, 0.12f, 0.38f}, outRoof[] = {0, 0.55f, 0.62f}, punch[] = {0, 0.45f, 0.95f};
+    CarSpeakers s;
+    s.inside += inDoor[t[Tune::DoorSound]] + inBoot[t[Tune::BootSound]];
+    s.outside += outDoor[t[Tune::DoorSound]] + outBoot[t[Tune::BootSound]] + (t[Tune::NoseSound] ? 0.40f : 0.0f) + outRoof[t[Tune::RoofSound]];
+    s.punch = std::min(punch[t[Tune::BootSound]] + (t[Tune::DoorSound] == 2 ? 0.15f : 0.0f), 1.0f);
+    s.deep = t[Tune::BootSound] == 2 ? 24.0f : (t[Tune::BootSound] == 1 ? 34.0f : (t[Tune::DoorSound] ? 58.0f : 95.0f));
+    s.horns = t[Tune::RoofSound] == 2;
+    return s;
+}
+
+Vec3 neonColour(const CarTuning& t, float seconds, float beat) {
+    static const Vec3 list[] = {{0.05f, 0.28f, 1.0f}, {0.04f, 0.22f, 1.0f}, {0.52f, 0.03f, 1.0f}, {0.05f, 1.0f, 0.10f}, {1.0f, 0.02f, 0.02f}, {0.85f, 0.90f, 1.0f}};
+    const int k = t[Tune::Neon];
+    if (k < 6) return list[k];
+    const float h = std::fmod(k == 6 ? seconds * 0.12f : seconds * 0.045f, 1.0f) * 6; // around the circle of colours
+    const Vec3 c{saturate(std::fabs(h - 3) - 1), saturate(2 - std::fabs(h - 2)), saturate(2 - std::fabs(h - 4))};
+    return Vec3{c.x * c.x + 0.015f, c.y * c.y + 0.015f, c.z * c.z + 0.015f} * (k == 6 ? 1.0f : 0.10f + 1.25f * beat * beat);
 }
 
 // ------------------------------------------------ control unit
@@ -113,14 +176,15 @@ const Swap& swapOf(int k) {
         {6, 3.246f, 365, 343, 850, 8000, 0.201f, 21.3f, 0.0091f, 0, 3000, 0.0300f, 175, {600, 1000, 1500, 2000, 3000, 4000, 5000, 7900, 8000}, {0.609f, 0.678f, 0.748f, 0.809f, 0.906f, 0.970f, 1.0f, 0.922f, 0.713f}},
         {6, 2.993f, 650, 510, 700, 7200, 0.190f, 20.0f, 0.0085f, 1.70f, 3500, 0.0385f, 187, {600, 1000, 2000, 3000, 4500, 5500, 6250, 7200}, {0.78f, 0.85f, 0.93f, 0.97f, 1.00f, 0.99f, 0.95f, 0.88f}},
         {8, 4.951f, 530, 450, 750, 7300, 0.255f, 30.0f, 0.0105f, 0, 3000, 0.0300f, 198, {600, 1000, 1500, 2000, 3000, 4000, 4900, 6500, 7300}, {0.66f, 0.73f, 0.80f, 0.86f, 0.94f, 0.99f, 1.00f, 0.95f, 0.80f}},
-        {8, 3.993f, 800, 625, 720, 7000, 0.240f, 27.0f, 0.0098f, 1.45f, 4300, 0.0480f, 216, {600, 1000, 2000, 3000, 4500, 5500, 6300, 7000}, {0.78f, 0.85f, 0.93f, 0.98f, 1.00f, 0.99f, 0.95f, 0.87f}}};
+        {8, 3.993f, 800, 625, 720, 7000, 0.240f, 27.0f, 0.0098f, 1.45f, 4300, 0.0480f, 216, {600, 1000, 2000, 3000, 4500, 5500, 6300, 7000}, {0.78f, 0.85f, 0.93f, 0.98f, 1.00f, 0.99f, 0.95f, 0.87f}},
+        {4, 1.340f, 155, 197, 1150, 10800, 0.052f, 9.5f, 0.0021f, 0, 3000, 0.0300f, 86, {600, 1500, 2500, 3500, 5000, 6500, 7200, 9500, 10800}, {0.58f, 0.70f, 0.80f, 0.87f, 0.94f, 0.99f, 1.00f, 0.95f, 0.82f}}}; // out of a motorcycle
     return list[size_t(k - 1)];
 }
 void exchange(CarData& d, int k) {
     const Swap& s = swapOf(k);
     EngineData& e = d.engine;
     const float before = 62 + e.displacement * 1000 * 36 + (e.boost > 0.05f ? 14.0f : 0.0f), more = s.mass - before; // kg
-    d.frontShare = (d.mass * d.frontShare + more * 0.93f) / (d.mass + more);
+    d.frontShare = (d.mass * d.frontShare + more * (d.frontShare < 0.46f ? 0.06f : 0.93f)) / (d.mass + more); // where the engine is
     d.mass += more;
     const float grow = s.torque / e.torque, turns = s.limit / e.limit;
     e.cylinders = s.cylinders;
@@ -134,7 +198,7 @@ void exchange(CarData& d, int k) {
     const float peak = s.boost > 0.05f ? 1 + s.boost * 0.97f : 1;
     e.air = (s.torque + s.drag + s.dragPerRpm * 4500) / peak * 1.012f;
     d.gearbox.converter *= grow;
-    d.gearbox.final *= clamp(turns, 0.85f, 1.25f) * (grow > 1.6f ? 0.86f : 1.0f); // longer behind an engine with much torque
+    d.gearbox.final *= clamp(turns, 0.85f, k == 6 ? 1.70f : 1.25f) * (grow > 1.6f ? 0.86f : 1.0f); // longer behind an engine with much torque
     if (d.topSpeed > 60 || s.ps > 300) d.topSpeed = 460 / 3.6f; // the limiter was in the old control unit
 }
 } // namespace
@@ -262,6 +326,21 @@ CarData tuned(CarData d, const CarTuning& t) {
     if (t[Tune::Spoiler] == 2) d.axle[1].lift -= 0.260f, d.axle[0].lift += 0.030f, d.dragArea += 0.065f, d.mass += 5;
     if (t[Tune::Diffuser]) d.axle[1].lift -= 0.040f;
     if (t[Tune::Skirts]) d.axle[0].lift -= 0.010f, d.axle[1].lift -= 0.010f;
+    if (t[Tune::Spoiler] == 3) d.axle[1].lift -= 0.330f, d.axle[0].lift += 0.055f, d.dragArea += 0.105f, d.mass += 11;
+    // What was made for the Smart: it all weighs something and stands in the wind
+    if (const int k = t[Tune::Kit]) {
+        d.axle[0].lift -= k == 1 ? 0.030f : 0.045f, d.axle[1].lift -= k == 1 ? 0.024f : 0.038f, d.dragArea += k == 1 ? 0.010f : 0.042f, d.mass += k == 1 ? 16.0f : 34.0f;
+        if (k == 2) {
+            const Vec2 wide = tunedWider(t);
+            d.axle[0].track += wide.x * 2, d.axle[1].track += wide.y * 2;
+            for (CarData::Axle& a : d.axle) a.tyre.gripY *= 1.045f, a.tyre.gripX *= 1.02f;
+            d.half.x += wide.y;
+        }
+    }
+    static const float doors[] = {0, 9, 22}, boot[] = {0, 26, 64}, roof[] = {0, 15, 23}, wind[] = {0, 0.045f, 0.060f};
+    const float behind = boot[t[Tune::BootSound]], ahead = t[Tune::NoseSound] ? 12.0f : 0.0f, side = doors[t[Tune::DoorSound]] + roof[t[Tune::RoofSound]], all = behind + ahead + side;
+    if (all > 0) d.frontShare = (d.mass * d.frontShare + ahead * 1.05f + side * 0.5f + behind * 0.02f) / (d.mass + all), d.mass += all;
+    d.dragArea += wind[t[Tune::RoofSound]];
     if (t[Tune::Wheels]) // forged rims are lighter
         for (CarData::Axle& a : d.axle) a.unsprung -= 2.2f, a.inertia *= 0.95f;
     return d;

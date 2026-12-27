@@ -1,7 +1,7 @@
 """The instruments of the cars: what stands where. One table for the shapes (tools/build_dials.py) and for the game (data/cars/dials.ini).
 Places in pixels of the picture 1280 x 536. dial: kind, x, y, radius, half of the angle, most, step of the large marks, small marks in one step, a label every, size of the numbers, 1: on the floor of another dial.
 arrows: left x, right x, y, and where the lamps for the beams stand"""
-SPEED, RPM, FUEL, TEMP, OIL, VOLT, POWER = range(7)
+SPEED, RPM, FUEL, TEMP, OIL, VOLT, POWER, CLOCK = range(8)
 
 
 def two(most, revs, every=40, size=26, r=196, x=(372, 908), left=RPM):
@@ -13,6 +13,10 @@ def two(most, revs, every=40, size=26, r=196, x=(372, 908), left=RPM):
 CARS = {
     'bmw_m3_e46_2003': dict(made=True, dials=[(SPEED, 430, 250, 198, 135, 360, 20, 2, 40, 26), (RPM, 850, 250, 198, 135, 9, 1, 5, 1, 38), (FUEL, 118, 285, 84, 60, 1, 0.5, 2, 0.5, 19), (OIL, 1162, 285, 84, 60, 150, 50, 2, 50, 19)],
                             text='F1EFE9', red='FF5A12', needle='FF2B12', lcd='FF5A12', odo=(430, 370, 130), trip=(430, 405, 92), gear=(850, 388, 62), arrows=(612, 668, 44), lamps=(640, 372), logo='M', logo_at=(850, 313), warm=1),
+    'nissan_skyline_gtr_r34_1999': dict(made=True, dials=[(SPEED, 985, 285, 170, 130, 340, 20, 2, 40, 23), (RPM, 590, 262, 205, 130, 10, 1, 2, 1, 38), (FUEL, 214, 428, 76, 60, 1, 0.5, 2, 0.5, 18), (TEMP, 214, 262, 76, 60, 130, 40, 2, 40, 17)],
+                                        text='F4F2EC', red='FF2A14', needle='FF4A16', lcd='FFB040', odo=(985, 385, 128), trip=(985, 418, 90), gear=(590, 392, 60), arrows=(760, 806, 60), lamps=(590, 330), logo='GT-R', logo_at=(985, 338)),
+    'smart_fortwo_brabus_2004': dict(made=True, dials=[(SPEED, 640, 290, 214, 112, 270, 30, 2, 30, 30), (RPM, 170, 268, 126, 130, 7, 1, 2, 1, 26), (CLOCK, 1110, 268, 126, 180, 12, 3, 3, 3, 26)],
+                                     text='EEF1F4', red='FF3A1E', needle='FF5A14', lcd='FFA04A', odo=(640, 378, 142), trip=(640, 412, 100), gear=(552, 412, 50), fuel_bar=(728, 420, 62), arrows=(560, 720, 252, 640, 252), lamps=(640, 322), slope='202226', floor='121316'),
     'citroen_c3_2005': dict(dials=[(SPEED, 640, 268, 232, 128, 260, 20, 2, 40, 27), (RPM, 258, 320, 120, 125, 7, 1, 2, 1, 24), (FUEL, 1022, 320, 120, 60, 1, 0.5, 4, 0.5, 22)],
                             text='E8ECF0', red='FF4020', needle='FF7A1A', lcd='FFB46A', odo=(640, 372, 150), trip=(640, 408, 100), gear=(258, 388, 50), arrows=(404, 876, 165, 893, 398), lamps=(893, 424), slope='23262B', floor='101216', ring='TRIM', depth=0.9),
     'nissan_micra_2014': dict(dials=two(280, 8, 40, 26), text='F2F4F6', red='FF3A1E', needle='FF5A1E', lcd='CFE6FF', odo=(640, 330, 118), trip=(640, 366, 96), gear=(640, 280, 60), fuel_bar=(640, 226, 104), arrows=(612, 668, 130), lamps=(640, 402), ring='CHROME', depth=0.9, bezel=0.8),

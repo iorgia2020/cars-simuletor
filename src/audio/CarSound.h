@@ -28,7 +28,7 @@ private:
     float m_rate = 1, m_leastAhead = 1e9f, m_watch = 0;
     CarStep m_last;
     EngineSound m_engine;
-    Clip m_roadInside, m_windInside, m_roadOutside, m_roadWet, m_gravel, m_squeal, m_scrape, m_horn, m_on, m_off, m_crash[3], m_rainInside, m_rainHood;
+    Clip m_roadInside, m_windInside, m_roadOutside, m_roadWet, m_gravel, m_squeal, m_scrape, m_horn, m_hornAir, m_hornTune, m_on, m_off, m_crash[3], m_rainInside, m_rainHood;
     Voice m_rollInside, m_wind, m_roof, m_hood, m_hornVoice, m_click, m_hits[3], m_scrapeVoice;
     struct Wheel {
         Voice roll, wet, loose, squeal;

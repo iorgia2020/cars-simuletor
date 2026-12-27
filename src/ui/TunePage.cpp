@@ -21,19 +21,24 @@ struct Group {
 const std::vector<Group>& groups() {
     static const std::vector<Group> list = {
         {"group_fit", "Στήσιμο", "Fitment", "ύψος, φαρδιά φτερά, λάστιχα, φρένα", "height, wide wings, tyres, brakes", 0x5B6B7F, UIManager::Side::Flank, {int(Tune::Height), int(Tune::Fenders), int(Tune::Tyres), int(Tune::Brakes)}},
-        {"group_look", "Εμφάνιση", "Body parts", "καπό, προφυλακτήρες, αεροτομές, φιμέ", "hood, bumpers, spoilers, window tint", 0x1FA58C, UIManager::Side::Front,
-         {int(Tune::Hood), int(Tune::Bumper), int(Tune::Splitter), int(Tune::Skirts), int(Tune::Spoiler), int(Tune::Diffuser), int(Tune::Tips), int(Tune::Tint)}},
+        {"group_look", "Εμφάνιση", "Body parts", "κιτ, προφυλακτήρες, αεροτομές, φιμέ", "kits, bumpers, spoilers, window tint", 0x1FA58C, UIManager::Side::Front,
+         {int(Tune::Kit), int(Tune::Hood), int(Tune::Bumper), int(Tune::Splitter), int(Tune::Skirts), int(Tune::Spoiler), int(Tune::Diffuser), int(Tune::Tips), int(Tune::Tint)}},
         {"group_upgrades", "Αναβαθμίσεις", "Upgrades", "κινητήρας, turbo, εξάτμιση, ECU, κιβώτιο", "engine, turbo, exhaust, ECU, gearbox", 0xA23CC8, UIManager::Side::Free,
          {int(Tune::Swap), int(Tune::Engine), int(Tune::Charger), int(Tune::Cooler), int(Tune::Exhaust), int(Tune::Ecu), int(Tune::Gearbox)}},
         {"group_wheels", "Ζάντες", "Wheels", "σχέδιο, χρώμα και δαγκάνες", "design, colour and calipers", 0x7C8896, UIManager::Side::Wheel, {int(Tune::Wheels), int(Tune::RimColour), int(Tune::Calipers)}},
-        {"group_paint", "Βαφείο", "Paint booth", "χρώμα και φινίρισμα", "colour and finish", 0xE0563C, UIManager::Side::Free, {kPaint, int(Tune::Finish)}},
+        {"group_paint", "Βαφείο", "Paint booth", "χρώμα και φινίρισμα", "colour and finish", 0xE0563C, UIManager::Side::Free, {kPaint, int(Tune::Frame), int(Tune::Finish)}},
         {"group_cabin", "Καμπίνα", "Cabin", "δέρμα και φως", "leather and light", 0xC98A2B, UIManager::Side::Cabin, {kLeather, int(Tune::Ambient)}},
+        {"group_sound", "Ήχος και νέον", "Sound and neon", "ηχεία, κόρνα, φώτα κάτω από το αυτοκίνητο", "loudspeakers, horn, lights below the car", 0xE02F9E, UIManager::Side::Free, // kSoundGroup
+         {int(Tune::DoorSound), int(Tune::BootSound), int(Tune::NoseSound), int(Tune::RoofSound), int(Tune::Neon), int(Tune::Horn)}},
     };
     return list;
 }
 UIManager::Side sideOf(int place) {
     switch (place) {
         case int(Tune::Hood):
+        case int(Tune::Kit):
+        case int(Tune::NoseSound):
+        case int(Tune::Horn):
         case int(Tune::Bumper):
         case int(Tune::Splitter):
         case int(Tune::Swap):
@@ -45,10 +50,14 @@ UIManager::Side sideOf(int place) {
         case int(Tune::Brakes):
         case int(Tune::Tyres): return UIManager::Side::Wheel;
         case int(Tune::Tint):
+        case int(Tune::Frame):
+        case int(Tune::DoorSound):
+        case int(Tune::Neon):
         case int(Tune::Fenders):
         case int(Tune::Skirts):
         case int(Tune::Height): return UIManager::Side::Flank;
         case int(Tune::Spoiler):
+        case int(Tune::BootSound):
         case int(Tune::Diffuser):
         case int(Tune::Tips):
         case int(Tune::Exhaust): return UIManager::Side::Rear;
@@ -58,11 +67,13 @@ UIManager::Side sideOf(int place) {
     }
 }
 Colour swatchOf(Tune t, int option) { // colours of rims, calipers and lamps; alpha 0: none
-    static const uint32_t rims[] = {0x3A3D41, 0x0C0D0F, 0xC9CDD2, 0xC79A3E, 0x9A6B42, 0xF2F2F0, 0x2E5E8C}, calipers[] = {0x1F5FB4, 0xC0201C, 0xE4BE1E, 0x141416, 0xC79A3E}, lights[] = {0x2E7DFF, 0xF4F6FF, 0xFF2A22, 0xFF8A1E, 0x2BD862, 0xA03CFF};
+    static const uint32_t rims[] = {0x3A3D41, 0x0C0D0F, 0xC9CDD2, 0xC79A3E, 0x9A6B42, 0xF2F2F0, 0xDDE2E6, 0xE85A95, 0x86DE22}, calipers[] = {0x1F5FB4, 0xC0201C, 0xE4BE1E, 0x141416, 0xC79A3E}, lights[] = {0x2E7DFF, 0xF4F6FF, 0xFF2A22, 0xFF8A1E, 0x2BD862, 0xA03CFF},
+                          frames[] = {0xA9ADB2, 0x121315, 0, 0xEFEFEC, 0xC99A3C, 0xE85A95, 0x86DE22};
     auto pick = [&](const uint32_t* list, size_t n) { return size_t(option) < n ? Colour::hex(list[size_t(option)]) : Colour{0, 0, 0, 0}; };
     if (t == Tune::RimColour) return pick(rims, std::size(rims));
     if (t == Tune::Calipers) return pick(calipers, std::size(calipers));
     if (t == Tune::Ambient) return pick(lights, std::size(lights));
+    if (t == Tune::Frame && option != 2) return pick(frames, std::size(frames));
     return {0, 0, 0, 0};
 }
 std::string upper(const std::string& s) { // Greek capitals without accents, for headings
@@ -87,17 +98,17 @@ void UIManager::pictures(AssetManager& assets) {
     Ini f;
     if (!f.load(files::data("ui/tune_cards.ini"))) return log::warn("data/ui/tune_cards.ini is missing: the workshop has no pictures");
     m_cards = assets.texture("tune_cards");
-    m_cardColumns = std::max(1, f.integer("cards", "columns", 8));
+    m_cardColumns = std::max(1, f.integer("cards", "columns", 8)), m_cardRows = std::max(1, f.integer("cards", "rows", m_cardColumns));
     for (const std::string& name : f.names("cells")) m_cardOf[name] = f.integer("cells", name, 0);
 }
 
 bool UIManager::cardPicture(const std::string& name, float x, float y, float w, float h, Colour c) {
     auto it = m_cardOf.find(name);
     if (it == m_cardOf.end() || !m_cards || !m_cards->srv) return false;
-    const float n = float(m_cardColumns), u = float(it->second % m_cardColumns), v = float(it->second / m_cardColumns), half = 0.6f / 256;
+    const float n = float(m_cardColumns), rows = float(m_cardRows), u = float(it->second % m_cardColumns), v = float(it->second / m_cardColumns), half = 0.6f / 256;
     // the cell is square: the part of it that fits the place
     const float cut = clamp((1 - h / std::max(w, 1.0f)) * 0.5f, 0, 0.45f), side = clamp((1 - w / std::max(h, 1.0f)) * 0.5f, 0, 0.45f);
-    m_draw.image(m_cards->srv, x, y, w, h, c, {(u + half + side) / n, (v + half + cut) / n}, {(u + 1 - half - side) / n, (v + 1 - half - cut) / n});
+    m_draw.image(m_cards->srv, x, y, w, h, c, {(u + half + side) / n, (v + half + cut) / rows}, {(u + 1 - half - side) / n, (v + 1 - half - cut) / rows});
     return true;
 }
 
@@ -253,9 +264,10 @@ void UIManager::tunePage(UiContext& c, float dt) {
             const Tune t = Tune(p);
             const TunePlace& w = tunePlace(t);
             for (size_t k = 0; k < w.options.size(); k++) {
+                if (!tuneFits(t, int(k), o.data, q.id)) continue;
                 CarTuning one = q.tuning;
                 one[t] = int(k);
-                const Colour own = swatchOf(t, int(k));
+                const Colour own = t == Tune::Frame && k == 2 ? paints[size_t(m_tryPaint)] : swatchOf(t, int(k));
                 const std::string id = w.id;
                 list.push_back({tr(w.options[k].greek, w.options[k].english), int(k) == q.tuning[t] ? tr("πάνω στο αυτοκίνητο", "on the car now") : priceText(tunePrice(q.tuning, one, o.data)), int(k) == m_try[t] ? tr("Διαλεγμένο", "Chosen") : tr("Βάλ' το", "Take it"),
                                 int(k) == m_try[t] ? "OK" : "", own.a > 0 ? own : Colour::hex(u.colour), int(k) == m_try[t], own.a > 0 ? std::function<void(float, float, float, float)>(swatch(own)) : image(id + "_" + std::to_string(k), id, u.picture),
@@ -406,11 +418,16 @@ void UIManager::tunePage(UiContext& c, float dt) {
 
     if (removed) removed();
     const int groupBefore = m_group, placeBefore = m_place;
+    auto cardOf = [&](Tune t, int option) { // which card it is: options that do not fit this car have none
+        int n = 0;
+        for (int k = 0; k < option; k++) n += tuneFits(t, k, o.data, q.id);
+        return n;
+    };
     if (accepted) accepted();
     if (wish != m_group) m_group = wish, m_place = kNoPlace;
     if (m_group != groupBefore || m_place != placeBefore) {
         m_tuneFresh = true;
-        m_tuneAsk = m_group < 0 ? -1 : 2 + (m_place == kNoPlace ? 0 : (m_place == kPaint ? m_tryPaint : (m_place == kLeather ? m_tryLeather : m_try[Tune(m_place)])));
+        m_tuneAsk = m_group < 0 ? -1 : 2 + (m_place == kNoPlace ? 0 : (m_place == kPaint ? m_tryPaint : (m_place == kLeather ? m_tryLeather : cardOf(Tune(m_place), m_try[Tune(m_place)]))));
     }
 }
 

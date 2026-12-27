@@ -89,7 +89,19 @@ int testEconomy() {
         const CarData& m4 = cars.get(CarCatalogue::kM4).data;
         CarTuning a, all;
         check("no parts cost nothing", tunePrice(a, a, m4) == 0);
-        for (int k = 0; k < kTunes; k++) all[Tune(k)] = int(tunePlace(Tune(k)).options.size()) - 1;
+        for (int k = 0; k < kTunes; k++)
+            for (int option = 1; option < int(tunePlace(Tune(k)).options.size()); option++)
+                if (tuneFits(Tune(k), option, m4, CarCatalogue::kM4)) all[Tune(k)] = option;
+        check("the kit and the loudspeakers of the Smart do not fit the M4, the engine of a motorcycle is too weak for it", !all[Tune::Kit] && !all[Tune::BootSound] && all[Tune::Swap] == 5 && all[Tune::Spoiler] == 2 && all[Tune::Neon] && all[Tune::Horn]);
+        {
+            const CarData& smart = cars.get(CarCatalogue::kSmart).data;
+            CarTuning loud;
+            loud[Tune::Kit] = 2, loud[Tune::BootSound] = 2, loud[Tune::DoorSound] = 2, loud[Tune::RoofSound] = 2, loud[Tune::NoseSound] = 1, loud[Tune::Swap] = 6;
+            const CarData then = tuned(smart, loud);
+            check("loudspeakers and kit weigh something and make the Smart wider", then.mass > smart.mass + 120 && then.axle[1].track > smart.axle[1].track + 0.1f && then.dragArea > smart.dragArea + 0.08f);
+            check("the engine of a motorcycle revs higher and is stronger than the small turbo", then.engine.limit > 10000 && then.engine.power > smart.engine.power * 1.3f);
+            check("more loudspeakers are louder and go deeper", speakersOf(loud).outside > speakersOf(CarTuning()).outside * 6 && speakersOf(loud).deep < 40 && speakersOf(loud).horns);
+        }
         double sum = tunePrice(a, all, m4);
         check("all parts have a price, taking them off is free", sum > 60000 && sum < 125000 && tunePrice(all, a, m4) == 0);
         check("parts are never worth more than they cost", tuneWorth(all, m4) < sum * 0.5);

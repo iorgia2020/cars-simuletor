@@ -15,6 +15,12 @@ CarSeat Game::seat() const {
     CarSeat s;
     if (!other()) {
         s.eye = carNow().marker("eye");
+        const CarOffer& o = m_catalogue.get(m_shown.id);
+        if (o.data.half.y > 1.48f) { // the Smart: short and high
+            s.bonnet = {0, s.eye.y + 0.02f, s.eye.z - 1.05f};
+            s.longer = (o.data.rear - o.data.front) - 4.79f;
+            s.higher = (o.data.half.y - 1.39f) * 0.8f;
+        }
         return s;
     }
     const TrafficModel& t = m_world.carModels()[size_t(m_model)];
@@ -42,7 +48,8 @@ void Game::mount(const CarOffer& o, const CarTuning& t) { // the car with its pa
     v.openValve = t[Tune::Charger] >= 2;
     v.pops = d.engine.pops;
     for (char c : o.id) v.seed = v.seed * 31 + uint32_t(c);
-    if (t[Tune::Swap]) v.seed = uint32_t(t[Tune::Swap]) * 977;
+    if (o.id == CarCatalogue::kSkyline) v.recorded = 0.30f, v.seed = 7850, v.howl = 1; // the hoarse howl of the RB26
+    if (t[Tune::Swap]) v.seed = uint32_t(t[Tune::Swap]) * 977, v.recorded = cylinders == 6 ? 0.7f : 0.0f, v.howl = t[Tune::Swap] == 6 ? 0.7f : 0.0f;
 }
 
 void Game::showCar(const CarLook& look) {
@@ -64,7 +71,9 @@ void Game::showCar(const CarLook& look) {
         log::info("car: %s", o.title.c_str());
     } else {
         bool parts = false; // that change the driving
-        for (Tune t : {Tune::Engine, Tune::Exhaust, Tune::Tyres, Tune::Brakes, Tune::Height, Tune::Wheels, Tune::Splitter, Tune::Skirts, Tune::Spoiler, Tune::Diffuser, Tune::Swap, Tune::Charger, Tune::Cooler, Tune::Ecu, Tune::Gearbox, Tune::Bumper, Tune::Hood, Tune::Fenders}) parts |= look.tuning[t] != m_shown.tuning[t];
+        for (Tune t : {Tune::Engine, Tune::Exhaust, Tune::Tyres, Tune::Brakes, Tune::Height, Tune::Wheels, Tune::Splitter, Tune::Skirts, Tune::Spoiler, Tune::Diffuser, Tune::Swap, Tune::Charger, Tune::Cooler, Tune::Ecu, Tune::Gearbox, Tune::Bumper, Tune::Hood, Tune::Fenders,
+                       Tune::Kit, Tune::DoorSound, Tune::BootSound, Tune::NoseSound, Tune::RoofSound})
+            parts |= look.tuning[t] != m_shown.tuning[t];
         parts |= look.tuning[Tune::Ecu] && !(look.tuning.ecu == m_shown.tuning.ecu);
         if (parts) mount(o, look.tuning);
     }

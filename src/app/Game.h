@@ -76,6 +76,7 @@ private:
     bool placePrompt(float dt);
     void setVenue(const gr::Venue* v);
     void setStand(int k, const std::string& id, int paint);
+    std::string otherDetailed(uint32_t any) const;
     void showCars();
     void showPeople();
     void fillStands(DVec3 origin); // for the shadow below them
@@ -167,11 +168,11 @@ private:
     void monkey(); // tests: presses whatever comes, to find what makes the game fall
     int m_monkey = 0;
     uint32_t m_monkeySeed = 1;
-    CarRenderer m_detailed[2]; // BMW M4 and BMW M3 (E46)
+    CarRenderer m_detailed[CarCatalogue::kDetails];
     CarRenderer m_dials;         // instruments of the cars that have no detailed model
     bool m_dialsShown = false;
-    CarRenderer& carNow() { return m_detailed[m_shown.id == CarCatalogue::kM3 ? 1 : 0]; }
-    const CarRenderer& carNow() const { return m_detailed[m_shown.id == CarCatalogue::kM3 ? 1 : 0]; }
+    CarRenderer& carNow() { return m_detailed[std::max(CarCatalogue::detail(m_shown.id), 0)]; }
+    const CarRenderer& carNow() const { return m_detailed[std::max(CarCatalogue::detail(m_shown.id), 0)]; }
     CarCatalogue m_catalogue;
     GarageSystem m_garage;
     NavigationSystem m_navigation;
@@ -225,6 +226,14 @@ private:
     std::vector<PumpPlace> m_pumps;
     float m_pumpWait = 0, m_poured = 0;
     float m_lids[4] = {}; // for the sound
+    // Music and light tubes: src/app/GameMusic.cpp
+    void nextSong();
+    void hear(AudioScene& s) const; // what the loudspeakers of the car do
+    void neonLamps(DVec3 origin);
+    std::vector<Vec3> exhausts() const; // ends of the pipes, in the car
+    float pops() const;                 // petrol that burns in the exhaust, 0 .. 3
+    float m_beat = 0, m_testBeat = -1;
+    int m_testSong = -1;
     int m_opened = 0, m_shut = 0;
     struct Fuel {
         int who = 0, stage = 0; // who: 1 the player, 2 the attendant

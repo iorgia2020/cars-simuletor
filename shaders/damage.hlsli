@@ -62,7 +62,7 @@ float cracks(float2 p, float2 c) {
 }
 uint glassState(uint pane) { return (uint(fDamage.y) >> (pane * 2)) & 3; } // 0 windscreen, 1 rear window, 2 left, 3 right: 0 whole, 1 cracked, 2 gone
 bool lampBroken(uint lamp) { return (uint(fDamage.z) >> lamp) & 1; }      // 0 front left, 1 front right, 2 rear left, 3 rear right
-float2 paneHit(uint pane, float3 p) { // the dent that broke it, in the plane of the pane
+float2 paneHit(uint pane, float3 p, uint car) { // the dent that broke it, in the plane of the pane; car: 2 Skyline, 3 Smart, whose rear window stands upright
     float3 c = fDents[0].xyz;
     float least = 1e9;
     uint count = uint(fDamage.x);
@@ -71,8 +71,8 @@ float2 paneHit(uint pane, float3 p) { // the dent that broke it, in the plane of
         if (l < least) least = l, c = fDents[k * 2].xyz;
     }
     if (pane == 0) return float2(clamp(c.x, -0.5, 0.5), -0.62);
-    if (pane == 1) return float2(clamp(c.x, -0.4, 0.4), 1.75);
+    if (pane == 1) return float2(clamp(c.x, -0.4, 0.4), car == 3 ? 1.20 : (car == 2 ? 1.30 : 1.75));
     return float2(1.02, clamp(c.z, -0.2, 1.1));
 }
-float paneCracks(uint pane, float3 p) { return cracks(pane < 2 ? p.xz : p.yz, paneHit(pane, p)); }
+float paneCracks(uint pane, float3 p, uint car) { return cracks(pane == 1 && car == 3 ? p.xy : (pane < 2 ? p.xz : p.yz), paneHit(pane, p, car)); }
 #endif

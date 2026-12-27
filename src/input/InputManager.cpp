@@ -41,6 +41,7 @@ const ActionInfo kInfo[kActions] = {
     {"drive", SDL_SCANCODE_4, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"reset", SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_R, -1, ""},
     {"display", SDL_SCANCODE_TAB, SDL_SCANCODE_UNKNOWN, -1, ""},
+    {"music", SDL_SCANCODE_M, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"analysis", SDL_SCANCODE_F2, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"chat", SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER, -1, ""},
     {"join", SDL_SCANCODE_F3, SDL_SCANCODE_UNKNOWN, -1, ""},

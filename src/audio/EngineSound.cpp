@@ -205,10 +205,11 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     const int fires = voice.cylinders >= 8 ? 8 : (voice.cylinders == 3 ? 3 : (voice.cylinders == 4 ? 4 : 6));
     const float other = 1 - voice.recorded, own = float(voice.seed % 97) / 97, own2 = float(voice.seed / 97 % 89) / 89;
     const float size = std::sqrt(3.0f / clamp(voice.litres, 0.8f, 7.0f)); // small engines sound higher and thinner
-    const float bodyGain = (voice.diesel ? 1.25f : (voice.cylinders >= 8 ? 0.95f : 0.40f + 0.30f * own)) * other, chestGain = (0.35f + 0.55f * own2) * other, nasalGain = (voice.diesel ? 0.05f : 0.20f + 0.75f * own) * other * smoothstep(1500, 4200, rpm);
+    float bodyGain = (voice.diesel ? 1.25f : (voice.cylinders >= 8 ? 0.95f : 0.40f + 0.30f * own)) * other, chestGain = (0.35f + 0.55f * own2) * other, nasalGain = (voice.diesel ? 0.05f : 0.20f + 0.75f * own) * other * smoothstep(1500, 4200, rpm);
+    nasalGain += 1.5f * voice.howl, chestGain *= 1 - 0.6f * voice.howl, bodyGain *= 1 - 0.4f * voice.howl;
     m_body.set((voice.cylinders >= 8 ? 84.0f : 112.0f) * size * (0.92f + 0.18f * own), 1.6f);
     m_chest.set(265 * size * (0.85f + 0.34f * own2), 1.8f);
-    m_nasal.set((760 + 620 * own) * std::sqrt(size), 2.2f);
+    m_nasal.set((760 + 620 * own) * std::sqrt(size) * (1 + 0.20f * voice.howl), 2.2f);
     m_thin.set(26 + 74 * std::max(size - 1, 0.0f) * other, 0.7f);
     m_clatter.set(voice.diesel ? 1900.0f : 3300.0f, 0.8f);
     const float clatter = (voice.diesel ? fromDb(3) * (1 - 0.35f * load) : fromDb(-36) * other) * (b.running ? 1.0f : 0.0f) * (1 + 0.9f * b.cold), voiceLoud = 1 / (1 + 0.28f * (bodyGain + chestGain) + 0.15f * nasalGain);

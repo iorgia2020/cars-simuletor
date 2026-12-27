@@ -17,6 +17,7 @@ struct Particle {
     float drag = 2;       // how fast the wind takes it, 1/s
     float lift = 0;       // m/s2: warm smoke goes up, drops fall
     float age = 0, turn = 0, seed = 0;
+    float glow = 0;       // light of its own, thousand cd/m2: flames
 };
 
 class ParticleSystem {
@@ -41,7 +42,7 @@ private:
         Vec3 stretch;
         float alpha;
         float colour[3];
-        float turn, seed, spare[3];
+        float turn, seed, glow, spare[2];
     };
     struct Trace {
         DVec3 left[2], right[2];

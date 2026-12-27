@@ -236,21 +236,21 @@ def picture(name, w, h):
     return p.im.resize((p.im.width // symbols.OVER, p.im.height // symbols.OVER), symbols.Image.LANCZOS)
 
 
-def prints(B):
+def prints(B, name='e46', picture=picture, sizes=None):
     """Draws all signs into one picture and gives every one its place in it."""
-    sizes, keys = {'TWINPOWER': (170, 16), 'S58': (60, 14)}, []  # signs of the bay of the M4 (tools/build_bay.py) stand in the same picture
-    for name, w, h, *_ in SIGNS:
-        k = name
+    sizes, keys = dict(sizes or {'TWINPOWER': (170, 16), 'S58': (60, 14)}), []  # signs of the bay of the M4 (tools/build_bay.py) stand in the same picture
+    for text, w, h, *_ in SIGNS:
+        k = text
         while k in sizes and abs(np.log(sizes[k][0] / sizes[k][1] / (w / h))) > 0.12:
             k += ' '
         if k not in sizes or sizes[k][0] < w:
             sizes[k] = (w, h)
         keys.append(k)
     symbols.DENSITY = 11  # small signs: a finer picture would only be blurred
-    places = symbols.build(sizes, 'e46_symbols_a.png', 1024, picture)
+    places = symbols.build(sizes, name + '_symbols_a.png', 1024, picture)
     import json
-    json.dump({k.strip(): [*places[k], sizes[k][0] / sizes[k][1]] for k in sorted(sizes, key=lambda k: -len(k))}, open(symbols.os.path.join(symbols.ROOT, 'assets', 'textures', 'e46_symbols.json'), 'w'), indent=0)
-    for (name, w, h, t, q, part, cabin), k in zip(SIGNS, keys):
+    json.dump({k.strip(): [*places[k], sizes[k][0] / sizes[k][1]] for k in sorted(sizes, key=lambda k: -len(k))}, open(symbols.os.path.join(symbols.ROOT, 'assets', 'textures', name + '_symbols.json'), 'w'), indent=0)
+    for (_, w, h, t, q, part, cabin), k in zip(SIGNS, keys):
         x0, y0, x1, y1 = places[k]
         B.make(t, 'SYMBOL', part, cabin, np.stack([x0 + q[..., 0] * (x1 - x0), y0 + q[..., 1] * (y1 - y0)], -1), 60)
     print(len(SIGNS), 'signs,', len(sizes), 'pictures')
@@ -881,6 +881,16 @@ def overhead(B, box, turned):
 
 
 # ---------------------------------------------------------------- engine bay
+def scroll(make, at, size, mat, toward=1):
+    """Housing of a turbocharger: a pipe that winds around the wheel and grows."""
+    a = np.linspace(0.3, 2 * np.pi + 0.5, 60)
+    k = (a - a[0]) / (a[-1] - a[0])
+    line = np.array(at) + np.stack([size * (0.92 + 0.22 * k) * np.cos(a), size * (0.92 + 0.22 * k) * np.sin(a), 0 * a], 1)
+    line = np.r_[line, line[-1:] + np.array([[-np.sin(a[-1]), np.cos(a[-1]), 0]]) * size * 0.9]
+    make(out(tube(line, np.r_[size * (0.24 + 0.24 * k), size * 0.48], 22)), mat, 60)
+    make(turned_([(0.004, -0.6 * size), (0.40 * size, -0.6 * size), (0.46 * size, -0.52 * size), (0.80 * size, -0.30 * size), (0.92 * size, 0.0), (0.80 * size, 0.34 * size), (0.30 * size, 0.42 * size), (0.004, 0.42 * size)], 44) * [1, 1, toward] + at, mat, 40)
+
+
 def kit(B, box, turned):
     """What every engine bay is made of: bolts, hoses with clamps, wires, tanks, a fan."""
     def make(t, m, angle=35):

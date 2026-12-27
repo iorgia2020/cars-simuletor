@@ -51,7 +51,7 @@ PuffVertex vsPuff(uint id : SV_VertexID, uint k : SV_InstanceID) {
     ByteAddressBuffer b = gBuffers[push.buffer];
     uint at = k * 64;
     float4 a = asfloat(b.Load4(at)), s = asfloat(b.Load4(at + 16)), c = asfloat(b.Load4(at + 32));
-    float seed = asfloat(b.Load(at + 48));
+    float seed = asfloat(b.Load(at + 48)), glow = asfloat(b.Load(at + 52));
     float3 toEye = fCamera - a.xyz, v = normalize(toEye);
     float3 right = normalize(cross(float3(0, 1, 0), v) + 1e-5), up = cross(v, right);
     float2 q = kCorner[id];
@@ -63,7 +63,7 @@ PuffVertex vsPuff(uint id : SV_VertexID, uint k : SV_InstanceID) {
     float forward = pow(saturate(dot(-v, fSunDir)), 5);
     float3 sun = fSunColour * sunShadow(a.xyz + float3(0, 0.3, 0), float3(0, 1, 0), 0.5) * cloudShadow(a.xyz);
     float3 light = sun * (0.55 + 0.35 * r.y + 2.2 * forward) + skyIrradiance(float3(0, 1, 0)) * (0.75 + 0.25 * r.y) + lampsAround(a.xyz, v);
-    o.light = light * c.rgb / PI;
+    o.light = (light / PI + glow) * c.rgb;
     o.corner = q;
     o.place = q * 0.13 + float2(seed, frac(seed * 7.31));
     o.alpha = s.w;

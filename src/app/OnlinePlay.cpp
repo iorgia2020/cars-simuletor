@@ -65,7 +65,7 @@ bool unpackLook(const std::vector<uint8_t>& b, const CarCatalogue& cars, CarLook
     at += 3;
     const CarData& data = cars.get(id).data;
     for (int k = 0; k < std::min(count, kTunes) && at + size_t(k) < b.size(); k++)
-        if (tuneFits(Tune(k), data, id)) l.tuning[Tune(k)] = std::min<int>(b[at + size_t(k)], int(tunePlace(Tune(k)).options.size()) - 1);
+        if (tuneFits(Tune(k), b[at + size_t(k)], data, id)) l.tuning[Tune(k)] = b[at + size_t(k)];
     return true;
 }
 

@@ -59,6 +59,9 @@ void CarScreens::draw(UiDraw& d, const VehicleSystem& car, MapView& map, const S
     m_torque = damp(m_torque, std::max(p.engine().torque(), 0.0f), 0.08f, dt);
     m_power = damp(m_power, std::max(p.engine().torque(), 0.0f) * p.engine().speed / 735.5f, 0.08f, dt);
     m_boost = damp(m_boost, p.engine().boost(), 0.05f, dt);
+    m_most_ = std::max(m_boost, m_most_ - dt * 0.05f);
+    m_shaft = damp(m_shaft, std::max(p.engine().torque(), 0.0f) * std::fabs(p.gearbox().ratio()) / std::max(p.data().gearbox.final, 1.0f) * p.data().drive[0], 0.08f, dt);
+    if ((m_since += dt) > 20.0f / 120) m_since = 0, m_now = (m_now + 1) % 120, m_past[0][m_now] = m_boost, m_past[1][m_now] = p.controls.throttle;
     // Consumption over the last minutes
     float used = std::max(p.engine().fuelUsed - m_lastFuel, 0.0f);
     m_lastFuel = p.engine().fuelUsed;
@@ -89,7 +92,10 @@ void CarScreens::draw(UiDraw& d, const VehicleSystem& car, MapView& map, const S
     g ? dials(d, car, map, info, *g) : instruments(d, car, map, info);
     d.end(m_dial);
     d.begin(kMidW, kMidH, m_zoom);
-    g ? radio(d, car, map, info) : centre(d, car, map, info);
+    if (m_view == 2 || (m_view == 0 && info.car.starts_with("smart") && !info.song.empty())) stereo(d, info, info.car.starts_with("nissan_skyline") ? 975 : kMidW, 1.0f / 30);
+    else if (!g) centre(d, car, map, info);
+    else if (info.car.starts_with("nissan_skyline")) meters(d, car, map, info);
+    else radio(d, car, map, info);
     d.end(m_middle);
     for (Texture* t : {&m_dial, &m_middle}) m_device->transition(*t, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     m_device->flushBarriers();
@@ -253,6 +259,7 @@ float CarScreens::reading(const DialDesign::Dial& q, const VehicleSystem& car, c
         case DialDesign::Temperature: return on ? lerp(20, 90, saturate(m_warm * 2.2f)) + 45 * car.heat : 0;
         case DialDesign::Oil: return on ? lerp(30, 95, m_warm) : 0;
         case DialDesign::Volt: return p.engine().running() ? 14.1f : (on ? 10.5f : 0);
+        case DialDesign::Clock: return std::fmod(info.hour / 12 + 0.5f, 1.0f) * q.most; // twelve o'clock is above
         case DialDesign::Power: return on ? 100 * saturate(m_power / std::max(p.data().engine.power / 735.5f, 1.0f)) : 0;
     }
     return 0;
@@ -308,6 +315,10 @@ void CarScreens::dials(UiDraw& d, const VehicleSystem& car, MapView& map, const 
             if (!big || std::fabs(v / every - std::round(v / every)) > 0.01f) continue;
             std::string t = std::to_string(int(v + 0.5f));
             if (q.kind == DialDesign::Fuel) t = v < 0.1f ? "0" : (v > 0.9f ? "1/1" : "1/2");
+            if (q.kind == DialDesign::Clock) {
+                if (k == marks) continue; // six o'clock is there already
+                t = std::to_string((int(v + 0.5f) + 5) % 12 + 1);
+            }
             const Vec2 n = at(cx, cy, a, r * 0.68f);
             d.text(Font::Strong, q.size, n.x, n.y - q.size * 0.40f, t, c, Align::Centre);
         }
@@ -320,6 +331,11 @@ void CarScreens::dials(UiDraw& d, const VehicleSystem& car, MapView& map, const 
             case DialDesign::Oil: name = tr("λάδι °C", "oil °C"); break;
             case DialDesign::Volt: name = "VOLT"; break;
             case DialDesign::Power: name = tr("ισχύς %", "power %"); break;
+            case DialDesign::Clock: { // the minutes are drawn, the pointer of the model shows the hours
+                const Vec2 e = at(cx, cy, std::fmod(info.hour, 1.0f) * 2 * kPi, r * 0.86f);
+                d.line(cx, cy, e.x, e.y, r * 0.035f, white);
+                break;
+            }
         }
         if (r > 140) d.text(Font::Text, 20, cx, cy - r * 0.32f, name, white.fade(0.8f * light), Align::Centre);
         else d.text(Font::Text, std::max(r * 0.19f, 12.0f), cx, cy + r * 0.42f, name, white.fade(0.7f), Align::Centre);
@@ -409,7 +425,7 @@ void CarScreens::radio(UiDraw& d, const VehicleSystem& car, MapView& map, const 
         d.box(60, 226, w - 120, 4, dim);
         d.text(Font::Strong, 58, 60, 258, format("%.1f l/100", double(m_consumption)), orange);
         d.text(Font::Strong, 58, w - 60, 258, format("%.0f km", double(info.fuel * car.tank() / std::max(m_consumption > 3 ? m_consumption : 11.9f, 5.0f) * 100)), orange, Align::Right);
-        d.text(Font::Strong, 48, w / 2, 366, map.street.empty() ? "BMW M3" : map.street, orange, Align::Centre);
+        d.text(Font::Strong, 48, w / 2, 366, map.street.empty() ? (info.car.starts_with("smart") ? "smart BRABUS" : "BMW M3") : map.street, orange, Align::Centre);
     } else { // what the engine does
         auto bar = [&](float y, const std::string& name, float value, float most, const std::string& unit) {
             d.text(Font::Strong, 52, 60, y, name, orange);
@@ -421,6 +437,103 @@ void CarScreens::radio(UiDraw& d, const VehicleSystem& car, MapView& map, const 
         bar(172, tr("Ροπή", "Torque"), m_torque, p.data().engine.torque, "Nm");
         bar(308, "g", length(m_force) * 100, 120, "%");
     }
+}
+
+void CarScreens::stereo(UiDraw& d, const ScreenInfo& info, float w, float dt) {
+    const float h = kMidH;
+    d.box(0, 0, kMidW, h, Colour::hex(0x04060C));
+    if (m_start <= 0 && info.song.empty()) return; // the radio plays without the engine too
+    const Colour low = Colour::hex(0x22D3FF), high = Colour::hex(0xFF2FB2), white = Colour::hex(0xF2F6FF);
+    const bool plays = !info.song.empty();
+    d.text(Font::Strong, 34, 34, 26, plays ? format("CD  %02d / 06", info.number + 1) : "CD", low);
+    d.text(Font::Strong, 34, w - 34, 26, clockText(info.hour), white, Align::Right);
+    const std::string name = plays ? info.song : tr("Πάτα M για μουσική", "Press M for music");
+    float size = 74;
+    while (size > 40 && d.width(Font::Head, size, name) > w - 68) size -= 2;
+    d.text(Font::Head, size, w / 2, 92, name, white, Align::Centre);
+    // Bars: eight bands of the music, with values between them
+    const int n = 24;
+    const float left = 34, step = (w - 68) / float(n), floor_ = h - 26, tall = 214;
+    for (int i = 0; i < n; i++) {
+        const float at = float(i) * 7 / float(n - 1);
+        const int k = std::min(int(at), 6);
+        const float wave = 0.80f + 0.20f * std::sin(float(i) * 2.4f + info.beat * 5), v = plays ? saturate(lerp(info.bands[k], info.bands[k + 1], at - float(k)) * wave) : 0;
+        m_bar[i] = v > m_bar[i] ? lerp(m_bar[i], v, 0.7f) : std::max(m_bar[i] - dt * 2.2f, v);
+        m_peak[i] = m_bar[i] > m_peak[i] ? m_bar[i] : std::max(m_peak[i] - dt * 0.55f, 0.0f);
+        const float x = left + float(i) * step + 4;
+        for (int q = 0; q < 14; q++) {
+            const float y = floor_ - float(q + 1) * tall / 14, share = float(q) / 13;
+            const bool lit = float(q) + 0.5f < m_bar[i] * 14, top = int(m_peak[i] * 13.9f) == q && m_peak[i] > 0.04f;
+            const Colour c = mix(low, high, share);
+            d.box(x, y, step - 8, tall / 14 - 4, lit ? c : (top ? white : c.fade(0.10f)), 2);
+        }
+    }
+    if (m_start < 0.45f && !plays) d.box(0, 0, w, h, Colour::hex(0x04060C).fade(1 - m_start / 0.45f));
+}
+
+// The display on the dashboard of the Skyline GT-R: what turbochargers, oil, cooling water and the drive of the front wheels do. It uses the left 975 of the 1280 columns
+void CarScreens::meters(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info) {
+    const float w = 975, h = kMidH;
+    d.box(0, 0, kMidW, h, Colour::hex(0x02050C));
+    if (m_start <= 0) return;
+    const VehiclePhysics& p = car.physics();
+    const Colour line = Colour::hex(0x5C88C8), white = Colour::hex(0xEAF2FF), green = Colour::hex(0x3CE08A), amber = Colour::hex(0xFFB030);
+    if (m_view == 1) { // the way
+        const Vec3 f = rotate(car.pose().rotation, {0, 0, -1});
+        map.draw(d, 0, 0, w, h, car.pose().position, std::atan2(f.x, -f.z), 480, 22);
+        d.box(0, h - 76, w, 76, Colour::hex(0x02050C).fade(0.85f));
+        d.text(Font::Strong, 40, 26, h - 58, map.street.empty() ? tr("Δρόμος χωρίς όνομα", "Unnamed road") : map.street, white);
+        d.text(Font::Strong, 40, w - 26, h - 58, clockText(info.hour), amber, Align::Right);
+        return;
+    }
+    d.box(0, 0, w, 54, Colour::hex(0x0C1E3E));
+    d.text(Font::Strong, 34, 24, 10, "GT-R", Colour::hex(0xFF3A30));
+    d.text(Font::Strong, 32, w - 24, 11, clockText(info.hour), white, Align::Right);
+    d.text(Font::Strong, 30, w / 2, 12, tr("ΠΙΕΣΗ TURBO", "BOOST METER"), white, Align::Centre, 1.5f);
+    // Boost: round scale from -1 to 2 bar
+    const float cx = 208, cy = 226, r = 146, from = radians(-130), to = radians(130);
+    auto at = [&](float bar) { return lerp(from, to, saturate((bar + 1) / 3)); };
+    d.ring(cx, cy, r, 6, from, to, line.fade(0.7f));
+    d.ring(cx, cy, r, 6, at(1.6f), to, kRed);
+    d.ring(cx, cy, r - 16, 22, at(0), std::max(at(m_boost), at(0) + 0.001f), m_boost > 1.6f ? kRed : green);
+    if (m_boost < 0) d.ring(cx, cy, r - 16, 22, at(m_boost), at(0), line.fade(0.6f));
+    for (int i = -2; i <= 4; i++) {
+        const float v = float(i) * 0.5f, a = at(v), x = std::sin(a), y = -std::cos(a);
+        d.line(cx + x * (r - 2), cy + y * (r - 2), cx + x * (r + 10), cy + y * (r + 10), 4, white);
+        if (i % 2 == 0) d.text(Font::Strong, 27, cx + x * (r + 30), cy + y * (r + 28) - 11, format("%.0f", double(v)), white, Align::Centre);
+    }
+    { // pointer to the highest
+        const float a = at(m_most_), x = std::sin(a), y = -std::cos(a);
+        d.line(cx + x * (r - 32), cy + y * (r - 32), cx + x * (r + 4), cy + y * (r + 4), 5, amber);
+    }
+    d.digits(Font::Head, 70, cx, cy - 26, format("%.2f", double(m_boost)), white, Align::Centre);
+    d.text(Font::Strong, 27, cx, cy + 48, "bar", line, Align::Centre);
+    // The other values
+    const float oil = lerp(30, 95, m_warm), water = lerp(20, 88, saturate(m_warm * 2.2f)) + 45 * car.heat, peak = std::max(p.data().engine.power, 1.0f);
+    struct Row { std::string name; float value, most, warn; const char* unit; };
+    const Row rows[5] = {{tr("ΜΠΡΟΣΤΑ", "FRONT"), m_shaft, 500, 1e9f, "Nm"}, {tr("ΛΑΔΙ", "OIL"), oil, 150, 130, "°C"}, {tr("ΝΕΡΟ", "WATER"), water, 130, 110, "°C"}, {tr("ΓΚΑΖΙ", "THROTTLE"), p.controls.throttle * 100, 100, 1e9f, "%"},
+                         {tr("ΜΠΕΚ", "INJECTOR"), 6 * float(p.engine().running()) + 82 * saturate(m_power * 735.5f / peak), 100, 92, "%"}};
+    for (int i = 0; i < 5; i++) {
+        const Row& q = rows[i];
+        const float y = 72 + float(i) * 52, x = 428, wide = 340;
+        d.text(Font::Strong, 28, x - 8, y + 4, q.name, line);
+        d.box(x + 150, y + 6, wide - 150 + 130, 24, line.fade(0.18f), 2);
+        d.box(x + 150, y + 6, (wide - 150 + 130) * saturate(q.value / q.most), 24, q.value > q.warn ? kRed : (i == 0 ? amber : green), 2);
+        d.text(Font::Strong, 28, w - 24, y + 4, format("%.0f %s", double(q.value), q.unit), white, Align::Right);
+    }
+    // The last twenty seconds
+    const float gx = 420, gy = 344, gw = w - 24 - gx, gh = 104;
+    d.frame(gx, gy, gw, gh, line.fade(0.6f), 2, 2);
+    for (int k = 1; k < 4; k++) d.box(gx + gw * float(k) / 4, gy, 1.5f, gh, line.fade(0.25f));
+    for (int k = 0; k < 2; k++) {
+        const Colour c = k ? amber : green;
+        for (int i = 1; i < 120; i++) {
+            const float a = m_past[k][(m_now + i) % 120], b = m_past[k][(m_now + i + 1) % 120], s = k ? 1.0f : 1 / 1.8f;
+            d.line(gx + gw * float(i - 1) / 119, gy + gh - 4 - (gh - 8) * saturate(a * s), gx + gw * float(i) / 119, gy + gh - 4 - (gh - 8) * saturate(b * s), 3, c);
+        }
+    }
+    d.text(Font::Text, 24, 24, 414, tr("πράσινο: πίεση, κίτρινο: γκάζι", "green: boost, yellow: throttle"), line);
+    if (m_start < 0.45f) d.box(0, 0, w, h, Colour::hex(0x02050C).fade(1 - m_start / 0.45f));
 }
 
 void CarScreens::centre(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info) {

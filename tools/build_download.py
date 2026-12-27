@@ -1,0 +1,101 @@
+"""The download for playing: one zip with the game, everything smaller than in the repository. Models are packed with zstd, the largest pictures halved, long sounds packed
+to a quarter (tools/adpcm.py). The map is a part of Greece, so that the file stays below 400 MB.
+usage: build_download.py <area.map> <landmarks of that area.bin> [out.zip]"""
+import concurrent.futures as cf
+import os
+import struct
+import sys
+import zipfile
+
+import zstandard
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import adpcm  # noqa: E402
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+GAME, NAME = os.path.join(ROOT, 'game'), 'GreeceCarSimulator/'
+WHEN = (2026, 12, 27, 4, 0, 0)
+SMALL = ('asphalt_pale_a', 'concrete_a', 'concrete_n', 'sand_a', 'sand_n', 'asphalt_pale_n', 'asphalt_old_a', 'asphalt_old_n', 'outcrop_a', 'outcrop_n', 'soil_a', 'soil_n')  # down to 1024
+AREA = '''Ο ΧΑΡΤΗΣ ΣΕ ΑΥΤΟ ΤΟ ZIP
+Όλη η Αττική με Πόρο και Αίγινα, η Μύκονος, η Σαντορίνη, και περίπου 22 x 22 χλμ γύρω από κάθε άλλη πόλη της λίστας:
+Θεσσαλονίκη (38 x 38), Πάτρα, Ρίο - Αντίρριο, Λάρισα, Βόλος, Ιωάννινα, Καλαμάτα, Ηράκλειο, Χανιά, Ρόδος, Κέρκυρα, Καβάλα, Ναύπλιο, Μετέωρα, Μέτσοβο, Αράχωβα - Δελφοί, Μονεμβασιά.
+Όπου τελειώνει μια περιοχή, ο δρόμος σταματάει. Όλη η Ελλάδα χωρίς κενά είναι στο GitHub (κάτω κάτω).
+
+ΠΛΗΚΤΡΑ
+'''
+
+
+def half(b, side=4096):
+    """A picture without its largest size, when that is as large as this."""
+    h = bytearray(b[:128])
+    height, width = struct.unpack('<II', h[12:20])
+    m = struct.unpack('<I', h[28:32])[0]
+    off = 148 if h[84:88] == b'DX10' else 128
+    if (height, width) != (side, side) or m < 2:
+        return b
+    total = len(b) - off
+    blocks = sum(max(1, (width >> i) + 3 >> 2) * max(1, (height >> i) + 3 >> 2) for i in range(m))
+    size = total // blocks
+    if size * blocks != total or size not in (8, 16):
+        return b
+    top = (side // 4) ** 2 * size
+    h[12:20] = struct.pack('<II', height // 2, width // 2)
+    h[20:24] = struct.pack('<I', (side // 8) ** 2 * size)
+    h[28:32] = struct.pack('<I', m - 1)
+    return bytes(h) + b[128:off] + b[off + top:]
+
+
+def packed(path):
+    q = zstandard.ZstdCompressionParameters.from_level(19, window_log=26)
+    return zstandard.ZstdCompressor(compression_params=q).compress(open(path, 'rb').read())
+
+
+def read_me():
+    s = open(os.path.join(ROOT, 'DIAVASE-ME.txt'), encoding='utf-8').read()
+    for a, b in ((' - ΟΛΗ Η ΕΛΛΑΔΑ\n', ' - ΟΛΑ ΣΕ ΕΝΑ ZIP\n'), ('game\\GreeceCarSimulator.exe', 'GreeceCarSimulator\\GreeceCarSimulator.exe'), ('ΠΛΗΚΤΡΑ\n', AREA),
+                 ('Εδώ είναι ο χάρτης όλης της Ελλάδας:', 'Αυτή η έκδοση έχει μόνο ένα κομμάτι του χάρτη. Όλη η Ελλάδα είναι στο GitHub:')):
+        if s.count(a) != 1:
+            sys.exit('DIAVASE-ME.txt has %d times: %s' % (s.count(a), a))
+        s = s.replace(a, b)
+    return s
+
+
+def main():
+    area, landmarks = sys.argv[1:3]
+    out = sys.argv[3] if len(sys.argv) > 3 else os.path.join(ROOT, 'dist', 'GreeceCarSimulator.zip')
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    z = zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9)
+    put = lambda n, b, how=zipfile.ZIP_DEFLATED: z.writestr(zipfile.ZipInfo(NAME + n, WHEN), b, how, 9)
+    put('DIAVASE-ME.txt', read_me().replace('\n', '\r\n'))
+    models = []
+    for d, _, files in os.walk(GAME):
+        if '/data/map' in d.replace('\\', '/'):
+            continue
+        for f in sorted(files):
+            p = os.path.join(d, f)
+            n = os.path.relpath(p, GAME).replace('\\', '/')
+            if f.endswith('.gcm') or f == 'people.bin':
+                models.append((p, n + '.zst'))
+            elif n.startswith('data/textures/'):
+                b = half(open(p, 'rb').read())
+                if f[:-4] in SMALL or f.startswith('person_') or f == 'murals_a.dds':
+                    b = half(b, 2048)
+                put(n, half(b, 1024) if '_bark' in f else b)
+            elif n.startswith('data/sounds/') and f.endswith('.wav') and os.path.getsize(p) > 300000:
+                b = adpcm.pack(open(p, 'rb').read())
+                put(n, b[0] if b else open(p, 'rb').read())
+            else:
+                put(n, open(p, 'rb').read())
+    with cf.ThreadPoolExecutor(3) as ex:
+        for (p, n), b in zip(models, ex.map(lambda q: packed(q[0]), models)):
+            put(n, b, zipfile.ZIP_STORED)
+    for f in ('venues.bin', 'stations.bin'):
+        put('data/map/' + f, open(os.path.join(GAME, 'data', 'map', f), 'rb').read())
+    z.write(landmarks, NAME + 'data/map/landmarks.bin', zipfile.ZIP_STORED)
+    z.write(area, NAME + 'data/map/greece.map', zipfile.ZIP_STORED)
+    z.close()
+    print('%s: %.1f MB' % (out, os.path.getsize(out) / 1e6))
+
+
+if __name__ == '__main__':
+    main()

@@ -267,7 +267,8 @@ void GarageSystem::load(const Ini& f) {
             const CarData& data = m_cars->get(c.id).data;
             for (int k = 0; k < kTunes; k++) {
                 const TunePlace& place = tunePlace(Tune(k));
-                if (tuneFits(Tune(k), data, c.id)) c.tuning[Tune(k)] = std::clamp(f.integer(s, place.id, 0), 0, int(place.options.size()) - 1);
+                const int option = f.integer(s, place.id, 0);
+                if (tuneFits(Tune(k), option, data, c.id)) c.tuning[Tune(k)] = option;
             }
             c.tuning.ecu.load(f.text(s, "ecu_map"));
             m_owned.push_back(c);

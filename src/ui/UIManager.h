@@ -80,6 +80,7 @@ public:
     Page page() const { return m_page; }
     bool isOpen() const { return m_page != Page::None; }
     bool lookInside() const { return side() == Side::Cabin; }
+    bool lookSound() const { return m_page == Page::Tune && m_group == kSoundGroup; } // loudspeakers are being chosen
     Side side() const { return m_page == Page::Tune ? m_side : Side::Free; }
     void frame(UiContext& c, float dt); // reads the input, changes the settings, prepares the picture
     void finish(Texture& target) { m_draw.end(target); }
@@ -135,12 +136,13 @@ private:
     void tuneBars(const CarOffer& o, const CarTuning& now, float low);
     bool cardPicture(const std::string& name, float x, float y, float w, float h, Colour c = {});
     static constexpr int kNoPlace = -100;
+    static constexpr int kSoundGroup = 6; // of the workshop
     int m_group = -1, m_place = kNoPlace; // the open group and the open place of the car; places: numbers of Tune, -1 paint, -2 leather
     float m_tuneShift = 0;
     bool m_tuneFresh = true;
     int m_tuneAsk = -1; // the card that gets the focus on the page that opens
     const Texture* m_cards = nullptr;
-    int m_cardColumns = 8;
+    int m_cardColumns = 8, m_cardRows = 8;
     std::map<std::string, int> m_cardOf;
     void paintRow(const std::string& id, int& paint);
     void ecuPage(UiContext& c, float x, float y, float w, float bottom);

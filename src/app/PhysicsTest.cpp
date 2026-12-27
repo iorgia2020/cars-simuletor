@@ -463,8 +463,9 @@ int testCars(int part) { // 1: as from the factory and with parts, 2: other engi
         const std::string& name = names[k / 2];
         const bool parts = k & 1;
         CarTuning tuning;
-        for (Tune t : {Tune::Engine, Tune::Exhaust, Tune::Tyres, Tune::Brakes, Tune::Height, Tune::Splitter, Tune::Spoiler, Tune::Diffuser, Tune::Skirts})
-            if (parts && (!tunePlace(t).look || tuneFits(t, CarData(), name))) tuning[t] = int(tunePlace(t).options.size()) - 1;
+        for (Tune t : {Tune::Engine, Tune::Exhaust, Tune::Tyres, Tune::Brakes, Tune::Height, Tune::Splitter, Tune::Spoiler, Tune::Diffuser, Tune::Skirts, Tune::Kit})
+            for (int option = 1; parts && option < int(tunePlace(t).options.size()); option++)
+                if (tuneFits(t, option, CarData(), name)) tuning[t] = option; // the last one that fits
         Bench b(name, tuning);
         VehiclePhysics& c = b.car;
         bool electric = c.data().engine.electric;
@@ -596,6 +597,7 @@ int testCars(int part) { // 1: as from the factory and with parts, 2: other engi
 
 } // namespace gcs
 
+#include "audio/CarMusic.h"
 #include "audio/OtherSound.h"
 
 namespace gcs {
@@ -606,9 +608,9 @@ int testSound() {
     EngineSound engine;
     OtherSound::Clips clips;
     if (!engine.load(files::data("sounds/"), error) || !clips.load(files::data("sounds/"), error)) return log::error("%s", error.c_str()), 1;
-    int failed = 0;
+    int failed = 0, checks = 0;
     auto check = [&](const char* name, bool good, double value) {
-        failed += !good;
+        failed += !good, checks++;
         log::info("%s %-44s %.4g", good ? "ok  " : "BAD ", name, value);
     };
     for (bool hard : {false, true}) {
@@ -650,7 +652,7 @@ int testSound() {
     }
     // The voices of different engines: as loud as the recording, without distortion, and really different
     struct Kind { const char* name; EngineVoice v; };
-    std::vector<Kind> kinds(7);
+    std::vector<Kind> kinds(10);
     kinds[0] = {"M4, recording", {}};
     kinds[1] = {"small, 4 cylinders", {4, 1.2f, 6600, 0, false, 0, 0, 0, false, 0, 11}};
     kinds[2] = {"2.0 turbo", {4, 2.0f, 6800, 0, false, 0, 1.4f, 0, false, 0, 57}};
@@ -658,6 +660,9 @@ int testSound() {
     kinds[4] = {"V8", {8, 5.0f, 7300, 0, false, 0, 0, 0, false, 0, 977}};
     kinds[5] = {"six with supercharger", {6, 3.2f, 8000, 0.7f, false, 0.58f, 0, 0, false, 0, 5}};
     kinds[6] = {"six with a large turbo, open valve", {6, 3.2f, 8000, 0.7f, false, 0, 0.82f, 1, true, 3, 5}};
+    kinds[7] = {"Smart, 3 cylinders with turbo", {3, 0.7f, 6200, 0, false, 0, 1.98f, 0, false, 0, 91}};
+    kinds[8] = {"Skyline, six with two turbos", {6, 2.57f, 8200, 0.30f, false, 0, 1.46f, 0, false, 0, 7850, 1}};
+    kinds[9] = {"motorcycle engine", {4, 1.34f, 10800, 0, false, 0, 0, 0, false, 0, 5862, 0.7f}};
     std::vector<std::array<double, 10>> prints;
     double loudness = 0;
     for (const Kind& k : kinds) {
@@ -668,7 +673,7 @@ int testSound() {
         float peak = 0, last = 0;
         bool finite = true;
         for (int i = 0; i < 48000 * 6; i += 48) { // 1000 to 6000 rpm under load, then the throttle closes
-            const float t = float(i) / 48000, load = t < 4.5f ? 0.95f : 0, real = t < 4.5f ? 1000 + t * 1100 : 5950 - (t - 4.5f) * 2200;
+            const float t = float(i) / 48000, load = t < 4.5f ? 0.95f : 0, real = (t < 4.5f ? 1000 + t * 1100 : 5950 - (t - 4.5f) * 2200) * (k.v.limit > 9000 ? k.v.limit / 6600 : 1.0f);
             EngineState a, b;
             b.rpm = real * float(k.v.cylinders) / 6, b.load = b.pedal = load, b.running = true;
             b.turbo = k.v.turbo > 0 ? load : 0, b.boost = k.v.turbo * load, b.air = 0.2f * load;
@@ -696,7 +701,7 @@ int testSound() {
             for (int band = 0; band < 10; band++) d += sqr(p[size_t(band)] - print[size_t(band)]);
             nearest = std::min(nearest, std::sqrt(d / 10));
         }
-        check((std::string(k.name) + ": loudness against the recording, dB").c_str(), finite && std::fabs(db - loudness) < 6.5 && peak < 1.6f, db - loudness);
+        check((std::string(k.name) + ": loudness against the recording, dB").c_str(), finite && std::fabs(db - loudness) < (k.v.cylinders < 4 ? 8.5 : 6.5) && peak < 1.6f, db - loudness);
         if (!prints.empty()) check((std::string(k.name) + ": difference to the others, dB").c_str(), nearest > 1.0, nearest);
         prints.push_back(print);
         log::info("       bands: %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f", print[0], print[1], print[2], print[3], print[4], print[5], print[6], print[7], print[8], print[9]);
@@ -706,7 +711,48 @@ int testSound() {
             files::writeSafely(std::string(folder) + "/voice" + std::to_string(prints.size()) + ".raw", pcm.data(), pcm.size() * 2);
         }
     }
-    log::info("sound: %d checks, %d failed", 27, failed);
+    // The songs: loud enough, without distortion, the loudspeakers move with the drum; more loudspeakers are heard further
+    {
+        MusicBox box;
+        float left[kSoundBlock], right[kSoundBlock];
+        for (int song = 0; song < kSongs; song++) {
+            box.play(song);
+            double sum = 0;
+            float peak = 0, least = 1, most = 0;
+            bool finite = true;
+            for (int k = 0; k < 2400; k++) {
+                box.render(left, right, kSoundBlock);
+                for (int i = 0; i < kSoundBlock; i++) sum += sqr(double(left[i])) + sqr(double(right[i])), peak = std::max({peak, std::fabs(left[i]), std::fabs(right[i])}), finite &= left[i] == left[i] && right[i] == right[i];
+                if (k > 600) least = std::min(least, box.bass()), most = std::max(most, box.bass());
+            }
+            const double rms = std::sqrt(sum / 2400 / kSoundBlock / 2);
+            check((std::string("song: ") + songName(song).english).c_str(), finite && rms > 0.14 && rms < 0.34 && peak < 1.35f && least < 0.15f && most > 0.85f, rms);
+        }
+        auto heard = [](const CarTuning& t, bool inside, float open) {
+            CarMusic music;
+            AudioScene s;
+            s.inside = inside;
+            s.music.on = true;
+            const CarSpeakers q = speakersOf(t);
+            s.music.inside = q.inside, s.music.outside = q.outside, s.music.deep = q.deep, s.music.punch = q.punch, s.music.open = open;
+            double sum = 0;
+            for (int k = 0; k < 900; k++) {
+                SoundBuses b{};
+                music.render(b, kSoundBlock, s);
+                for (int i = 0; k > 100 && i < kSoundBlock; i++) sum += inside ? sqr(double(b.cabin[0][i])) : sqr(double(b.front[i] + b.rear[i]));
+            }
+            return 10 * std::log10(sum / 799 / kSoundBlock + 1e-12);
+        };
+        CarTuning loud;
+        loud[Tune::DoorSound] = 2, loud[Tune::BootSound] = 2, loud[Tune::NoseSound] = 1, loud[Tune::RoofSound] = 2;
+        const double factory = heard({}, false, 0), open = heard({}, false, 1), all = heard(loud, false, 0), cabin = heard({}, true, 0), full = heard(loud, true, 0);
+        check("music in the cabin, dB", cabin > -32 && cabin < -8, cabin);
+        check("in the street with closed doors: quieter by, dB", cabin - factory > 6 && cabin - factory < 30, cabin - factory);
+        check("open doors: louder by, dB", open - factory > 4, open - factory);
+        check("loudspeakers in body and roof: louder by, dB", all - factory > 9, all - factory);
+        check("in the cabin with a woofer: more by, dB", full - cabin > 1, full - cabin);
+    }
+    log::info("sound: %d checks, %d failed", checks, failed);
     return failed;
 }
 

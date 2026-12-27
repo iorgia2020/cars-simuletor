@@ -39,3 +39,6 @@ CAR_MATERIAL(WINDSCREEN)   // from here on: glass, drawn after everything else
 CAR_MATERIAL(WINDOW)
 CAR_MATERIAL(HEADGLASS)
 CAR_MATERIAL(REARGLASS)
+CAR_MATERIAL(SHELL)        // no glass again: lacquer of the second colour (the safety cell of the Smart)
+CAR_MATERIAL(CONE)         // loudspeaker: moves with the bass. uv: how far, m, ring or cone; the direction stands where others keep their light
+CAR_MATERIAL(NEON)         // tubes that shine in the colour that was bought

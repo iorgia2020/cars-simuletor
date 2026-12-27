@@ -17,7 +17,7 @@ import e46_cabin as cab  # noqa: E402
 import raytrace  # noqa: E402
 from cut_doors import FILE, VERTEX  # noqa: E402
 
-box, turned, frame, put, out, tube, spline, sheet = e46.box, e46.turned, cab.frame, cab.put, cab.out, cab.tube, cab.spline, cab.sheet
+box, turned, frame, put, out, tube, spline, sheet, scroll = e46.box, e46.turned, cab.frame, cab.put, cab.out, cab.tube, cab.spline, cab.sheet, cab.scroll
 
 
 class Bay:
@@ -28,16 +28,6 @@ class Bay:
         t = np.asarray(t, float)
         self.t.append(t), self.n.append(bc.smooth_normals(t, angle)), self.m.append(np.full(len(t), bc.MAT[mat]))
         self.uv.append(np.zeros((len(t), 3, 2)) if uv is None else np.asarray(uv, float))
-
-
-def scroll(make, at, size, mat, toward=1):
-    """Housing of a turbocharger: a pipe that winds around the wheel and grows."""
-    a = np.linspace(0.3, 2 * np.pi + 0.5, 60)
-    k = (a - a[0]) / (a[-1] - a[0])
-    line = np.array(at) + np.stack([size * (0.92 + 0.22 * k) * np.cos(a), size * (0.92 + 0.22 * k) * np.sin(a), 0 * a], 1)
-    line = np.r_[line, line[-1:] + np.array([[-np.sin(a[-1]), np.cos(a[-1]), 0]]) * size * 0.9]
-    make(out(tube(line, np.r_[size * (0.24 + 0.24 * k), size * 0.48], 22)), mat, 60)
-    make(turned([(0.004, -0.6 * size), (0.40 * size, -0.6 * size), (0.46 * size, -0.52 * size), (0.80 * size, -0.30 * size), (0.92 * size, 0.0), (0.80 * size, 0.34 * size), (0.30 * size, 0.42 * size), (0.004, 0.42 * size)], 44) * [1, 1, toward] + at, mat, 40)
 
 
 def bay(B):

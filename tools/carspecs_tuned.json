@@ -33,7 +33,7 @@
  "nissan_patrol_1995": {
   "efficiency": 0.7178,
   "t100": 11.7,
-  "drag": 0.48
+  "drag": 0.4607
  },
  "bmw_218i_gran_tourer_2016": {
   "efficiency": 0.8867,
@@ -82,5 +82,13 @@
  },
  "bmw_m4_competition_2022": {
   "t100": 3.9
+ },
+ "smart_fortwo_brabus_2004": {
+  "t100": 8.2,
+  "drag": 0.8439
+ },
+ "nissan_skyline_gtr_r34_1999": {
+  "t100": 5.2,
+  "drag": 0.7016
  }
 }

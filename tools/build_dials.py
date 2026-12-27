@@ -91,7 +91,7 @@ class Parts:
         t = np.asarray(t, float)
         n = bc.smooth_normals(t, angle)
         uv = np.zeros((len(t), 3, 2)) if uv is None else uv
-        glass = '_glass' if bc.MAT[mat] >= bc.GLASS else ''
+        glass = '_glass' if bc.glassy(bc.MAT[mat]) else ''
         self.list.setdefault(part + glass, []).append((t, n, np.full(len(t), bc.MAT[mat]), uv))
 
 

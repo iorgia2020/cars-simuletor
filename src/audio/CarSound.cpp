@@ -6,7 +6,43 @@ namespace gcs {
 constexpr int kPiece = 40;          // samples between two values of the engine
 constexpr float kStepsPerSecond = 240;
 
+namespace {
+// One trumpet of an air horn: rich in overtones, a little rough, the membrane needs a moment
+float trumpet(float phase, float t, float bright) {
+    float v = 0;
+    for (int k = 1; k <= 12; k++) v += std::sin(2 * kPi * phase * float(k)) * std::exp(-float(k) * bright) * (k == 1 ? 0.7f : 1.0f);
+    return std::tanh(v * 0.9f) * std::min(t / 0.035f, 1.0f);
+}
+Clip airHorn() { // two long trumpets of a lorry, as long as the button is pressed
+    Clip c;
+    const int n = int(kSoundRate * 1.6f), from = int(kSoundRate * 0.4f), to = from + int(kSoundRate * 1.0f); // whole waves of both in the repeated part
+    Noise noise(5);
+    Filter air;
+    air.set(2600, 0.8f);
+    for (int i = 0; i < n; i++) {
+        const float t = float(i) / kSoundRate, sag = 1 - 0.020f * std::exp(-t * 14), end = i > to ? std::exp(-float(i - to) / kSoundRate * 26) : 1;
+        c.x.push_back((trumpet(235 * sag * t, t, 0.21f) * 0.42f + trumpet(296 * sag * t, t, 0.24f) * 0.40f + air.pass(noise.white()) * 0.020f) * end);
+    }
+    c.loopBegin = from, c.loopEnd = to;
+    return c;
+}
+Clip cucaracha() { // the old Mexican song on five trumpets, played to its end once the button was pressed
+    static const struct { int note; float beats; } tune[] = {{67, 1}, {67, 1}, {67, 1}, {72, 3}, {76, 2}, {67, 1}, {67, 1}, {67, 1}, {72, 3}, {76, 3}, {72, 2}, {72, 1}, {71, 1}, {71, 1}, {69, 1}, {69, 1}, {67, 4}};
+    Clip c;
+    for (const auto& q : tune) {
+        const int n = int(q.beats * 0.118f * kSoundRate);
+        const float f = 440 * std::pow(2.0f, (float(q.note) - 69) / 12);
+        for (int i = 0; i < n; i++) {
+            const float t = float(i) / kSoundRate, left = float(n - i) / kSoundRate;
+            c.x.push_back(trumpet(f * (1 - 0.012f * std::exp(-t * 40)) * t, t * 3, 0.20f) * 0.5f * std::min(left / 0.018f, 1.0f));
+        }
+    }
+    return c;
+}
+} // namespace
+
 bool CarSound::load(const std::string& f, std::string& e) {
+    m_hornAir = airHorn(), m_hornTune = cucaracha();
     return m_engine.load(f, e) && m_roadInside.load(f + "road_inside.wav", e) && m_windInside.load(f + "wind_inside.wav", e) && m_roadOutside.load(f + "road_outside.wav", e) &&
            m_roadWet.load(f + "road_wet.wav", e) && m_gravel.load(f + "gravel.wav", e) && m_squeal.load(f + "squeal.wav", e) && m_scrape.load(f + "scrape.wav", e) && m_horn.load(f + "horn.wav", e) &&
            m_on.load(f + "indicator_on.wav", e) && m_off.load(f + "indicator_off.wav", e) && m_crash[0].load(f + "crash_1.wav", e) && m_crash[1].load(f + "crash_2.wav", e) &&
@@ -255,9 +291,9 @@ void CarSound::body(SoundBuses& out, int n, const AudioScene& s, const CarStep& 
 
     // ---- horn, collisions, scraping along a wall
     if (s.horn && !m_hornOn) {
-        m_hornVoice.start(m_horn);
-        m_hornVoice.level(fromDb(-4));
-    } else if (!s.horn && m_hornOn) {
+        m_hornVoice.start(s.hornKind == 2 ? m_hornTune : (s.hornKind == 1 ? m_hornAir : m_horn));
+        m_hornVoice.level(fromDb(s.hornKind ? 1.0f : -4.0f));
+    } else if (!s.horn && m_hornOn && s.hornKind != 2) {
         m_hornVoice.release();
     }
     m_hornOn = s.horn;

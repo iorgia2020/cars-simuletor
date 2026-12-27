@@ -42,11 +42,20 @@ def faster(name):  # the weak ones get half as much again, the electric ones nee
 
 
 TOP = {'citroen_c3_2005': 230, 'nissan_micra_2014': 235, 'audi_a2_2002': 235, 'vw_new_beetle_2001': 255, 'mini_cooper_s_2015': 310, 'mini_cooper_s_2021': 310, 'seat_leon_fr_2015': 290, 'bmw_218i_gran_tourer_2016': 275, 'audi_tt_2008': 320, 'kia_niro_hybrid_2020': 235,
-       'mercedes_c200_coupe_2017': 315, 'nissan_patrol_1995': 220, 'jeep_wrangler_rubicon_2003': 225, 'tesla_model_3_2021': 310, 'audi_etron_55_2020': 290, 'bmw_m3_e46_2003': 330, 'bmw_m4_competition_2022': 375}
+       'mercedes_c200_coupe_2017': 315, 'nissan_patrol_1995': 220, 'jeep_wrangler_rubicon_2003': 225, 'tesla_model_3_2021': 310, 'audi_etron_55_2020': 290, 'bmw_m3_e46_2003': 330, 'bmw_m4_competition_2022': 375, 'nissan_skyline_gtr_r34_1999': 345, 'smart_fortwo_brabus_2004': 225}
 CARS['bmw_m3_e46_2003'] = ('', 'BMW M3 (E46)', 2003, 36500, ('Σπορ', 'Sports'), SPORT, 1495, 0.503, 0, 365, 4700, 5100, 343, 7900, 8000, 0, 6, 3246, (4.227, 2.528, 1.669, 1.226, 1.000, 0.828), 3.62, '225/45R18', 0.69, 5.2, 250, 63)
+CARS['nissan_skyline_gtr_r34_1999'] = ('', 'Nissan Skyline GT-R (R34)', 2000, 94000, ('Σούπερ σπορ', 'High performance'), SPORT, 1560, 0.553, 0.05, 392, 3600, 5200, 280, 6800, 8200, 1, 6, 2568, (3.827, 2.360, 1.685, 1.312, 1.000, 0.793), 3.545, '245/40R18', 0.70, 4.9, 250, 65)
+CARS['smart_fortwo_brabus_2004'] = ('', 'Smart fortwo Brabus', 2004, 5900, ('Μικρό', 'Small'), CITY, 740, 0.42, 0, 110, 2500, 4500, 75, 5250, 6200, 1, 3, 698, (3.990, 2.896, 2.081, 1.382, 1.001, 0.721), 3.56, '195/50R15', 0.74, 12.3, 150, 33)
+LAUNCH = ('nissan_skyline_gtr_r34_1999',)  # starts with much engine speed, all four wheels pull
+GRAVITY = {'smart_fortwo_brabus_2004': 0.325}  # its engine lies low in the back
+MOST = {'nissan_skyline_gtr_r34_1999': 0.50}  # share of the front axle when the rear wheels slip (ATTESA E-TS)
 # cars with a detailed model of their own are not in traffic.bin: how often, front wheel, rear wheel, radius, lowest and highest corner
-OWN = {'bmw_m3_e46_2003': (0, 0.734, 0.330, -1.3655, 0.737, 0.3306, 1.3655, 0.3300, -0.890, 0.14, -2.135, 0.890, 1.370, 2.362) + (0,) * 9}
+OWN = {'smart_fortwo_brabus_2004': (0, 0.636, 0.2868, -0.906, 0.635, 0.2868, 0.906, 0.2868, -0.762, 0.148, -1.289, 0.762, 1.560, 1.270) + (0,) * 9,
+       'bmw_m3_e46_2003': (0, 0.734, 0.330, -1.3655, 0.737, 0.3306, 1.3655, 0.3300, -0.890, 0.14, -2.135, 0.890, 1.370, 2.362) + (0,) * 9,
+       'nissan_skyline_gtr_r34_1999': (0, 0.7385, 0.3266, -1.3325, 0.7425, 0.3266, 1.3325, 0.3266, -0.893, 0.13, -2.250, 0.893, 1.331, 2.335) + (0,) * 9}
 WORDS = {
+    'nissan_skyline_gtr_r34_1999': ('Ο θρύλος από την Ιαπωνία: RB26 με δύο turbo, τετρακίνηση ATTESA, τιμόνι δεξιά όπως το αληθινό.', 'The legend from Japan: RB26 with two turbochargers, ATTESA four-wheel drive, its wheel on the right like the real one.'),
+    'smart_fortwo_brabus_2004': ('Δύο θέσεις, κινητήρας πίσω. Παίρνει κιτ BRABUS, ηχεία παντού, νέον και κινητήρα μοτοσικλέτας.', 'Two seats, the engine in the back. It takes a BRABUS kit, loudspeakers everywhere, neon and the engine of a motorcycle.'),
     'bmw_m3_e46_2003': ('Εξακύλινδρος χωρίς turbo που ανεβάζει 8.000 στροφές. Πόρτες, καπό και πορτμπαγκάζ ανοίγουν.', 'A straight six without a turbo that revs to 8,000. Its doors, hood and trunk open.'),
     'citroen_c3_2005': ('Οικονομικό και μαλακό. Καλή αρχή για λίγα χρήματα.', 'Cheap to run and soft. A good start for little money.'),
     'nissan_micra_2014': ('Ελαφρύ και ευέλικτο μέσα στην πόλη.', 'Light and nimble in the city.'),
@@ -106,6 +115,7 @@ def build(name, geometry, tuned):
     r = v[7]
     lo, hi = np.array(v[8:11]), np.array(v[11:14])
     grip, hertz, bar, height, ratio = KIND[kind]
+    height = GRAVITY.get(name, height)
     mass = kerb + 75
     electric = turbo == 2
     kw = ps * 0.7355
@@ -164,8 +174,8 @@ def build(name, geometry, tuned):
         lines += ['filling_rpm = ' + ' '.join('%d' % n for n in rpm), 'filling = ' + ' '.join('%.3f' % f for f in fill)]
     real_final = final * r / real_r
     stall = 215 if cm3 and cm3 < 1700 and not turbo else 235
-    lines += ['[gearbox]', 'gears = ' + ' '.join('%.3f' % g for g in gears), 'reverse = %.3f' % (gears[0] * (0.95 if not electric else 1)), 'final = %.3f' % real_final, 'efficiency = %.4f' % tuned.get('efficiency', 0.90), 'fixed = %d' % electric, 'launch = 0',
-              'shift_time = %.2f' % (0.22 if sport or len(gears) > 6 else 0.34), 'converter = %.5f' % (torque / stall ** 2), 'converter_gain = 1.85', 'inertia = 0.04', '[differential]', 'front = %.2f' % drive, 'lock_max = %d' % (300 if kind < OFFROAD else 900), 'preload = 30',
+    lines += ['[gearbox]', 'gears = ' + ' '.join('%.3f' % g for g in gears), 'reverse = %.3f' % (gears[0] * (0.95 if not electric else 1)), 'final = %.3f' % real_final, 'efficiency = %.4f' % tuned.get('efficiency', 0.90), 'fixed = %d' % electric, 'launch = %d' % (name in LAUNCH),
+              'shift_time = %.2f' % (0.22 if sport or len(gears) > 6 else 0.34), 'converter = %.5f' % (torque / stall ** 2), 'converter_gain = 1.85', 'inertia = 0.04', '[differential]', 'front = %.2f' % drive, *(['front_most = %.2f' % MOST[name]] if name in MOST else []), 'lock_max = %d' % (300 if kind < OFFROAD else 900), 'preload = 30',
               '[model]', 'traffic = ' + model, 'cylinders = %d' % cylinders]
     os.makedirs(os.path.join(OUT, name), exist_ok=True)
     open(os.path.join(OUT, name, 'car.ini'), 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
@@ -194,7 +204,7 @@ def main():
     rows = ['# Price list of the dealership. Made by tools/build_carspecs.py']
     every = []
     for name, c in CARS.items():
-        drive = {0: 'RWD', 1: 'FWD'}.get(c[8], 'AWD')
+        drive = 'AWD' if name in MOST else {0: 'RWD', 1: 'FWD'}.get(c[8], 'AWD')
         every.append((c[3], name, c[1], c[2], c[4], round(c[12] * faster(name)), round(c[9] * faster(name)), c[6], tuned.get(name, {}).get('t100', c[22]), TOP[name], c[24], drive, WORDS[name], c[16]))
     m = M4
     every.append((m[3], m[0], m[1], m[2], m[4], m[5], m[6], m[7], tuned.get(m[0], {}).get('t100', m[8]), TOP[m[0]], m[10], m[11], m[12], 6))

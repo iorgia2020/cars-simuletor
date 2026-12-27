@@ -23,6 +23,7 @@ RADIUS = {1: 0.3375, 3: 0.3375, 2: 0.3395, 4: 0.3395}  # 275/35 ZR19 in front, 2
 WIDTH = {1: 0.283, 3: 0.283, 2: 0.293, 4: 0.293}
 MAT = {m: i for i, m in enumerate(re.findall(r'^CAR_MATERIAL\((\w+)\)', open(os.path.join(ROOT, 'shaders', 'carmaterials.inc')).read(), re.M))}
 GLASS = MAT['WINDSCREEN']
+glassy = lambda m: (np.asarray(m) >= GLASS) & (np.asarray(m) <= MAT['REARGLASS'])
 CELLS = {'roundel': (0, 0, 512, 512), 'm4': (512, 0, 1024, 192), 'm': (512, 192, 1024, 384), 'plate': (0, 512, 1024, 736), 'm3': (0, 768, 512, 960)}  # badge texture, 1024 x 1024
 
 
@@ -572,7 +573,7 @@ def main():
 
     for p in (0, 5, 1, 2, 3, 4):
         for is_glass in (False, True):
-            t = tri[(tpart == p) & ((tmat >= GLASS) == is_glass)]
+            t = tri[(tpart == p) & (glassy(tmat) == is_glass)]
             if not len(t):
                 continue
             used, local = np.unique(t, return_inverse=True)

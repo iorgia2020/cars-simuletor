@@ -19,7 +19,7 @@ cbuffer Car : register(b3) {
     float4 cLights;  // day light, low beam, high beam, brake
     float4 cLights2; // rear light, reverse, left indicator, right indicator
     float4 cCabin;   // colour of the light lines, strength of the instrument light
-    uint4 cPart;     // x: 0 body, 1 wheel, 2 steering wheel, 3 pointer of a dial; y: camera in the cabin; z: 0 BMW M4, 1 BMW M3 (E46); w: 1 the car of another player
+    uint4 cPart;     // x: 0 body, 1 wheel, 2 steering wheel, 3 pointer of a dial; y: camera in the cabin; z: 0 BMW M4, 1 BMW M3 (E46), 2 Skyline GT-R, 3 Smart; w: 1 the car of another player
     float4 cWheel;   // blur by fast turning, glow of the hot disc
     uint4 cTex[4];
     float4 cRim;     // colour, metal
@@ -27,8 +27,11 @@ cbuffer Car : register(b3) {
     float4 cCaliper;
     float4 cTips;    // exhaust: colour, roughness; below 0: burnt titanium
     float4 cKit;     // wider wings: front, rear, m; hood: 0 factory, 1 carbon fibre, 2 with vents, 3 painted with vents; 1: this is the hood
-    float4 cKit2;    // wheels: z front, z rear, height
+    float4 cKit2;    // wheels: z front, z rear, height; z where the end of the exhaust begins
     float4 cMirror[3]; // middle of the mirrors on the left, inside, on the right, in the car; w: 1 when there is one
+    float4 cShell;   // colour of the frame (Smart), share of metal flakes
+    float4 cNeon;    // colour of the light tubes; w: how far the loudspeakers swing now, 0..1
+    float4 cHole[6]; // cut out of this piece for loudspeakers: middle, radius
 };
 uint carTexture(int k) { return cTex[k >> 2][k & 3]; }
 
@@ -67,6 +70,7 @@ float3 flared(float3 p, float3 n) { // direction of the changed surface
 }
 float3 dented(CarVertex v) {
     if (flares(v)) v.position.x += flare(v.position);
+    if (uint(v.colour.g * 255 + 0.5) == M_CONE) v.position += octDecode(v.bent) * v.uv.x * cNeon.w; // a loudspeaker swings
     if (cPart.x != 0 || cPart.w || fDamage.x < 0.5) return v.position;
     return v.position + dentPush(v.position) * (v.colour.b > 0.5 ? 0.12 : 1);
 }
@@ -79,7 +83,7 @@ CarPixel vs(CarVertex v) {
     o.shape = octDecode(v.normal);
     if (flares(v)) o.shape = flared(v.position, o.shape);
     o.normal = mul((float3x3)cWorld, o.shape);
-    o.bent = mul((float3x3)cWorld, octDecode(v.bent));
+    o.bent = uint(v.colour.g * 255 + 0.5) == M_CONE ? o.normal : mul((float3x3)cWorld, octDecode(v.bent));
     float open = sq(v.colour.r);
     if (cPart.x == 1) { // a turning wheel: its upper half is in the shade of the wing
         float3 up = mul((float3x3)cWorld, float3(0, v.position.yz));
@@ -101,6 +105,8 @@ float4 signOf(CarPixel i) { // from 2 on: the second picture, for what stands in
 }
 void clipSign(CarPixel i) {
     if (i.material == M_SYMBOL) clip(signOf(i).a - 0.03 - 0.94 * ditherNoise(i.position.xy));
+    if (cHole[0].w > 0 && i.material != M_CONE && i.material != M_CHROME && i.material != M_RUBBER && i.material != M_NEON && i.material != M_ALU) // sheets and boards in front of a loudspeaker
+        for (int k = 0; k < 6; k++) clip(cHole[k].w > 0 ? length(i.object - cHole[k].xyz) - cHole[k].w : 1);
 }
 
 // The normals of the dents come from the pixels: finer than the corners of the model
@@ -198,14 +204,18 @@ static const float4 kColour[M_COUNT] = {
     float4(0.55, 0.55, 0.55, 0),    // LAMP_REVERSE
     float4(0.55, 0.55, 0.55, 0),    // LAMP_PLATE
     float4(0.22, 0.008, 0.008, 0),  // REFLECTOR
-    float4(0, 0, 0, 0), float4(0, 0, 0, 0), float4(0, 0, 0, 0), float4(0, 0, 0, 0)};
+    float4(0, 0, 0, 0), float4(0, 0, 0, 0), float4(0, 0, 0, 0), float4(0, 0, 0, 0),
+    float4(0.006, 0.006, 0.007, 0), // SHELL, see below
+    float4(0.020, 0.021, 0.024, 0), // CONE
+    float4(0.40, 0.40, 0.41, 0)};   // NEON
 static const float4 kFinish[M_COUNT] = {
     float4(0.40, 0.5, 1, 0.045),  float4(0.10, 0.5, 1, 0.05),   float4(0.38, 0.5, 1, 0.05),  float4(0.62, 0.45, 0, 0), float4(0.75, 0.35, 0, 0), float4(0.88, 0.35, 0, 0),
     float4(0.34, 0.5, 0.8, 0.12), float4(0.30, 0.5, 0, 0),      float4(0.30, 0.5, 1, 0.12),  float4(0.24, 0.5, 0, 0),  float4(0.10, 0.5, 0, 0),  float4(0.46, 0.45, 0, 0),
     float4(0.48, 0.45, 0, 0),     float4(0.95, 0.25, 0, 0),     float4(0.97, 0.2, 0, 0),     float4(0.50, 0.45, 0, 0), float4(0.30, 0.5, 0, 0),  float4(0.70, 0.35, 0, 0),
     float4(0.55, 0.45, 0, 0),     float4(0.50, 0.45, 0, 0),     float4(0.36, 0.5, 0, 0),     float4(0.40, 0.5, 0, 0),     float4(0.30, 0.5, 0.35, 0.08), float4(0.30, 0.5, 0.35, 0.08), float4(0.35, 0.5, 1, 0.06),
     float4(0.02, 0.5, 0, 0),      float4(0.25, 0.5, 0, 0),      float4(0.05, 0.6, 1, 0.03),  float4(0.05, 0.6, 1, 0.03), float4(0.35, 0.5, 0, 0), float4(0.20, 0.5, 1, 0.05),
-    float4(0.25, 0.5, 1, 0.08),   float4(0.25, 0.5, 1, 0.08),   float4(0.25, 0.5, 1, 0.06),  float4(0.25, 0.5, 1, 0.06), float4(0.20, 0.6, 1, 0.05), float4(0, 0, 0, 0), float4(0, 0, 0, 0), float4(0, 0, 0, 0), float4(0, 0, 0, 0)};
+    float4(0.25, 0.5, 1, 0.08),   float4(0.25, 0.5, 1, 0.08),   float4(0.25, 0.5, 1, 0.06),  float4(0.25, 0.5, 1, 0.06), float4(0.20, 0.6, 1, 0.05), float4(0, 0, 0, 0), float4(0, 0, 0, 0), float4(0, 0, 0, 0), float4(0, 0, 0, 0),
+    float4(0.30, 0.5, 1, 0.05),   float4(0.50, 0.5, 0.35, 0.25),  float4(0.20, 0.5, 1, 0.06)};
 
 void tyreFinish(inout Finish f, float3 p, float3 n) {
     float r = length(p.yz);
@@ -217,7 +227,8 @@ void tyreFinish(inout Finish f, float3 p, float3 n) {
     float2 uv = float2(p.x / 0.27 + 0.5, angle * 16), gx = float2(dx.x / 0.27, ax * 16), gy = float2(dy.x / 0.27, ay * 16);
     float3 a = unpackNormal(gTex[carTexture(C_TYRE_N)].SampleGrad(sWrap, uv, gx, gy));
     float groove = gTex[carTexture(C_TYRE)].SampleGrad(sWrap, uv, gx, gy).r;
-    float rim = cPart.z == 0 ? 0.2455 : 0.2300, wall = cPart.z == 0 ? 0.0856 : 0.0960; // where the side wall begins, its height
+    float2 side = cPart.z == 0 ? float2(0.2455, 0.0856) : (cPart.z == 1 ? float2(0.2300, 0.0960) : (cPart.z == 2 ? float2(0.2340, 0.0890) : float2(0.2080, 0.0780))); // where the side wall begins, its height
+    float rim = side.x, wall = side.y;
     float2 sv = float2(p.x > 0 ? angle : -angle, saturate((r - rim) / wall)), sx = float2(p.x > 0 ? ax : -ax, dot(dx.yz, p.yz) / r / wall), sy = float2(p.x > 0 ? ay : -ay, dot(dy.yz, p.yz) / r / wall);
     float3 b = unpackNormal(gTex[carTexture(C_TYRE_SIDE_N)].SampleGrad(sWrap, sv, sx, sy));
     float sharp = 1 - cWheel.x;
@@ -269,6 +280,16 @@ Finish finishOf(CarPixel i, float3 n, float viewDistance) {
         f.flakes = cPaint.w;
         f.roughness = cFlop.w;
         f.coatRoughness = cRim2.z;
+    } else if (m == M_SHELL) {
+        f.albedo = cShell.rgb;
+        f.flakes = cShell.w;
+        f.roughness = 0.38;
+        f.coatRoughness = cRim2.z;
+    } else if (m == M_CONE) { // pressed paper; the ring around it is rubber, the cap in the middle shines
+        f.normal = boxNormal(C_GRAIN_N, box, n, 22, 0.5);
+        if (uv.y > 0.5) f.albedo = 0.012, f.roughness = 0.25, f.coat = 1, f.coatRoughness = 0.06;
+    } else if (m == M_NEON) {
+        f.emission = cNeon.rgb * min(26, 3.0 / fExposure); // at night the eye would see only white
     } else if (m == M_RIM) {
         f.albedo = cRim.rgb;
         f.metal = cRim.w;
@@ -280,7 +301,7 @@ Finish finishOf(CarPixel i, float3 n, float viewDistance) {
         f.albedo = cTips.rgb;
         f.roughness = abs(cTips.w);
         if (cTips.w < 0) { // the heat has coloured it: straw, violet, blue towards the end
-            float t = saturate((p.z - (cPart.z == 0 ? 2.30 : 2.17)) / 0.14);
+            float t = saturate((p.z - cKit2.w) / 0.14);
             f.albedo = lerp(lerp(float3(0.42, 0.33, 0.22), float3(0.28, 0.13, 0.30), smoothstep(0.15, 0.55, t)), float3(0.10, 0.17, 0.33), smoothstep(0.50, 0.95, t));
         }
     } else if (m == M_CARBON) { // twill, 2 mm wide bundles under clear coat
@@ -337,9 +358,11 @@ Finish finishOf(CarPixel i, float3 n, float viewDistance) {
         }
         if (t != 0) f.emission = print * shape * cSeat.w / fExposure; // drawn by CarScreens in display values; follows the eye like the light sensor of the real one
     } else if (m == M_SYMBOL) {
-        f.albedo = signOf(i).rgb * 0.85;
+        float4 print = signOf(i);
+        f.albedo = min(print.rgb / max(print.a, 0.12), 1) * 0.85; // around the letters the picture is black
         f.emission = f.albedo * float3(1, 0.93, 0.85) * cCabin.w * 0.08;
         if (cPart.z != 0 && all(fwidth(uv) < 1e-6)) f.emission = 0; // a thread: one colour, not a print that shines
+        f.emission *= step(0.5, i.data.y); // nor a badge outside
     } else if (m == M_PEDAL) {
         float rubber = signOf(i).a;
         f.albedo = lerp(f.albedo, 0.014, rubber);
@@ -424,7 +447,7 @@ CarOutput ps(CarPixel i) {
             f.flakes *= 1 - bare;
             f.coat *= 1 - bare;
         }
-        if ((i.object.z < 0 && i.object.y > 0.55 && lampBroken(i.object.x < 0 ? 0 : 1)) || (i.object.z > 1.5 && lampBroken(i.object.x < 0 ? 2 : 3))) {
+        if ((i.object.z < 0 && i.object.y > 0.55 && lampBroken(i.object.x < 0 ? 0 : 1)) || (i.object.z > 1.0 && lampBroken(i.object.x < 0 ? 2 : 3))) {
             f.emission = 0;
             if (i.material == M_LAMP_REAR || i.material == M_LED_DAY) f.albedo *= 0.35, f.roughness = 0.5, f.coat = 0;
         }
@@ -517,13 +540,13 @@ GlassOutput psGlass(CarPixel i) {
     float crack = 0;
     if (fDamage.x > 0.5 && !cPart.w) {
         if (m == M_WINDSCREEN || m == M_WINDOW) {
-            uint pane = m == M_WINDSCREEN ? 0 : (abs(i.object.x) < 0.56 && i.object.z > 1.2 ? 1 : (i.object.x < 0 ? 2 : 3)), state = glassState(pane);
-            if (state) crack = paneCracks(pane, i.object);
+            uint pane = m == M_WINDSCREEN ? 0 : (i.object.z > 0.5 && abs(i.shape.x) < 0.60 ? 1 : (i.object.x < 0 ? 2 : 3)), state = glassState(pane);
+            if (state) crack = paneCracks(pane, i.object, cPart.z);
             if (state == 2) { // fallen out, a few splinters stick in the frame
                 float edge = 0.5 + 0.5 * sin(i.object.z * 31 + i.object.x * 23) * sin(i.object.z * 13 - i.object.y * 17);
                 clip((pane < 2 ? 0.5 : 0.985) + 0.06 * edge - (pane < 2 ? 1.0 : i.object.y));
             }
-        } else if ((m == M_HEADGLASS && i.object.z < -1.5 && lampBroken(i.object.x < 0 ? 0 : 1)) || (m == M_REARGLASS && lampBroken(i.object.x < 0 ? 2 : 3))) {
+        } else if ((m == M_HEADGLASS && i.object.z < -0.8 && lampBroken(i.object.x < 0 ? 0 : 1)) || (m == M_REARGLASS && lampBroken(i.object.x < 0 ? 2 : 3))) {
             float2 q = i.object.xy * 26 + i.object.z * 9;
             clip(sin(q.x + sin(q.y * 1.7)) * sin(q.y * 1.3 + sin(q.x * 0.8)) - 0.05); // holes in the cover
             crack = 0.15;

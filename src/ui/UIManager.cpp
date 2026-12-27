@@ -62,7 +62,7 @@ std::string actionName(Action a) {
         {"Κοίτα πίσω", "Look back"}, {"Φώτα", "Lights"}, {"Μεγάλα φώτα", "High beam"}, {"Φλας αριστερά", "Indicator left"}, {"Φλας δεξιά", "Indicator right"},
         {"Αλάρμ", "Hazard lights"}, {"Κόρνα", "Horn"}, {"Υαλοκαθαριστήρες", "Wipers"}, {"Μηχανή εμπρός / σβηστή", "Engine start / stop"}, {"Αυτόματο / χειροκίνητο", "Automatic / manual"},
         {"Πρόγραμμα οδήγησης", "Driving programme"}, {"Ευστάθεια DSC", "Stability control DSC"}, {"Κιβώτιο P", "Selector P"}, {"Κιβώτιο R", "Selector R"}, {"Κιβώτιο N", "Selector N"}, {"Κιβώτιο D", "Selector D"},
-        {"Επιστροφή στον δρόμο", "Back to the road"}, {"Οθόνη αυτοκινήτου", "Screen in the car"}, {"Ανάλυση φυσικής", "Physics analysis"}, {"Μήνυμα (online)", "Message (online)"}, {"Συμμετοχή σε αγώνα (online)", "Join a race (online)"}, {"Φωτογραφία", "Photo"}, {"Χρήση, γέμισμα στο πρατήριο", "Use, fill up at the station"}, {"Επιλογές, έξοδος από το αυτοκίνητο", "Options, get out of the car"}, {"Τρέξιμο", "Run"}, {"Μενού", "Menu"}};
+        {"Επιστροφή στον δρόμο", "Back to the road"}, {"Οθόνη αυτοκινήτου", "Screen in the car"}, {"Μουσική στο αυτοκίνητο", "Music in the car"}, {"Ανάλυση φυσικής", "Physics analysis"}, {"Μήνυμα (online)", "Message (online)"}, {"Συμμετοχή σε αγώνα (online)", "Join a race (online)"}, {"Φωτογραφία", "Photo"}, {"Χρήση, γέμισμα στο πρατήριο", "Use, fill up at the station"}, {"Επιλογές, έξοδος από το αυτοκίνητο", "Options, get out of the car"}, {"Τρέξιμο", "Run"}, {"Μενού", "Menu"}};
     static_assert(std::size(names) == size_t(kActions));
     return names[int(a)][Language::now];
 }
@@ -296,6 +296,7 @@ void UIManager::page(UiContext& c, float dt) {
             m_menu.slider(tr("Κινητήρας", "Engine"), t.sound.engine, 0, 1, 0.05f, percent);
             m_menu.slider(tr("Λάστιχα, αέρας, αυτοκίνητο", "Tyres, wind, car"), t.sound.car, 0, 1, 0.05f, percent);
             m_menu.slider(tr("Περιβάλλον", "Surroundings"), t.sound.world, 0, 1, 0.05f, percent);
+            m_menu.slider(tr("Μουσική στο αυτοκίνητο", "Music in the car"), t.sound.music, 0, 1, 0.05f, percent);
             m_menu.slider(tr("Μενού", "Menu"), t.sound.menu, 0, 1, 0.05f, percent);
             break;
         }
@@ -535,6 +536,7 @@ void UIManager::instruments(UiContext& c, float dt) {
                     {k(Action::Camera), tr("Κάμερα", "Camera")},
                     {k(Action::Use), tr("Βγες / μπες στο αυτοκίνητο", "Get out / in")},
                     {k(Action::Interact), tr("Πόρτες, καπό, επιλογές", "Doors, hood, options")},
+                    {k(Action::Music), tr("Μουσική", "Music")},
                     {k(Action::Reset), tr("Πίσω στον δρόμο", "Back to the road")},
                     {"Esc", tr("Μενού", "Menu")}};
         }

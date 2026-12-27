@@ -58,8 +58,7 @@ void Game::start() {
         m_world.setViewDistance(m_settings.graphics.viewDistance);
         m_world.setPlantDetail(m_settings.graphics.vegetation);
     }
-    m_detailed[0].init(m_device, m_pipelines, m_assets, m_world.geometry(), CarCatalogue::kM4);
-    m_detailed[1].init(m_device, m_pipelines, m_assets, m_world.geometry(), CarCatalogue::kM3);
+    for (int i = 0; i < CarCatalogue::kDetails; i++) m_detailed[i].init(m_device, m_pipelines, m_assets, m_world.geometry(), CarCatalogue::kDetailed[i]);
     m_dials.initDials(m_device, m_pipelines, m_assets, m_world.geometry());
     for (CarRenderer& c : m_detailed) c.reduce();
     m_particles.init(m_device, m_pipelines);
@@ -273,6 +272,7 @@ void Game::actions() {
     if (on(Action::Neutral)) m_vehicle.select(Selector::Neutral);
     if (on(Action::Drive)) m_vehicle.select(Selector::Drive);
     if (on(Action::Display)) m_screens.next();
+    if (on(Action::Music)) nextSong();
     if (on(Action::Analysis)) m_settings.view.analysis = !m_settings.view.analysis;
     if (on(Action::Reset)) backToRoad();
 }
@@ -546,7 +546,7 @@ void Game::drive(float dt) {
             air.shelter = damp(air.shelter, shelter, 0.25f, dt);
         }
         m_vehicle.update(d, m_settings.driving, dt);
-        m_effects.update(m_vehicle, m_weather.view(), m_weather.temperature(m_progress.hour, m_progress.day), m_particles, dt);
+        m_effects.update(m_vehicle, m_weather.view(), m_weather.temperature(m_progress.hour, m_progress.day), exhausts(), pops(), m_particles, dt);
         m_effects.broken(m_vehicle, m_shown.damage.state(), body().front, other() ? body().height * 0.62f : 0.84f, m_particles, dt);
         m_wreck.update(m_vehicle.world(), dt);
         const VehiclePhysics& p = m_vehicle.physics();
@@ -598,6 +598,7 @@ void Game::sound(float dt) {
     s.exhaust = m_shown.tuning[Tune::Exhaust];
     s.voice = m_voice;
     s.horn = m_running && m_controls.held(Action::Horn);
+    s.hornKind = m_shown.tuning[Tune::Horn];
     s.steps = m_foot.steps;
     s.running = m_foot.speed() > 2.4f;
     s.hall = m_world.places().inside(m_foot.feet()) != nullptr;
@@ -680,7 +681,8 @@ void Game::sound(float dt) {
             if (!m_heardCars[k]) s.other[k] = near.front().second, m_heardCars[k] = s.other[k].number, near.erase(near.begin());
     }
     const SoundSettings& v = m_settings.sound;
-    s.volume = {v.master, v.engine, v.car, v.world, v.menu};
+    s.volume = {v.master, v.engine, v.car, v.world, v.menu, v.music};
+    hear(s);
     m_audio.update(s);
     if (!m_options.sound.empty()) m_audio.film(double(dt), m_filmSound);
 }
@@ -882,6 +884,14 @@ void Game::frame() {
         info.automatic = m_settings.driving.automatic;
         info.stability = m_settings.driving.stability;
         info.car = m_shown.id;
+        AudioScene now;
+        hear(now);
+        if (now.music.on) info.song = tr(songName(now.music.song).greek, songName(now.music.song).english), info.number = now.music.song;
+        m_audio.bands(info.bands);
+        m_beat = m_testBeat >= 0 ? m_testBeat : m_audio.beat();
+        if (m_testBeat >= 0)
+            for (int i = 0; i < 8; i++) info.bands[i] = m_testBeat * (0.95f - 0.07f * float(i));
+        info.beat = m_beat;
         m_screens.setQuality(m_device.height());
         carNow().setScreens(m_screens.dial(), m_screens.middle());
         m_screens.draw(m_ui.draw(), m_vehicle, m_mapView, info, m_state == State::Paused ? 0.0001f : dt);
@@ -929,6 +939,7 @@ void Game::frame() {
     m_world.places().collectLamps(m_input.camera.position, origin, m_input.lamps);
     const size_t rooms = m_input.lamps.size() - outside;
     fillStands(origin);
+    neonLamps(origin);
     m_traffic.collectLamps(m_moving, m_input.camera.position, origin, m_input.lamps);
     float town = saturate(float(m_input.lamps.size() - rooms) / 130.0f);
     m_input.town = m_cut ? town : damp(m_input.town, town, 1.5f, dt);
@@ -945,7 +956,7 @@ void Game::frame() {
         }
     }
     showPeople();
-    if (m_standDetail >= 0 && (!car || m_standDetail != (m_shown.id == CarCatalogue::kM3 ? 1 : 0))) {
+    if (m_standDetail >= 0 && (!car || m_standDetail != CarCatalogue::detail(m_shown.id))) {
         CarRenderer& c = m_detailed[m_standDetail];
         c.setScreens(0, 0); // nobody has switched it on
         c.upload();
@@ -1458,6 +1469,8 @@ void Game::registerCommands() {
                 if (a[i] == tunePlace(Tune(k)).id) look.tuning[Tune(k)] = std::clamp(int(Script::number(a, i + 1)), 0, int(tunePlace(Tune(k)).options.size()) - 1);
         showCar(look);
     });
+    m_script.add("music", [this](const Script::Arguments& a) { m_testSong = int(Script::number(a, 0)); }); // number of the song
+    m_script.add("beat", [this](const Script::Arguments& a) { m_testBeat = Script::number(a, 0); });       // 0..1: for pictures without sound
     m_script.add("mode", [this](const Script::Arguments& a) { beginMode(int(Script::number(a, 0, 1)), true); });
     m_script.add("money", [this](const Script::Arguments& a) { m_garage.earn(Script::real(a, 0), "test"); });
     m_script.add("offers", [this](const Script::Arguments&) { // makes offers and writes them

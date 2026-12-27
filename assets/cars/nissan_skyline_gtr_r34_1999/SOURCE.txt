@@ -1,0 +1,2 @@
+"GTR-r34" by ARjun.JS (https://sketchfab.com/ARjun.JS), CC BY 4.0
+Taken from the Objaverse collection (allenai/objaverse on Hugging Face), object f040d64eefbb41fc9766aef2fd1f0f0a. Changed by tools/build_skyline.py and tools/skyline_bay.py.

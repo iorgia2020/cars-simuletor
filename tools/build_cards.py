@@ -27,6 +27,7 @@ LOOK = dict(PAINT=(0.50, 0.012, 0.012, 0.25, 0.32, 1, 0), GLOSS=(0.010, 0.010, 0
             LAMP_THIRD=(0.4, 0.01, 0.01, 0, 0.2, 1, 0), LAMP_TURN=(0.7, 0.3, 0.02, 0, 0.2, 1, 0), LAMP_REVERSE=(0.7, 0.7, 0.7, 0, 0.2, 1, 0), REFLECTOR=(0.4, 0.02, 0.02, 0, 0.2, 1, 0), WINDSCREEN=(0.012, 0.014, 0.016, 0, 0.03, 1, 0), WINDOW=(0.010, 0.012, 0.014, 0, 0.03, 1, 0),
             HEADGLASS=(0.10, 0.11, 0.12, 0, 0.04, 1, 0), REARGLASS=(0.20, 0.01, 0.01, 0, 0.06, 1, 0),
             STEEL=(0.46, 0.46, 0.47, 1, 0.34, 0, 0), IRON=(0.20, 0.195, 0.19, 1, 0.5, 0, 0), RED=(0.55, 0.018, 0.014, 0, 0.3, 1, 0), BLUE=(0.02, 0.10, 0.50, 0, 0.3, 1, 0), YELLOW=(0.75, 0.45, 0.02, 0, 0.35, 1, 0), BLACK=(0.02, 0.02, 0.022, 0, 0.4, 1, 0),
+            SHELL=(0.40, 0.41, 0.42, 0.6, 0.34, 1, 0), CONE=(0.028, 0.029, 0.032, 0, 0.5, 0.4, 0), NEON=(0.30, 0.05, 1.0, 0, 0.3, 0, 2.6),
             GOLD=(0.80, 0.52, 0.20, 1, 0.25, 0, 0), GREEN=(0.02, 0.30, 0.08, 0, 0.4, 1, 0), GLOW=(0.10, 0.62, 1.0, 0, 0.5, 0, 2.2), HOT=(1.0, 0.45, 0.10, 0, 0.5, 0, 2.0), WHITE=(0.75, 0.75, 0.74, 0, 0.4, 0.5, 0))
 KINDS = list(LOOK)
 TABLE = np.array([LOOK[k] for k in KINDS], np.float32)
@@ -74,6 +75,20 @@ class Scene:
             t, m = t[keep], m[keep]
             hub = np.array(struct.unpack('<3f', r[136:148]), np.float32) if placed else 0  # the wheels are drawn around their hubs
             self.add(v['p'][t] + np.asarray(at, np.float32) + hub, undo_octahedral(v['n'][t.ravel()]).reshape(-1, 3, 3), m)
+        return self
+
+    def cut(self, car):
+        """Takes away what stands before the loudspeakers of the Smart, as the shader does it."""
+        b = open(os.path.join(CARS, car, 'tuning.gcm'), 'rb').read()
+        t, n, m = self.done()
+        c, keep = t.mean(1), np.ones(len(t), bool)
+        stays = np.isin(m, [OF[k] for k in ('CONE', 'CHROME', 'RUBBER', 'NEON', 'ALU')])
+        for k in range(struct.unpack('<I', b[8:12])[0]):
+            r = b[20 + k * 152:172 + k * 152]
+            if r.startswith(b'@hole_'):
+                q = struct.unpack('<3f3f4f', r[112:152])
+                keep &= stays | (np.linalg.norm(c - np.array(q[:3]), axis=1) > q[9] * 1.04)
+        self.t, self.n, self.m = [t[keep]], [n[keep]], [m[keep]]
         return self
 
     def kit(self, k, kind, at=(0, 0, 0), rot=None):
@@ -439,7 +454,7 @@ def service(s):
     return s.kit(k, 'YELLOW')
 
 
-M4, E46 = 'bmw_m4_competition_2022', 'bmw_m3_e46_2003'
+M4, E46, SMART = 'bmw_m4_competition_2022', 'bmw_m3_e46_2003', 'smart_fortwo_brabus_2004'
 WHOLE = ('body', 'body_glass', 'door_l', 'door_l_glass', 'door_r', 'door_r_glass', 'hood', 'trunk', 'trunk_glass', 'bumper_f', 'bumper_f_glass', 'bumper_r', 'mirror_l', 'mirror_r', 'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr')
 
 
@@ -449,6 +464,11 @@ def car(paint=(0.50, 0.012, 0.012), rough=0.32, coat=1.0, extra=()):
     if extra:
         s.part(E46, 'tuning.gcm', *extra)
     return s
+
+
+def smart(*extra, without=(), stock=True):
+    s = Scene().part(SMART, 'car.gcm', *[n for n in WHOLE + ('hood_2', 'trunk_2', 'steering') + (('skirts_0', 'diffuser_0') if stock else ()) if n not in without], placed=True)
+    return s.part(SMART, 'tuning.gcm', *extra) if extra else s
 
 
 def standard_paint():
@@ -500,6 +520,25 @@ def jobs():
     J['brakes_1'] = lambda: picture(brake(S(), caliper='YELLOW'), 36, 12)
     for k, (rough, coat) in enumerate(((0.32, 1.0), (0.30, 0.0), (0.55, 0.0))):
         J['finish_%d' % k] = lambda rough=rough, coat=coat: picture(car((0.02, 0.10, 0.42), rough, coat), 34, 9, 24)
+    kits = lambda k: ['kit%d_%s' % (k, q) for q in 'fsrth'] + (['kit2_b'] if k == 2 else [])
+    J['kit'] = J['kit_2'] = lambda: picture(smart(*kits(2), stock=False), 34, 9, 24)
+    J['kit_0'] = lambda: picture(smart(), 34, 9, 24)
+    J['kit_1'] = lambda: picture(smart(*kits(1), stock=False), 34, 9, 24)
+    speaker = dict(turn=-58, pitch=8, fov=24)
+    J['doorsound'] = J['doorsound_2'] = lambda: picture(S().part(SMART, 'car.gcm', 'door_l', only=('PAINT', 'GLOSS', 'PLASTIC')).part(SMART, 'tuning.gcm', 'doors2_l').cut(SMART), **speaker, focus=((-0.72, 0.40, -0.56), (-0.60, 0.86, 0.30)), fill=0.94)
+    J['doorsound_1'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'doors1_l', where=lambda p: p[:, 1] < 0.9).cut(SMART), 52, 8, 24)
+    J['doorsound_0'] = lambda: picture(S().part(SMART, 'car.gcm', 'door_l', 'door_l_glass'), -60, 8, 24)
+    J['bootsound'] = J['bootsound_2'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'boot2').cut(SMART), 158, 14, 24)
+    J['bootsound_1'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'boot1').cut(SMART), 158, 14, 24)
+    J['nosesound'] = J['nosesound_1'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'front1'), 16, 6, 24, floor_=False)
+    J['roofsound'] = J['roofsound_2'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'roof2'), 30, 14, 24, floor_=False)
+    J['roofsound_1'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'roof1'), 30, 14, 24, floor_=False)
+    J['neon'] = lambda: picture(smart('neon', 'wing2'), 34, 4, 24)
+    front = lambda p: p[:, 2] > 0.12
+    J['horn'] = J['horn_1'] = J['horn_2'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'roof2', where=front), 26, 24, 24)
+    J['spoiler_3'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'wing2'), 152, 10, 24)
+    J['swap_6'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'swap6'), 158, 32, 24)
+    J['group_sound'] = lambda: picture(smart('neon', 'roof2', 'front1', 'doors2_l', 'doors2_r').cut(SMART), 34, 9, 24)
     J['service'] = lambda: picture(service(S()), 20, 34)
     J['group_look'] = lambda: picture(car((0.50, 0.012, 0.012), extra=('splitter', 'wing', 'canards', 'skirts')), 34, 9, 24)
     J['group_paint'] = lambda: picture(car((0.62, 0.10, 0.01)), 34, 9, 24)
@@ -563,11 +602,12 @@ if __name__ == '__main__':
             i = len(pictures)
             pictures.append(im)
         cells[k] = i
-    atlas = Image.new('RGBA', (8 * CELL, 8 * CELL), (16, 21, 29, 0))
+    rows = (len(pictures) + 7) // 8
+    atlas = Image.new('RGBA', (8 * CELL, rows * CELL), (16, 21, 29, 0))
     for i, im in enumerate(pictures):
         atlas.paste(im, (i % 8 * CELL, i // 8 * CELL))
     atlas.save(os.path.join(ROOT, 'assets', 'textures', 'tune_cards.png'))
     os.makedirs(os.path.join(ROOT, 'game', 'data', 'ui'), exist_ok=True)
     with open(os.path.join(ROOT, 'game', 'data', 'ui', 'tune_cards.ini'), 'w') as f:
-        f.write('# Pictures of the workshop in textures/tune_cards.dds. Written by tools/build_cards.py\n[cards]\ncolumns = 8\n[cells]\n' + ''.join('%s = %d\n' % (k, v) for k, v in sorted(cells.items())))
+        f.write('# Pictures of the workshop in textures/tune_cards.dds. Written by tools/build_cards.py\n[cards]\ncolumns = 8\nrows = %d\n[cells]\n' % rows + ''.join('%s = %d\n' % (k, v) for k, v in sorted(cells.items())))
     print(len(pictures), 'pictures')

@@ -41,7 +41,7 @@ void OnFoot::driving(const VehicleSystem& car, const CarPlaces& c, Pose& p) cons
     p.root = c.eye - eye + Vec3{0, -0.01f, 0.02f};
     // Feet: the right one between brake and accelerator, the left one rests
     const float brake = saturate(car.brakePedal() * 3), gas = car.throttlePedal();
-    const Vec3 right = c.eye + Vec3{lerp(0.115f, 0.03f, brake), -0.695f - 0.02f * gas, -0.660f - 0.045f * std::max(gas, brake)}, left = c.eye + Vec3{-0.175f, -0.690f, -0.655f};
+    const Vec3 right = c.eye + c.foot + Vec3{-0.085f * brake, -0.02f * gas, -0.045f * std::max(gas, brake)}, left = c.eye + Vec3{-0.175f, c.foot.y + 0.005f, c.foot.z + 0.005f};
     m_data->reach(m_person, p, Limb::RightLeg, right, {0.10f, 1, -0.45f}, 1);
     m_data->reach(m_person, p, Limb::LeftLeg, left, {-0.16f, 1, -0.45f}, 1);
     // Hands on the steering wheel at a quarter to three, taking it again where the arms end
@@ -91,7 +91,8 @@ bool OnFoot::leave(VehicleSystem& car, const CarPlaces& c, int side) {
         const GroundHit down = car.world().ray(pose.position + rotate(pose.rotation, spot(c, s) + Vec3{0, 0.9f, 0}), {0, -2.2f, 0});
         return down.hit;
     };
-    if (side == 0) side = free(-1) ? -1 : (free(1) ? 1 : 0);
+    const int driver = c.eye.x > 0.1f ? 1 : -1; // on this side is his door
+    if (side == 0) side = free(driver) ? driver : (free(-driver) ? -driver : 0);
     if (side == 0 || !free(side)) return false;
     m_side = side;
     const GroundHit down = car.world().ray(pose.position + rotate(pose.rotation, spot(c, side) + Vec3{0, 0.9f, 0}), {0, -2.2f, 0});

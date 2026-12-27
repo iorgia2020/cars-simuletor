@@ -540,7 +540,7 @@ GlassOutput psGlass(PropVertex i) {
             clip(sin(q.x + sin(q.y * 1.7)) * sin(q.y * 1.3 + sin(q.x * 0.8)) - 0.05);
         } else if (!lens) {
             uint pane = abs(shape.x) > 0.75 ? (i.side < 0 ? 2 : 3) : (i.object.z < 0.4 ? 0 : 1), state = glassState(pane);
-            if (state) crack = paneCracks(pane, i.object.xyz);
+            if (state) crack = paneCracks(pane, i.object.xyz, 0);
             if (state == 2) clip(i.colour.r * 0 - 1);
         }
     }

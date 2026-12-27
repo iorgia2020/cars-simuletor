@@ -71,6 +71,8 @@ car_tyre_n        normal  1024     car_tyre_n.png
 car_tyre_side_n   normal  4096     car_tyre_side_n.png
 car_symbols_a     colour  2048     car_symbols_a.png
 e46_symbols_a     colour  2048     e46_symbols_a.png
+r34_symbols_a     colour  2048     r34_symbols_a.png
+smart_symbols_a   colour  2048     smart_symbols_a.png
 
 # signs along the roads, drawn by tools/build_roadsigns.py
 roadsigns         colour  4096     roadsigns.png
@@ -103,4 +105,4 @@ person_saleswoman_head_n normal 1024 person_saleswoman_head_n.png
 person_saleswoman_hair_a cutout 1024 person_saleswoman_hair_a.png
 places_a colour 2048 places_a.png
 murals_a colour 4096 murals_a.png
-tune_cards colour 2048 tune_cards.png
+tune_cards colour 4096 tune_cards.png

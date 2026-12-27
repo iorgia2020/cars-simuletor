@@ -132,6 +132,7 @@ void ParticleSystem::draw(DVec3 origin, DVec3 camera, Vec3 cameraMotion, const W
             d.colour[0] = p.colour.x, d.colour[1] = p.colour.y, d.colour[2] = p.colour.z;
             d.turn = p.turn;
             d.seed = p.seed;
+            d.glow = p.glow * (1 - 0.7f * t);
             m_drawn.push_back(d);
         }
         m_device->copyToBuffer(m_buffer, 0, m_drawn.data(), m_drawn.size() * sizeof(Drawn));

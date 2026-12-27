@@ -1,6 +1,7 @@
 // Sound through OpenAL. A thread of its own mixes the car, the surroundings and the menu; OpenAL puts the engine, the exhaust
 // and the tyres to their places around the listener (two loudspeakers, headphones or surround) and adds the echo of tunnels.
 #pragma once
+#include "audio/CarMusic.h"
 #include "audio/CarSound.h"
 #include "audio/OtherSound.h"
 #include "audio/WorldSound.h"
@@ -33,6 +34,9 @@ public:
     void thunder(float distance);
     void moved(); // the car was put to another place
     void film(double seconds, std::vector<int16_t>& out); // adds two channels
+
+    float beat() const { return m_beat; } // bass of the music in the car now, 0..1
+    void bands(float (&b)[8]) const { for (int i = 0; i < 8; i++) b[i] = m_band[i]; } // from low to high, 0..1
 
     struct Load { float share = 0; int interruptions = 0; }; // share of the time that the mixing takes
     Load load() const { return {m_share, m_interruptions}; }
@@ -68,7 +72,7 @@ private:
 
     std::thread m_thread;
     std::atomic<bool> m_stop{false}, m_connected{false}, m_changed{false};
-    std::atomic<float> m_share{0};
+    std::atomic<float> m_share{0}, m_beat{0}, m_band[8] = {};
     std::atomic<int> m_interruptions{0};
 
     mutable std::mutex m_mutex; // of the three below
@@ -82,6 +86,7 @@ private:
     std::vector<Event> m_events;
     SoundBuses m_buses{};
     CarSound m_car;
+    CarMusic m_music;
     WorldSound m_world;
     OtherSound::Clips m_otherClips;
     OtherSound m_other[AudioScene::kOthers];

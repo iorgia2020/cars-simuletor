@@ -6,7 +6,8 @@
 namespace gcs {
 
 namespace {
-const char* const kStandIn[2] = {"mercedes_c200_coupe_2017", "audi_tt_2008"}; // what the mirrors and wet roads show for the two detailed cars
+const char* const kStandIn[] = {"mercedes_c200_coupe_2017", "audi_tt_2008", "mercedes_c200_coupe_2017", "nissan_micra_2014"}; // what the mirrors and wet roads show for the detailed cars
+static_assert(std::size(kStandIn) >= size_t(CarCatalogue::kDetails));
 constexpr float kNear = 70;                                                    // m, from here on the others are solid
 
 uint8_t lampBits(const CarLamps& l, bool horn) {
@@ -99,7 +100,7 @@ void Game::playOnline(float dt) {
             if (look.id != r.look.id) r.first = true;
             r.changes = q.lookChanges, r.name = q.name, r.look = look;
             const CarOffer& c = m_catalogue.get(look.id);
-            r.detail = look.id == CarCatalogue::kM4 ? 0 : (look.id == CarCatalogue::kM3 ? 1 : -1);
+            r.detail = CarCatalogue::detail(look.id);
             const std::string model = r.detail >= 0 ? m_catalogue.get(kStandIn[r.detail]).model : c.model;
             const auto& list = m_world.carModels();
             r.model = 0;
@@ -264,8 +265,8 @@ void Game::remoteCar(RemoteCar& r, const online::Remote& q, DVec3 own, float dt)
     if (r.body != UINT32_MAX) physics.guideVehicle(r.body, p.position, p.rotation, v);
 }
 
-void Game::drawRemotes(int pass, DVec3 origin) { // 0 surfaces, 1 shadow, 2 light, 3 glass: the detailed ones, with the two models of the game
-    for (int k = 0; k < 2; k++) {
+void Game::drawRemotes(int pass, DVec3 origin) { // 0 surfaces, 1 shadow, 2 light, 3 glass: the detailed ones, with the models of the game
+    for (int k = 0; k < CarCatalogue::kDetails; k++) {
         CarRenderer::State own;
         bool any = false;
         for (auto& [id, r] : m_remotes) {

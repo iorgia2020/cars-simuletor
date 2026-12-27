@@ -5,7 +5,7 @@
 namespace gcs {
 
 struct SoundVolumes {
-    float master = 1, engine = 1, car = 1, world = 1, menu = 1;
+    float master = 1, engine = 1, car = 1, world = 1, menu = 1, music = 1;
 };
 
 struct EngineVoice { // what makes one engine sound different from another one
@@ -17,6 +17,7 @@ struct EngineVoice { // what makes one engine sound different from another one
     bool openValve = false; // the blow-off valve lets the air out into the open
     int pops = 0;        // from the control unit
     uint32_t seed = 0;
+    float howl = 0;      // hoarse and bright: the six of the Skyline, the engine of a motorcycle
 };
 
 struct AudioScene {
@@ -32,6 +33,13 @@ struct AudioScene {
     EngineVoice voice;
     int exhaust = 0; // 0 as from the factory, 1 sports, 2 titanium
     bool horn = false, indicator = false, indicatorLit = false;
+    int hornKind = 0; // 1: air horn of a lorry, 2: plays a tune
+    struct Music {
+        bool on = false;
+        int song = 0;
+        float level = 1, inside = 1, outside = 0.1f, deep = 95, punch = 0; // see CarSpeakers
+        float open = 0; // doors, boot: how far they stand open, 0..1
+    } music;
     // Surroundings
     float rain = 0, wetness = 0, wind = 2, gust = 0.5f;
     float sun = 1;            // height of the sun, -1..1

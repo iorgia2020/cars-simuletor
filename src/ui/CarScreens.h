@@ -16,10 +16,13 @@ struct ScreenInfo {
     bool automatic = true;
     Stability stability = Stability::Full;
     std::string car;      // its instruments are in data/cars/dials.ini; the M4 has displays
+    std::string song;     // empty: no music
+    int number = 0;       // of the song
+    float bands[8] = {}, beat = 0; // of the music, from low to high, 0..1
 };
 
 struct DialDesign { // what is printed on the instruments of one car; tools/dial_table.py
-    enum Kind { Speed, Rpm, Fuel, Temperature, Oil, Volt, Power };
+    enum Kind { Speed, Rpm, Fuel, Temperature, Oil, Volt, Power, Clock };
     struct Dial {
         Kind kind = Speed;
         float x = 0, y = 0, r = 0, half = 0, most = 1, step = 1, small = 1, every = 1, size = 20;
@@ -41,7 +44,8 @@ public:
     uint32_t dial() const { return m_dial.srv; }
     uint32_t middle() const { return m_middle.srv; }
     const float (&needles() const)[8] { return m_needle; } // radians from the top
-    void next() { m_view = (m_view + 1) % 2; }
+    void next() { m_view = (m_view + 1) % 3; }
+    void show(int view) { m_view = view; } // 2: the music
 
 private:
     void instruments(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info);
@@ -51,6 +55,9 @@ private:
     const DialDesign* design(const std::string& car);
     std::map<std::string, DialDesign> m_designs;
     void radio(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info);
+    void stereo(UiDraw& d, const ScreenInfo& info, float w, float dt); // the music: name, bars that dance
+    float m_bar[24] = {}, m_peak[24] = {}, m_text = 0;
+    void meters(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info); // of the Skyline
     Device* m_device = nullptr;
     float m_warm = 0; // of the cooling water, 0 cold .. 1
     float m_zoom = 0;
@@ -61,6 +68,10 @@ private:
     float m_used = 0, m_way = 0, m_consumption = 0, m_lastFuel = 0;
     Vec2 m_force, m_most;   // g, now and the largest lately
     float m_power = 0, m_torque = 0, m_boost = 0;
+    float m_shaft = 0, m_most_ = 0; // Nm to the front axle, highest boost lately
+    float m_past[2][120] = {};      // boost and throttle of the last twenty seconds
+    int m_now = 0;
+    float m_since = 0;
     float m_wait = 0;
     float m_needle[8] = {-2, -2, -1, -1, -1, -1, -1, -1};
     std::string m_needlesOf;

@@ -205,7 +205,8 @@ void AudioEngine::mix() {
     }
     auto curve = [](float v) { return v * v; }; // half of the way on the slider sounds half as loud
     SoundVolumes& v = m_scene.volume;
-    v = {curve(v.master) * 2.2f, curve(v.engine), curve(v.car), curve(v.world), curve(v.menu)};
+    v = {curve(v.master) * 2.2f, curve(v.engine), curve(v.car), curve(v.world), curve(v.menu), curve(v.music)};
+    m_scene.music.level *= v.music;
     std::memset(&m_buses, 0, sizeof m_buses);
     for (const Event& e : m_events) {
         switch (e.kind) {
@@ -226,6 +227,9 @@ void AudioEngine::mix() {
     m_steps.clear();
     m_car.render(m_buses, kSoundBlock, m_scene, m_filming);
     m_world.render(m_buses, kSoundBlock, m_scene);
+    m_music.render(m_buses, kSoundBlock, m_scene);
+    m_beat = m_music.beat();
+    for (int i = 0; i < 8; i++) m_band[i] = m_music.bands()[i];
     for (int k = 0; k < AudioScene::kOthers; k++) m_other[k].render(m_buses.other[k], kSoundBlock, m_scene, m_scene.other[k]);
     float bell[kSoundBlock] = {};
     for (Voice& q : m_cueVoice) q.add(bell, kSoundBlock);

@@ -62,6 +62,7 @@ public:
     void setLoose(const std::vector<LoosePart>& parts) { m_loose = &parts; } // stays valid
     void size(CarPiece piece, Vec3& middle, Vec3& half) const { middle = m_middleOf[int(piece)], half = m_halfOf[int(piece)]; }
     void setScreens(uint32_t dial, uint32_t middle) { m_dial = dial, m_middle = middle; } // numbers of their textures
+    void setBeat(float seconds, float bass) { m_seconds = seconds, m_bass = bass; } // for the light tubes and the loudspeakers: bass of the music now, 0..1
     void setNeedles(const float (&angles)[8]) { std::copy(angles, angles + 8, m_needle); } // in the order of data/cars/dials.ini: radians from the top, clockwise
     void setDistance(float metres) { m_level = metres < 10 ? 0 : (metres < 30 ? 1 : 2); } // from the camera: how fine it is drawn
     size_t triangles(int level) const; // of the whole car
@@ -76,8 +77,9 @@ public:
         CarPose pose, before;
         CarLamps lamps;
         int paint = 0, leather = 0, level = 2;
+        float bass = 0;
     };
-    State state() const { return {m_tuning, m_damage, m_broken, m_stranger, m_loose, m_open, m_openBefore, m_pose, m_before, m_lamps, m_paint, m_leather, m_level}; }
+    State state() const { return {m_tuning, m_damage, m_broken, m_stranger, m_loose, m_open, m_openBefore, m_pose, m_before, m_lamps, m_paint, m_leather, m_level, m_bass}; }
     void setState(const State& s);
     void drawSurfaces(DVec3 origin);
     void drawShadow(DVec3 origin);
@@ -85,6 +87,7 @@ public:
     void drawGlass(DVec3 origin);
 
     Vec3 marker(const std::string& name) const; // places on the model: eye, lamps, exhausts
+    const std::vector<Vec3>& pipes() const { return m_pipes; } // ends of the exhaust as from the factory
     Vec3 markerDirection(const std::string& name) const;
     Vec3 wheelCentre(int w) const { return m_wheelCentre[w]; }
 
@@ -94,8 +97,9 @@ private:
         Kind kind = Kind::Body;
         int wheel = 0;
         Tune place = Tune::Count; // drawn only with this option of this place
-        int option = 0;
+        int option = 0; // -1: with any but the first
         CarPiece piece = CarPiece::Body;
+        bool second = false; // hangs on the second hinge of the hood or of the boot (Smart: cover of the engine, lower flap)
         int set = -1; // belongs to the instruments of this car
         bool inner = false;            // the back of the metal, only seen when something is broken
         std::vector<uint32_t> indices; // empty: all of the source
@@ -110,13 +114,22 @@ private:
     struct Constants { // must match cbuffer Car in shaders/car.hlsl
         Mat4 world, previous;
         Vec4 paint, flop, seat, lights, lights2, cabin;
-        uint32_t part[4];
+        uint32_t part[4]; // part[2]: m_kind
         Vec4 wheel;
         uint32_t textures[16];
         Vec4 rim, rim2, caliper, tips, kit, kit2;
         Vec4 mirror[3]; // middle of the glass on the left, inside, on the right; in the car
+        Vec4 shell, neon; // colour of the frame, flakes; colour of the light tubes, how far the loudspeakers swing now
+        Vec4 hole[6];     // cut out for loudspeakers: middle, radius
     };
-    bool drawn(const Part& p, bool glass) const { return (p.kind == Kind::Glass) == glass && (p.place == Tune::Count || m_tuning[p.place] == p.option) && (!p.inner || m_broken) && p.set == m_set; }
+    struct Hole {
+        Tune place = Tune::Count;
+        int option = 0;
+        CarPiece piece = CarPiece::Body;
+        Vec4 at;
+    };
+    bool mounted(Tune place, int option) const { return place == Tune::Count || (option < 0 ? m_tuning[place] > 0 : m_tuning[place] == option); }
+    bool drawn(const Part& p, bool glass) const { return (p.kind == Kind::Glass) == glass && mounted(p.place, p.option) && (!p.inner || m_broken) && p.set == m_set; }
     void drawAll(int pipe, bool glass, DVec3 origin, int level);
     int m_level = 0;
     Vec4 m_mirror[3];
@@ -126,7 +139,7 @@ private:
     void pipes(GraphicsPipeline& pipelines);
     void cut(const Part& whole); // the body: into its pieces
     void frame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) const;
-    Mat4 hanging(CarPiece piece, const CarOpen& open) const;
+    Mat4 hanging(CarPiece piece, const CarOpen& open, bool second = false) const;
     Mat4 local(const Part& p, const CarPose& pose, const CarOpen& open, bool earlier = false) const;
 
     Device* m_device = nullptr;
@@ -137,11 +150,16 @@ private:
     CarDamage::State m_damage;
     bool m_broken = false, m_pieces = false; // pieces: doors, hood and so on are parts of the model
     std::string m_car;
+    int m_kind = 0; // its place in CarCatalogue::kDetailed
+    float m_pipeZ = 2.2f;
+    std::vector<Vec3> m_pipes;
     struct Hinge {
         bool there = false;
         Vec3 at, axis;
         float most = 0; // radians
-    } m_hinge[kPieces];
+    } m_hinge[kPieces], m_hinge2[kPieces];
+    std::vector<Hole> m_holes;
+    float m_seconds = 0, m_bass = 0;
     CarOpen m_open, m_openBefore;
     const std::vector<LoosePart>* m_loose = nullptr;
     Vec3 m_middleOf[kPieces], m_halfOf[kPieces];

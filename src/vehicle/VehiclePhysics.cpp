@@ -78,6 +78,7 @@ void CarData::read(const Ini& f) {
     lockMax = f.need("differential", "lock_max");
     lockPreload = f.need("differential", "preload");
     drive[0] = clamp(f.number("differential", "front", 0), 0, 1);
+    driveMost = clamp(f.number("differential", "front_most", 0), 0, 0.9f);
     drive[1] = 1 - drive[0];
     launch = f.flag("gearbox", "launch", true);
     engine.read(f);
@@ -94,6 +95,7 @@ void CarData::read(const Ini& f) {
 
 void VehiclePhysics::init(const CarData& data, PhysicsWorld& world, GroundSurface& ground) {
     m_d = data;
+    m_driveLeast = m_d.drive[0];
     m_world = &world;
     m_ground = &ground;
     m_engine.init(m_d.engine);
@@ -493,9 +495,22 @@ void VehiclePhysics::part(float h, bool first, Forces& sum) {
     sum.torque += T;
 }
 
+// A clutch sends a part of the torque to the front axle when the rear wheels turn faster than the front ones, like the ATTESA E-TS of
+// Nissan: closed for a hard start, more open in a fast bend, so that the car turns like one with rear-wheel drive
+void VehiclePhysics::shareDrive(float dt) {
+    if (m_d.driveMost <= 0) return;
+    const float faster = (m_wheel[2].spin + m_wheel[3].spin - m_wheel[0].spin - m_wheel[1].spin) * 0.5f * m_d.axle[1].tyre.radius, v = std::fabs(m_speed);
+    const float bend = smoothstep(0.30f, 0.95f, std::fabs(m_acceleration.x) / kGravity);
+    float want = lerp(m_driveLeast, m_d.driveMost, smoothstep(0.10f, 1.6f + 0.02f * v, faster) * (1 - 0.35f * bend));
+    want = std::max(want, m_d.driveMost * 0.86f * smoothstep(0.35f, 0.9f, controls.throttle) * smoothstep(11, 3, v) * (1 - 0.6f * bend));
+    m_d.drive[0] = damp(m_d.drive[0], want, 0.05f, dt);
+    m_d.drive[1] = 1 - m_d.drive[0];
+}
+
 void VehiclePhysics::step() {
     const float dt = kStep, h = dt / kParts;
     controls.steering = clamp(controls.steering, -m_d.steeringLock, m_d.steeringLock);
+    shareDrive(dt);
     electronics(dt);
 
     GearboxInput g;

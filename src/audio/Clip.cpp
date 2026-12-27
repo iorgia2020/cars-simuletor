@@ -1,5 +1,6 @@
 #include "audio/Clip.h"
 #include "core/Files.h"
+#include <algorithm>
 #include <cstring>
 
 namespace gcs {
@@ -14,6 +15,12 @@ bool Clip::load(const std::string& path, std::string& error) {
     }
     auto word = [&](size_t p) { uint32_t v = 0; if (p + 4 <= b.size()) std::memcpy(&v, &b[p], 4); return v; };
     auto half = [&](size_t p) { uint16_t v = 0; if (p + 2 <= b.size()) std::memcpy(&v, &b[p], 2); return v; };
+    // Packed sounds of the download: IMA ADPCM, four bits for a sample. Every block begins with a whole sample and the place in the table of steps
+    static const int steps[89] = {7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494,
+                                  544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+                                  15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
+    static const int moves[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
+    size_t block = 0, wanted = 0; // block: bytes, 0: not packed
     bool good = b.size() > 44 && std::memcmp(b.data(), "RIFF", 4) == 0 && std::memcmp(&b[8], "WAVE", 4) == 0, format = false;
     x.clear();
     loopBegin = loopEnd = 0;
@@ -22,12 +29,29 @@ bool Clip::load(const std::string& path, std::string& error) {
         if (size > b.size() - at) size = b.size() - at;
         if (std::memcmp(&b[p], "fmt ", 4) == 0) {
             format = half(at) == 1 && half(at + 2) == 1 && word(at + 4) == uint32_t(kSoundRate) && half(at + 14) == 16;
+            if (half(at) == 0x11 && half(at + 2) == 1 && word(at + 4) == uint32_t(kSoundRate) && half(at + 14) == 4 && half(at + 12) > 8) format = true, block = half(at + 12);
+        } else if (std::memcmp(&b[p], "fact", 4) == 0) {
+            wanted = word(at);
         } else if (std::memcmp(&b[p], "smpl", 4) == 0 && size >= 60 && word(at + 28) > 0) {
             loopBegin = int(word(at + 44));
             loopEnd = int(word(at + 48)) + 1;
         } else if (std::memcmp(&b[p], "data", 4) == 0) {
-            x.resize(size / 2);
-            for (size_t i = 0; i < x.size(); i++) x[i] = float(int16_t(half(at + i * 2))) / 32768.0f;
+            if (!block) {
+                x.resize(size / 2);
+                for (size_t i = 0; i < x.size(); i++) x[i] = float(int16_t(half(at + i * 2))) / 32768.0f;
+            }
+            for (size_t q = 0; block && q + 4 <= size; q += block) {
+                int value = int16_t(half(at + q)), place = std::min(int(b[at + q + 2]), 88);
+                x.push_back(float(value) / 32768.0f);
+                for (size_t i = 8; i < std::min(block, size - q) * 2; i++) {
+                    const int code = (b[at + q + i / 2] >> (i % 2 * 4)) & 15, step = steps[place];
+                    const int way = (step >> 3) + (code & 1 ? step >> 2 : 0) + (code & 2 ? step >> 1 : 0) + (code & 4 ? step : 0);
+                    value = std::clamp(value + (code & 8 ? -way : way), -32768, 32767);
+                    place = std::clamp(place + moves[code & 7], 0, 88);
+                    x.push_back(float(value) / 32768.0f);
+                }
+            }
+            if (block && wanted && wanted < x.size()) x.resize(wanted);
         }
         p = at + size + (size & 1);
     }

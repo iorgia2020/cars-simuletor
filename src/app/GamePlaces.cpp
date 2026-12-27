@@ -23,6 +23,12 @@ double Game::floorAt(DVec3 p) const { // under somebody's feet
 }
 
 // ------------------------------------------------------------ cars on show
+std::string Game::otherDetailed(uint32_t any) const { // one of the detailed cars that the player does not drive now
+    const int own = CarCatalogue::detail(m_shown.id);
+    int k = int(any % uint32_t(CarCatalogue::kDetails));
+    if (k == own) k = (k + 1) % CarCatalogue::kDetails;
+    return CarCatalogue::kDetailed[k];
+}
 void Game::setStand(int k, const std::string& id, int paint) {
     Stand& s = m_stands[size_t(k)];
     if (s.body && s.id != id) m_vehicle.physicsWorld().removeVehicle(s.body), s.body = 0;
@@ -65,7 +71,7 @@ void Game::setVenue(const gr::Venue* v) {
         for (int k = 0; k < 3; k++) {
             size_t i = std::min(size_t(k) * third + (h >> (k * 5)) % third, all.size() - 1);
             while (CarCatalogue::detailed(all[i].id)) i = i ? i - 1 : 3;
-            const std::string id = k == 1 ? std::string(m_shown.id == CarCatalogue::kM3 ? CarCatalogue::kM4 : CarCatalogue::kM3) : all[i].id;
+            const std::string id = k == 1 ? otherDetailed(h >> 21) : all[i].id;
             const VenueSpot s = p.spot(*v, k == 0 ? "car0" : (k == 1 ? "car1" : "car2"));
             m_stands[size_t(k)].place = s.place, m_stands[size_t(k)].heading = s.heading;
             setStand(k, id, int(h >> (12 + k * 3)) % (k == 1 ? 4 : int(streetPaints().size())));
@@ -79,14 +85,14 @@ void Game::setVenue(const gr::Venue* v) {
 
 void Game::showCars() { // into the picture
     m_standDetail = -1;
-    if (m_state != State::Shop && m_stands[1].id == m_shown.id && m_stands[1].model < 0) setStand(1, m_shown.id == CarCatalogue::kM3 ? CarCatalogue::kM4 : CarCatalogue::kM3, 1); // there is one model of it, and the player has it
+    if (m_state != State::Shop && m_stands[1].id == m_shown.id && m_stands[1].model < 0) setStand(1, otherDetailed(0), 1); // there is one model of it, and the player has it
     for (Stand& s : m_stands) {
         if (s.id.empty()) continue;
         const Quat q = axisAngle({0, 1, 0}, -(s.heading + s.turn));
         if (s.body) m_vehicle.physicsWorld().guideVehicle(s.body, s.place, q, {});
         if (s.model < 0) {
             if (s.id == m_shown.id) continue; // the only model of this car is driven by the player
-            m_standDetail = s.id == CarCatalogue::kM3 ? 1 : 0;
+            m_standDetail = CarCatalogue::detail(s.id);
             const CarData& d = m_catalogue.get(s.id).data;
             CarPose& p = m_standPose;
             p = CarPose();
@@ -195,6 +201,8 @@ void Game::workshopJob(float dt) {
         man.go({at(-5.0f, -4.4f), at(-2.6f, -4.4f), home.place}, home.heading, "idle");
         if (m_job.kind == 1) m_audio.cue(Cue::Accept);
         m_job.shown = true; // the repaired car, the new parts
+        const CarTuning& t = m_garage.active().tuning;
+        if (m_job.kind == 2 && m_settings.sound.song < 0 && t[Tune::DoorSound] + t[Tune::BootSound] + t[Tune::NoseSound] + t[Tune::RoofSound] > 0) nextSong(); // the mechanic tries the loudspeakers
     } else if (m_job.stage == 3 && up <= 0.005f) m_job.stage = 4;
     if (m_job.stage >= 1 && m_job.stage < 4) m_vehicle.hoist = std::max(up, 0.001f);
     if (m_job.stage == 4) {

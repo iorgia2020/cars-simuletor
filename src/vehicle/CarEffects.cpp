@@ -14,7 +14,7 @@ int CarEffects::due(float& rest, float perSecond, float dt) {
     return std::min(n, 6);
 }
 
-void CarEffects::update(const VehicleSystem& car, const WeatherView& weather, float temperature, ParticleSystem& out, float dt) {
+void CarEffects::update(const VehicleSystem& car, const WeatherView& weather, float temperature, const std::vector<Vec3>& pipes, float pops, ParticleSystem& out, float dt) {
     const VehiclePhysics& p = car.physics();
     const CarPose& pose = car.pose();
     Vec3 forward = rotate(pose.rotation, {0, 0, -1}), right = rotate(pose.rotation, {1, 0, 0}), up = rotate(pose.rotation, {0, 1, 0}), v = p.velocity();
@@ -96,16 +96,15 @@ void CarEffects::update(const VehicleSystem& car, const WeatherView& weather, fl
         out.trace(i, place, side, t.width * 0.86f, rubber);
     }
 
+    flames(car, pipes, pops, out, dt);
     // Steam of the exhaust on cold days; more of it while the engine is cold
     const Engine& e = p.engine();
     if (e.running()) m_cold = damp(m_cold, 0, 90, dt);
     float air = smoothstep(15, 4, temperature);
-    if (e.running() && air > 0.05f && speed < 14) {
+    if (e.running() && air > 0.05f && speed < 14 && !pipes.empty()) {
         for (int n = due(m_steam, 18 + 30 * saturate(e.airFlow() * 4), dt); n > 0; n--) {
             Particle q;
-            bool outer = r.unit() > 0.5f, right_ = r.unit() > 0.5f;
-            Vec3 pipe{(outer ? 0.62f : 0.50f) * (right_ ? 1.0f : -1.0f), 0.33f, 2.30f};
-            q.position = pose.position + rotate(pose.rotation, pipe);
+            q.position = pose.position + rotate(pose.rotation, pipes[size_t(r.unit() * 0.999f * float(pipes.size()))]);
             q.velocity = v + forward * -r.range(0.7f, 1.8f + 8 * saturate(e.airFlow() * 3)) + spread(0.12f);
             q.size = r.range(0.035f, 0.06f);
             q.growth = 0.42f;
@@ -114,6 +113,41 @@ void CarEffects::update(const VehicleSystem& car, const WeatherView& weather, fl
             q.colour = {0.9f, 0.9f, 0.92f};
             q.drag = 2.2f;
             q.lift = 0.5f;
+            q.turn = r.unit(), q.seed = r.unit();
+            out.add(q);
+        }
+    }
+}
+
+void CarEffects::flames(const VehicleSystem& car, const std::vector<Vec3>& pipes, float pops, ParticleSystem& out, float dt) {
+    const Engine& e = car.physics().engine();
+    Random& r = m_random;
+    m_flash *= std::exp(-dt / 0.045f);
+    const float gas = car.throttlePedal(), rpm = e.rpm(), most = std::max(car.physics().data().engine.limit, 3000.0f);
+    // The pipe gets hot under load. When the driver lets go, petrol burns there that no cylinder has used
+    if (e.running() && gas > 0.6f && rpm > most * 0.5f) m_fire = std::min(m_fire + dt * 0.8f, 1.0f);
+    else m_fire = std::max(m_fire - dt / 1.6f, 0.0f);
+    const bool limiter = gas > 0.8f && rpm > most * 0.985f;
+    if (!e.running() || pops < 0.1f || m_fire < 0.05f || pipes.empty() || !((gas < 0.15f && rpm > most * 0.36f) || limiter)) return;
+    if (r.unit() > dt * (limiter ? 5.0f : 3.5f) * pops) return;
+    const CarPose& pose = car.pose();
+    const Vec3 back = rotate(pose.rotation, {0, 0, 1}), v = car.velocity();
+    const float strong = r.range(0.5f, 1.0f) * (0.6f + 0.2f * pops);
+    m_flash = std::max(m_flash, strong);
+    for (const Vec3& pipe : pipes) {
+        if (pipes.size() > 1 && r.unit() < 0.25f) continue;
+        for (int i = 0; i < 9; i++) { // blue at the pipe, yellow and orange further out
+            const float far = float(i) / 8;
+            Particle q;
+            q.position = pose.position + rotate(pose.rotation, pipe) + back * (far * 0.30f * strong);
+            q.velocity = v + back * (1.5f + 5.5f * far * strong) + Vec3{r.range(-0.4f, 0.4f), r.range(-0.2f, 0.5f), r.range(-0.4f, 0.4f)} * far;
+            q.size = (0.030f + 0.040f * far) * (0.7f + 0.5f * strong);
+            q.growth = 0.25f;
+            q.life = r.range(0.05f, 0.11f) + 0.05f * far;
+            q.alpha = 0.85f - 0.35f * far;
+            q.colour = far < 0.3f ? Vec3{0.25f, 0.45f, 1.0f} : lerp(Vec3{1.0f, 0.62f, 0.22f}, Vec3{1.0f, 0.24f, 0.04f}, far);
+            q.glow = 16 * strong * (1.15f - 0.7f * far);
+            q.drag = 3;
             q.turn = r.unit(), q.seed = r.unit();
             out.add(q);
         }

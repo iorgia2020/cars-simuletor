@@ -27,6 +27,7 @@ struct CarData {
     float knee = 0.13f, open = 0.4f, bumpStop = 0.04f, antiDive = 0, antiLift = 0, antiSquat = 0;
     float steeringRatio = 14.6f, steeringLock = 8.2f, ackermann = 0.5f, steeringTrail = 0.028f;
     float drive[2] = {0, 1};   // share of the engine for the front and the rear axle
+    float driveMost = 0;       // up to this share goes to the front when the rear wheels slip (a clutch, ATTESA E-TS); 0: always the same
     bool launch = true;        // has launch control
     float tank = 59, density = 0.745f; // litres and kg per litre, electric cars: kWh and 1
     Vec3 half{0.93f, 1.36f, 0}; // half width, height
@@ -117,6 +118,7 @@ private:
     };
     void part(float h, bool first, Forces& sum);
     void electronics(float dt);
+    void shareDrive(float dt); // between the axles
     float suspension(int w, float& barShare);
     float shaft(const float* spin) const { return m_d.drive[0] * (spin[0] + spin[1]) * 0.5f + m_d.drive[1] * (spin[2] + spin[3]) * 0.5f; } // speed behind the differentials
     float shaft() const { return m_d.drive[0] * (m_wheel[0].spin + m_wheel[1].spin) * 0.5f + m_d.drive[1] * (m_wheel[2].spin + m_wheel[3].spin) * 0.5f; }
@@ -133,6 +135,7 @@ private:
     float m_mass = 1800, m_sprungMass = 1600, m_rest[2] = {}, m_hub[2] = {}; // force of the spring at rest, height of the wheel centre at rest
     float m_speed = 0, m_side = 0, m_yaw = 0, m_allowed = 1, m_absTime = 0, m_stabilityTime = 0, m_limiter = 1, m_traction = 0.95f, m_torqueLimit = 1e9f, m_startLimit = 1e9f;
     bool m_launch = false;
+    float m_driveLeast = 0; // share of the front axle as long as nothing slips
     float m_steeringTorque = 0, m_feel = 0;
     Vec3 m_acceleration;
     AirForces m_air;

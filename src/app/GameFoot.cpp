@@ -13,10 +13,12 @@ CarPlaces Game::carPlaces() const {
     for (int i = 0; i < 4; i++) c.wheel[i] = m_vehicle.pose().wheel[i].centre;
     if (!other()) {
         c.eye = carNow().marker("eye");
-        const bool m3 = m_shown.id == CarCatalogue::kM3;
+        if (m_shown.id == CarCatalogue::kSmart) c.foot = {0.050f, -0.795f, -0.735f}; // it sits high, the pedals are further away
+        static const struct { float ahead, radius, tube; } rims[] = {{-0.020f, 0.170f, 0.0185f}, {0, 0.170f, 0.0168f}, {0, 0.1662f, 0.0145f}, {0, 0.1745f, 0.0155f}}; // measured on the models
+        const auto& rim = rims[std::max(CarCatalogue::detail(m_shown.id), 0)];
         c.rim.axis = normalize(carNow().markerDirection("steering_axis"));
-        c.rim.centre = carNow().marker("steering_axis") + (m3 ? Vec3{} : c.rim.axis * -0.020f);
-        c.rim.radius = 0.170f, c.rim.tube = m3 ? 0.0168f : 0.0185f; // measured on the models
+        c.rim.centre = carNow().marker("steering_axis") + c.rim.axis * rim.ahead;
+        c.rim.radius = rim.radius, c.rim.tube = rim.tube;
         return c;
     }
     const TrafficModel& t = m_world.carModels()[size_t(m_model)];
@@ -97,6 +99,10 @@ void Game::footChoices() {
         add(tr("Φώτα", "Lights"), lamps[Language::now][m_vehicle.lights()], [this] { m_vehicle.setLights((m_vehicle.lights() + 1) % 4); });
         add(tr("Αλάρμ", "Hazard lights"), m_vehicle.indicatorSide() == 2 ? tr("ανοιχτό", "on") : tr("κλειστό", "off"), [this] { m_vehicle.indicator(2); });
     };
+    auto music = [&] {
+        const int k = m_settings.sound.song;
+        add(tr("Μουσική", "Music"), k < 0 ? tr("κλειστή", "off") : tr(songName(k).greek, songName(k).english), [this] { nextSong(); });
+    };
     if (!out) {
         m_footTitle = tr("Στο αυτοκίνητο", "In the car");
         add(tr("Βγες από το αυτοκίνητο", "Get out"), "", [this] { leaveCar(0); });
@@ -105,6 +111,7 @@ void Game::footChoices() {
         toggle(CarPiece::Trunk, &CarOpen::trunk, trunk);
         common();
         if (detailed) add(tr("Οθόνη στο ταμπλό", "Screen in the dashboard"), "", [this] { m_screens.next(); });
+        music();
         return;
     }
     if (m_repair.active()) {
@@ -153,6 +160,7 @@ void Game::footChoices() {
         if (bent > 0.09f) repair(RoadsideRepair::Kind::Tyre, wheel, tr("Βάλε τη ρεζέρβα", "Put on the spare wheel"));
     }
     common();
+    music();
 }
 
 // Where the work of this step is done, and how the person stands there

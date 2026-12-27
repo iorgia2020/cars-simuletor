@@ -21,12 +21,14 @@ OUT = os.path.join(ROOT, 'game', 'data', 'cars', NAME)
 WHEELBASE = 2.731
 TYRE = {'f': (0.3300, 0.232), 'r': (0.3306, 0.262)}  # 225/45 ZR18, 255/40 ZR18: radius, width
 FACE = {'f': 0.850, 'r': 0.868}  # outer side of the tyres
-PARTS = ['body', 'door_l', 'door_r', 'hood', 'trunk', 'bumper_f', 'bumper_r', 'mirror_l', 'mirror_r', 'steering', 'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', *e46_cabin.DIALS]
+PARTS = ['body', 'door_l', 'door_r', 'hood', 'trunk', 'bumper_f', 'bumper_r', 'mirror_l', 'mirror_r', 'steering', 'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', *e46_cabin.DIALS,
+         'splitter_0', 'spoiler_0', 'diffuser_0', 'skirts_0', 'cooler_0', 'hood_2', 'trunk_2']  # of the factory, make room for other ones (other cars)
 PN = {n: i for i, n in enumerate(PARTS)}
 
 
-def load():
-    f = open(SOURCE, 'rb').read()
+def read(path):
+    """The triangles of a .glb file: name, material, corners, directions."""
+    f = open(path, 'rb').read()
     n = struct.unpack('<I', f[12:16])[0]
     j, b = json.loads(f[20:20 + n]), f[28 + n:]
     kind = {5121: 'u1', 5123: '<u2', 5125: '<u4', 5126: '<f4'}
@@ -69,6 +71,11 @@ def load():
 
     for r in j['scenes'][j.get('scene', 0)]['nodes']:
         walk(r, np.eye(4), '')
+    return out
+
+
+def load():
+    out = read(SOURCE)
     rear = [(p.reshape(-1, 3).min(0) + p.reshape(-1, 3).max(0)) / 2 for n, m, p, _ in out if n.startswith('tire-rear')]
     front = [(p.reshape(-1, 3).min(0) + p.reshape(-1, 3).max(0)) / 2 for n, m, p, _ in out if n in ('shock-absorber', 'shock-absorber.001')]
     back = [(p.reshape(-1, 3).min(0) + p.reshape(-1, 3).max(0)) / 2 for n, m, p, _ in out if n in ('shock-absorber.002', 'shock-absorber.003')]
@@ -107,6 +114,23 @@ def turned(profile, steps=32):
     """Body turned around the z axis: profile of (radius, z)."""
     a = np.linspace(0, 2 * np.pi, steps, endpoint=False)
     return fix(bc.extrude([[(r * np.cos(q), r * np.sin(q), z) for q in a] for r, z in profile]))
+
+
+def tyre(radius, rim, width, sides=96):
+    """Tyre around the x axis: beads, bulging side walls, round shoulders, tread; its middle at 0."""
+    h, w = radius - rim, width / 2
+    half = [(w - 0.015, rim + 0.002), (w - 0.006, rim + 0.10 * h), (w - 0.0005, rim + 0.32 * h), (w, rim + 0.48 * h), (w - 0.0035, rim + 0.68 * h), (w - 0.0120, rim + 0.86 * h), (w - 0.0230, rim + 0.945 * h), (w - 0.0420, rim + 0.980 * h), (w * 0.38, rim + 0.996 * h)]
+    line = [(-x, r) for x, r in half] + [(0, radius)] + half[::-1]
+    line = e46_cabin.spline([(x, r, 0) for x, r in line], 54)[:, :2]
+    a = np.linspace(0, 2 * np.pi, sides, endpoint=False)
+    g = np.stack([np.stack([np.full(sides, x), r * np.cos(a), r * np.sin(a)], 1) for x, r in line])
+    p0, p1, p2, p3 = g[:-1], g[1:], np.roll(g, -1, 1)[1:], np.roll(g, -1, 1)[:-1]
+    t = np.concatenate([np.stack([p0, p1, p2], 2).reshape(-1, 3, 3), np.stack([p0, p2, p3], 2).reshape(-1, 3, 3)])
+    c = t.mean(1)
+    out_ = c * [0, 1, 1]
+    out_ -= out_ / np.linalg.norm(out_, axis=1, keepdims=True) * (rim + 0.3 * h)  # away from the middle of the section
+    f = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    return t[:, ::-1] if (f * (out_ + c * [1, 0, 0])).sum() < 0 else t
 
 
 def place(t, at, axis, up=(0, 1, 0)):
@@ -240,7 +264,8 @@ def source(B):
     return wheel, places
 
 
-def wheels(B, wheel):
+def wheels(B, wheel, TYRE=TYRE, FACE=FACE, WHEELBASE=WHEELBASE, rim=0.2286):
+    """wheel: material, triangles, normals of the left rear wheel, the pattern of all four; rim: radius to which the tyre is not moved."""
     P = np.concatenate([p for _, p, _ in wheel])
     tyre = np.concatenate([p for m, p, _ in wheel if m == 'TYRE']).reshape(-1, 3)
     lo, hi = tyre.min(0), tyre.max(0)
@@ -256,7 +281,7 @@ def wheels(B, wheel):
             q = (p - mid) * np.array([w / width if m in ('TYRE', 'RIM') else k, k, k])  # the left side of the car is the pattern: outside is -x
             if m == 'TYRE':  # to the size of the real rim: 18 inches
                 d = np.linalg.norm(q[..., 1:], axis=-1, keepdims=True)
-                e = np.where(d < 0.2286 + 0.02, d, r - (r - d))
+                e = np.where(d < rim + 0.02, d, r - (r - d))
                 q[..., 1:] *= e / np.maximum(d, 1e-6)
             nn = n.copy()
             if not left:
@@ -322,7 +347,7 @@ def cell(name):
 
 def outside(B, places):
     """Badges and number plates."""
-    P = np.concatenate([p for p, m in zip(B.p, B.mat) if m[0] < GLASS])
+    P = np.concatenate([p for p, m in zip(B.p, B.mat) if not bc.glassy(m[0])])
     outer = P
     for at, way, up, half, lift, name, part in (
             ((0, 0.735, -1.985), (0, -0.75, 0.66), (0, 0.66, 0.75), (0.041, 0.041), 0.0035, 'roundel', 'hood'),
@@ -331,8 +356,13 @@ def outside(B, places):
         right = np.array([-1.0, 0, 0]) if part == 'hood' else np.array([1.0, 0, 0])
         t, uv = on_surface(outer, at, way, right, up, half, lift, cell(name))
         B.make(t, 'BADGE', part, False, uv, 60)
+    plates(B, outer, (('bumper_f', (0, 0.445, -2.10), (0, 0, 1), (-1, 0, 0)), ('trunk', (0, 0.765, 2.26), (0, 0, -1), (1, 0, 0))))
+
+
+def plates(B, outer, where, scale=1.0):
+    """Number plates on the triangles `outer`: part, place, way from outside to the car, right."""
     x0, y0, x1, y1 = cell('plate')
-    for part, at, way, right, up in (('bumper_f', (0, 0.445, -2.10), (0, 0, 1), (-1, 0, 0), (0, 1, 0)), ('trunk', (0, 0.765, 2.26), (0, 0, -1), (1, 0, 0), (0, 1, 0))):
+    for part, at, way, right in where:
         bx, lk, od = raytrace.build_bvh(outer.astype(np.float32))
         T = outer[od].astype(np.float32)
         best = []
@@ -343,7 +373,7 @@ def outside(B, places):
                 best.append(t)
         d = np.sort(best)[2] - 0.6 - 0.006
         mid = np.array(at) + np.array(way, float) * d
-        r, u, w = np.array(right, float) * 0.26, np.array([0, 0.056, 0]), np.array(way, float)
+        r, u, w = np.array(right, float) * 0.26 * scale, np.array([0, 0.056 * scale, 0]), np.array(way, float)
         q = [mid - r + u, mid - r - u, mid + r - u, mid + r + u]
         uv = np.array([(x0 + 0.004, y0 + 0.002), (x0 + 0.004, y1 - 0.002), (x1 - 0.004, y1 - 0.002), (x1 - 0.004, y0 + 0.002)])
         t = np.array([[q[0], q[1], q[2]], [q[0], q[2], q[3]]])
@@ -351,7 +381,7 @@ def outside(B, places):
         if (np.cross(t[0, 1] - t[0, 0], t[0, 2] - t[0, 0]) @ w) > 0:
             t, tu = t[:, ::-1], tu[:, ::-1]
         B.make(t, 'BADGE', part, False, tu)
-        b = box(np.array([-0.262, -0.058, 0.001]), np.array([0.262, 0.058, 0.012]), 0.003)
+        b = box(np.array([-0.262 * scale, -0.058 * scale, 0.001]), np.array([0.262 * scale, 0.058 * scale, 0.012]), 0.003)
         B.make(place(b, mid, way), 'PLASTIC', part, False)
         print('plate', part, mid.round(3))
 
@@ -363,9 +393,20 @@ def main():
     centres = wheels(B, wheel)
     cockpit(B, places)
     outside(B, places)
+    marks = [('steering_axis', e46_cabin.HUB, e46_cabin.AXIS), ('eye', EYE), ('dials', e46_cabin.FACE[1], e46_cabin.FACE[0][2])]
+    marks += [(k, q) for k, q in (('low_l', (-0.592, 0.632, -1.90)), ('low_r', (0.592, 0.632, -1.90)), ('high_l', (-0.44, 0.632, -1.93)), ('high_r', (0.44, 0.632, -1.93)))]
+    marks += [('exhaust_%d' % (k + 1), (x, 0.275, 2.29)) for k, x in enumerate((-0.33, -0.25, 0.25, 0.33))]
+    marks += [('hinge_hood', (0, 0.93, -0.80), (1, 0, 0)), ('hinge_trunk', (0, 1.03, 1.80), (1, 0, 0)), ('hinge_door_l', (-0.835, 0.55, -0.70), (0, 1, 0)), ('hinge_door_r', (0.835, 0.55, -0.70), (0, 1, 0))]
+    finish(B, centres, OUT, marks, {PN[k]: c for k, c in e46_cabin.PIVOTS.items()}, (-0.87, 0.87, -2.1, 2.35),
+           (('hood', (-0.74, 0.18, -1.96), (0.74, 0.86, -0.70), 0.45), ('trunk', (-0.75, 0.41, 1.27), (0.75, 1.0, 2.27), 0.40)), rays)
+
+
+def finish(B, centres, folder, marks, pivots, ground, bays, rays):
+    """Bakes the light and writes car.gcm. marks: places with a direction; ground: the car seen from above, x and z;
+    bays: lid, lowest and highest corner, darkness: what lies there is seen only with this lid open and gets the light without it."""
     P, N, mat, part, cabin, UV = B.done()
-    m, axis = e46_cabin.HUB, e46_cabin.AXIS
-    print('steering', m.round(3), axis.round(3))
+    m = np.array(marks[0][1], float)
+    print('steering', m.round(3))
 
     inside = np.isin(mat, [MAT[k] for k in ('LEATHER', 'CLOTH', 'CARPET', 'SEAT', 'TRIM')]) & ~UV.reshape(len(UV), -1).any(1)
     extra = np.concatenate([mat[:, None] + 256 * cabin[:, None], part[:, None], UV.reshape(-1, 6)], 1)
@@ -376,10 +417,10 @@ def main():
     print(len(P), 'triangles')
 
     # ---- light
-    clear = np.where(mat >= MAT['HEADGLASS'], 0.94, np.where(mat >= GLASS, 0.88, 0.0)).astype(np.float32)
+    clear = np.where(np.isin(mat, [MAT['HEADGLASS'], MAT['REARGLASS']]), 0.94, np.where(bc.glassy(mat), 0.88, 0.0)).astype(np.float32)
     clear[np.isin(mat, [MAT['LAMP_REVERSE'], MAT['LAMP_TURN']])] = 0.5
     dirs = raytrace.cosine_directions(rays)
-    rect = np.array([-0.87, 0.87, -2.1, 2.35], np.float32)
+    rect = np.array(ground, np.float32)
     fp, fn = P.reshape(-1, 3), N.reshape(-1, 3)
     cp, cm, ci = np.repeat(part, 3), np.repeat(mat, 3), np.repeat(cabin, 3)
     key = np.concatenate([np.round(fp / 2e-5), np.round(fn * 256), np.round(UV.reshape(-1, 2) * 8192), cm[:, None], cp[:, None], ci[:, None]], 1).astype(np.int64)
@@ -392,15 +433,14 @@ def main():
     bx, lk, od = raytrace.build_bvh(P.astype(np.float32))
     vis = raytrace.sky_visibility(bx, lk, P[od].astype(np.float32), clear[od], vp.astype(np.float32), vn.astype(np.float32), dirs, 0.0, rect)
     # The engine bay is seen only with the hood open: its light is that without the hood
-    under = (np.abs(vp[:, 0]) < 0.74) & (vp[:, 2] > -1.96) & (vp[:, 2] < -0.70) & (vp[:, 1] > 0.18) & (vp[:, 1] < 0.86) & np.isin(vpart, [PN['body'], PN['hood']]) & ~vin & (vis[:, 0] < 0.45)
-    held = part != PN['hood']
-    bx, lk, od = raytrace.build_bvh(P[held].astype(np.float32))
-    vis[under] = raytrace.sky_visibility(bx, lk, P[held][od].astype(np.float32), clear[held][od], vp[under].astype(np.float32), vn[under].astype(np.float32), dirs, 0.0, rect)
-    under2 = (np.abs(vp[:, 0]) < 0.75) & (vp[:, 2] > 1.27) & (vp[:, 2] < 2.27) & (vp[:, 1] > 0.41) & (vp[:, 1] < 1.0) & np.isin(vpart, [PN['body'], PN['trunk']]) & ~vin & (vis[:, 0] < 0.40)  # and the boot without its lid
-    held = part != PN['trunk']
-    bx, lk, od = raytrace.build_bvh(P[held].astype(np.float32))
-    vis[under2] = raytrace.sky_visibility(bx, lk, P[held][od].astype(np.float32), clear[held][od], vp[under2].astype(np.float32), vn[under2].astype(np.float32), dirs, 0.0, rect)
-    under = under | under2
+    under = np.zeros(len(vp), bool)
+    for lid, lo, hi, dark in bays:
+        q = ((vp > lo) & (vp < hi)).all(1) & np.isin(vpart, [PN['body'], PN[lid]]) & ~vin & (vis[:, 0] < dark)
+        held = part != PN[lid]
+        bx, lk, od = raytrace.build_bvh(P[held].astype(np.float32))
+        if q.any():
+            vis[q] = raytrace.sky_visibility(bx, lk, P[held][od].astype(np.float32), clear[held][od], vp[q].astype(np.float32), vn[q].astype(np.float32), dirs, 0.0, rect)
+        under |= q
     vin = vin | under  # smoothed like the cabin; the finish of the corners is written from `cabined`
     # The rays are few: every corner of the cabin takes the mean of its neighbours that look the same way
     inner = np.nonzero(vin)[0]
@@ -429,7 +469,7 @@ def main():
     # ---- file
     pivot = {PN[k]: c for k, c in centres.items()}
     pivot[PN['steering']] = m
-    pivot.update({PN[k]: c for k, c in e46_cabin.PIVOTS.items()})
+    pivot.update(pivots)
     records, vb, ib = [], [], []
     tri = inv.reshape(-1, 3)
     good = (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])
@@ -441,7 +481,7 @@ def main():
 
     for k, name in enumerate(PARTS):
         for glass in (False, True):
-            t = tri[(tp == k) & ((tm >= GLASS) == glass)]
+            t = tri[(tp == k) & (bc.glassy(tm) == glass)]
             if not len(t):
                 continue
             used, local = np.unique(t, return_inverse=True)
@@ -466,24 +506,12 @@ def main():
             nv += len(used)
             ni += local.size
 
-    def marker(name, at, way=(0, 0, 0)):
-        record('@' + name, 0, 0, 0, 0, at, at, (*way, 0))
-
-    marker('steering_axis', m, axis)
-    marker('eye', EYE)
-    marker('dials', e46_cabin.FACE[1], e46_cabin.FACE[0][2])
-    for k, q in (('low_l', (-0.592, 0.632, -1.90)), ('low_r', (0.592, 0.632, -1.90)), ('high_l', (-0.44, 0.632, -1.93)), ('high_r', (0.44, 0.632, -1.93))):
-        marker(k, q)
-    for k, x in enumerate((-0.33, -0.25, 0.25, 0.33)):
-        marker('exhaust_%d' % (k + 1), (x, 0.275, 2.29))
-    marker('hinge_hood', (0, 0.93, -0.80), (1, 0, 0))
-    marker('hinge_trunk', (0, 1.03, 1.80), (1, 0, 0))
-    marker('hinge_door_l', (-0.835, 0.55, -0.70), (0, 1, 0))
-    marker('hinge_door_r', (0.835, 0.55, -0.70), (0, 1, 0))
-    os.makedirs(OUT, exist_ok=True)
-    with open(os.path.join(OUT, 'car.gcm'), 'wb') as f:
+    for name, at, *way in marks:
+        record('@' + name, 0, 0, 0, 0, at, at, (*(way[0] if way else (0, 0, 0)), 0))
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, 'car.gcm'), 'wb') as f:
         f.write(struct.pack('<5I', 0x4D534347, 1, len(records), nv, ni) + b''.join(records) + b''.join(vb) + b''.join(ib))
-    print('car.gcm %.1f MB, %d triangles' % (os.path.getsize(os.path.join(OUT, 'car.gcm')) / 1e6, ni // 3))
+    print('car.gcm %.1f MB, %d triangles' % (os.path.getsize(os.path.join(folder, 'car.gcm')) / 1e6, ni // 3))
 
 
 EYE = (-0.350, 1.110, 0.200)

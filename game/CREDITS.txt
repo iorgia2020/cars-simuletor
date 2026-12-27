@@ -11,6 +11,16 @@ BMW M3 (E46), 2003:
   https://sketchfab.com/3d-models/bmw-m3-e46-f1b00ff37d504629b10031da32bc7497   (from the Objaverse collection)
   Changes made: scaled to the real wheelbase, doors, hood and boot lid that open, new materials, lamps, wheels in the real size; cabin, instruments,
   engine bay, boot, badges and number plates are new.
+Nissan Skyline GT-R (R34), 2000:
+  "GTR-r34" by ARjun.JS, CC BY 4.0
+  https://sketchfab.com/ARjun.JS   (from the Objaverse collection, object f040d64eefbb41fc9766aef2fd1f0f0a)
+  Changes made: scaled to the real wheelbase, doors, hood and boot lid that open, new materials, lamps; instruments, displays, steering wheel, door panels,
+  engine bay, boot, tyres and number plates are new.
+Smart fortwo, 2004:
+  "SmartForTwo" by rufus33, CC BY 4.0
+  https://sketchfab.com/rufus33   (from the Objaverse collection, object 5be5e45a181f4099824c1412bda2e50b)
+  Changes made: scaled to the real wheelbase, rounder panels, doors, front panel, rear window and flap that open, new materials, lamps; cabin, engine, boot and number plates are new.
+  The kits, loudspeakers, spoilers and lights that can be mounted are our own.
 Parked cars:
   "CARLA Simulator content" (c) Computer Vision Center (CVC), Universitat Autonoma de Barcelona (UAB), and the CARLA contributors,
   CC BY 4.0   https://carla.org   https://bitbucket.org/carla-simulator/carla-content
