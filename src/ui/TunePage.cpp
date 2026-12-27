@@ -119,7 +119,7 @@ void UIManager::tunePage(UiContext& c, float dt) {
     m_own = std::clamp(m_own, 0, int(g.cars().size()) - 1);
     OwnedCar& q = g.cars()[size_t(m_own)];
     const CarOffer& o = g.catalogue().get(q.id);
-    if (m_tryCar != m_own) m_tryCar = m_own, m_tryPaint = q.paint, m_tryLeather = q.leather, m_try = q.tuning, m_group = m_place = -1;
+    if (m_tryCar != m_own) m_tryCar = m_own, m_tryPaint = q.paint, m_tryLeather = q.leather, m_try = q.tuning, m_group = -1, m_place = kNoPlace;
     const bool detailed = CarCatalogue::detailed(q.id);
     auto fits = [&](int place) { return place == kPaint || (place == kLeather ? detailed : tuneFits(Tune(place), o.data, q.id)); };
     auto placeName = [&](int place) { return place == kPaint ? tr("Χρώμα", "Paint") : (place == kLeather ? tr("Δέρμα", "Leather") : tr(tunePlace(Tune(place)).greek, tunePlace(Tune(place)).english)); };
@@ -384,7 +384,7 @@ void UIManager::tunePage(UiContext& c, float dt) {
         q.paint = m_tryPaint, q.leather = m_tryLeather, q.tuning = m_try;
         send(Event::Traded);
         message(tr("Έτοιμο! ", "Done! ") + o.title, 3);
-        m_group = m_place = -1, m_tuneFresh = true;
+        m_group = -1, m_place = kNoPlace, m_tuneFresh = true;
     };
     auto payButton = [&](float x, float w, const std::string& name, const std::string& value, bool able) {
         float glow;
