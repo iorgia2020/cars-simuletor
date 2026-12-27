@@ -2,6 +2,15 @@
 
 Προσομοιωτής οδήγησης στην πραγματική Ελλάδα, με δική του μηχανή γραφικών (C++20, DirectX 12).
 
+![Smart BRABUS με ηχεία στις πόρτες και στο πορτμπαγκάζ](pictures/smart_brabus.jpg)
+
+| | |
+|---|---|
+| ![Νέον που φωτίζει τον δρόμο](pictures/smart_neon.jpg) | ![Nissan Skyline GT-R](pictures/skyline.jpg) |
+| ![Το συνεργείο](pictures/workshop.jpg) | ![Η καμπίνα του Smart](pictures/smart_cabin.jpg) |
+
+Όλες οι εικόνες είναι μέσα από το παιχνίδι, έκδοση 0.10.0.
+
 ## Παίξε
 
 1. Πάνω δεξιά: **Code > Download ZIP** και μετά «Εξαγωγή όλων».
