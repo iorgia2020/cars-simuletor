@@ -182,6 +182,11 @@ void UIManager::tunePage(UiContext& c, float dt) {
         };
     };
 
+    auto nothing = [this, s](float x, float y, float w, float h) { // the place stays empty
+        const float r = std::min(w, h) * 0.24f, cx = x + w / 2, cy = y + h / 2, k = r * 0.68f;
+        m_draw.ring(cx, cy, r, 5 * s, -3.1416f, 3.1416f, kFaint), m_draw.line(cx - k, cy + k, cx + k, cy - k, 5 * s, kFaint);
+    };
+
     // ------------------------------------------------ left: the workshop, repairs, fitment
     const float shopY = top - 214 * s, shopW = 2 * cardW + gapX;
     m_draw.box(left, shopY, shopW, 150 * s, Colour::hex(0x0D1219, 0.92f), Colour::hex(0x1C2430, 0.92f), Colour::hex(0x0B0F15, 0.92f), Colour::hex(0x121821, 0.92f), 10 * s);
@@ -272,7 +277,7 @@ void UIManager::tunePage(UiContext& c, float dt) {
                 const Colour own = t == Tune::Frame && k == 2 ? paints[size_t(m_tryPaint)] : swatchOf(t, int(k));
                 const std::string id = w.id;
                 list.push_back({tr(w.options[k].greek, w.options[k].english), int(k) == q.tuning[t] ? tr("πάνω στο αυτοκίνητο", "on the car now") : priceText(tunePrice(q.tuning, one, o.data)), int(k) == m_try[t] ? tr("Διαλεγμένο", "Chosen") : tr("Βάλ' το", "Take it"),
-                                int(k) == m_try[t] ? "OK" : "", own.a > 0 ? own : Colour::hex(u.colour), int(k) == m_try[t], own.a > 0 ? std::function<void(float, float, float, float)>(swatch(own)) : image(id + "_" + std::to_string(k), id, u.picture),
+                                int(k) == m_try[t] ? "OK" : "", own.a > 0 ? own : Colour::hex(u.colour), int(k) == m_try[t], own.a > 0 ? std::function<void(float, float, float, float)>(swatch(own)) : (k == 0 && !m_cardOf.count(id + "_0") && std::string(w.options[0].english) == "none" ? std::function<void(float, float, float, float)>(nothing) : image(id + "_" + std::to_string(k), id, u.picture)),
                                 [&seen, t, k] { seen[t] = int(k); }, [this, t, k] { m_try[t] = int(k); }});
             }
             if (t == Tune::Ecu && m_try[t])
