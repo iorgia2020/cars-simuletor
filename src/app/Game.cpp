@@ -1472,6 +1472,10 @@ void Game::registerCommands() {
     m_script.add("music", [this](const Script::Arguments& a) { m_testSong = int(Script::number(a, 0)); }); // number of the song
     m_script.add("beat", [this](const Script::Arguments& a) { m_testBeat = Script::number(a, 0); });       // 0..1: for pictures without sound
     m_script.add("mode", [this](const Script::Arguments& a) { beginMode(int(Script::number(a, 0, 1)), true); });
+    m_script.add("own", [this](const Script::Arguments& a) { // id of a car of the garage: the player drives this one from now on
+        for (size_t i = 0; !a.empty() && i < m_garage.cars().size(); i++)
+            if (m_garage.cars()[i].id == a[0]) m_garage.use(int(i)), showCar({a[0], m_garage.active().paint, m_garage.active().leather, m_garage.active().tuning, m_garage.active().damage});
+    });
     m_script.add("money", [this](const Script::Arguments& a) { m_garage.earn(Script::real(a, 0), "test"); });
     m_script.add("offers", [this](const Script::Arguments&) { // makes offers and writes them
         m_missions.look(m_vehicle.pose().position, m_garage.worth());

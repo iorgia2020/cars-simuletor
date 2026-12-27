@@ -77,17 +77,30 @@ class Scene:
             self.add(v['p'][t] + np.asarray(at, np.float32) + hub, undo_octahedral(v['n'][t.ravel()]).reshape(-1, 3, 3), m)
         return self
 
-    def cut(self, car):
+    def cut(self, car, *names):
         """Takes away what stands before the loudspeakers of the Smart, as the shader does it."""
         b = open(os.path.join(CARS, car, 'tuning.gcm'), 'rb').read()
         t, n, m = self.done()
+        keeps = [OF[k] for k in ('CONE', 'CHROME', 'RUBBER', 'NEON', 'ALU')]
+        holes = [struct.unpack('<3f3f4f', b[20 + k * 152 + 112:172 + k * 152]) for k in range(struct.unpack('<I', b[8:12])[0]) if b[20 + k * 152:68 + k * 152].split(b'\0')[0].decode() in ['@hole_' + n for n in names]]
+        for _ in range(7):  # large triangles are divided first
+            c, size = t.mean(1), np.linalg.norm(t - t[:, [1, 2, 0]], axis=2).max(1)
+            near = np.zeros(len(t), bool)
+            for q in holes:
+                d = np.linalg.norm(c - np.array(q[:3]), axis=1)
+                near |= (d < q[9] + size) & (d > q[9] - size)
+            near &= (size > 0.007) & ~np.isin(m, keeps)
+            if not near.any():
+                break
+            parts = []
+            for v in (t[near], n[near]):
+                a, e, f = v[:, 0], v[:, 1], v[:, 2]
+                x, y, z = (a + e) / 2, (e + f) / 2, (f + a) / 2
+                parts.append(np.concatenate([np.stack(w, 1) for w in ((a, x, z), (x, e, y), (z, y, f), (x, y, z))]))
+            t, n, m = np.concatenate([t[~near], parts[0]]), np.concatenate([n[~near], parts[1]]), np.concatenate([m[~near], np.tile(m[near], 4)])
         c, keep = t.mean(1), np.ones(len(t), bool)
-        stays = np.isin(m, [OF[k] for k in ('CONE', 'CHROME', 'RUBBER', 'NEON', 'ALU')])
-        for k in range(struct.unpack('<I', b[8:12])[0]):
-            r = b[20 + k * 152:172 + k * 152]
-            if r.startswith(b'@hole_'):
-                q = struct.unpack('<3f3f4f', r[112:152])
-                keep &= stays | (np.linalg.norm(c - np.array(q[:3]), axis=1) > q[9] * 1.04)
+        for q in holes:
+            keep &= np.isin(m, keeps) | (np.linalg.norm(c - np.array(q[:3]), axis=1) > q[9])
         self.t, self.n, self.m = [t[keep]], [n[keep]], [m[keep]]
         return self
 
@@ -525,11 +538,11 @@ def jobs():
     J['kit_0'] = lambda: picture(smart(), 34, 9, 24)
     J['kit_1'] = lambda: picture(smart(*kits(1), stock=False), 34, 9, 24)
     speaker = dict(turn=-58, pitch=8, fov=24)
-    J['doorsound'] = J['doorsound_2'] = lambda: picture(S().part(SMART, 'car.gcm', 'door_l', only=('PAINT', 'GLOSS', 'PLASTIC')).part(SMART, 'tuning.gcm', 'doors2_l').cut(SMART), **speaker, focus=((-0.72, 0.40, -0.56), (-0.60, 0.86, 0.30)), fill=0.94)
-    J['doorsound_1'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'doors1_l', where=lambda p: p[:, 1] < 0.9).cut(SMART), 52, 8, 24)
+    J['doorsound'] = J['doorsound_2'] = lambda: picture(S().part(SMART, 'car.gcm', 'door_l', only=('PAINT', 'GLOSS', 'PLASTIC')).part(SMART, 'tuning.gcm', 'doors2_l').cut(SMART, 'doors2_l'), **speaker, focus=((-0.72, 0.40, -0.56), (-0.60, 0.86, 0.30)), fill=0.94)
+    J['doorsound_1'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'doors1_l', where=lambda p: p[:, 1] < 0.9).cut(SMART, 'doors1_l'), 52, 8, 24)
     J['doorsound_0'] = lambda: picture(S().part(SMART, 'car.gcm', 'door_l', 'door_l_glass'), -60, 8, 24)
-    J['bootsound'] = J['bootsound_2'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'boot2').cut(SMART), 158, 14, 24)
-    J['bootsound_1'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'boot1').cut(SMART), 158, 14, 24)
+    J['bootsound'] = J['bootsound_2'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'boot2').cut(SMART, 'boot2'), 158, 14, 24)
+    J['bootsound_1'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'boot1').cut(SMART, 'boot1'), 158, 14, 24)
     J['nosesound'] = J['nosesound_1'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'front1'), 16, 6, 24, floor_=False)
     J['roofsound'] = J['roofsound_2'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'roof2'), 30, 14, 24, floor_=False)
     J['roofsound_1'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'roof1'), 30, 14, 24, floor_=False)
@@ -538,7 +551,7 @@ def jobs():
     J['horn'] = J['horn_1'] = J['horn_2'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'roof2', where=front), 26, 24, 24)
     J['spoiler_3'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'wing2'), 152, 10, 24)
     J['swap_6'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'swap6'), 158, 32, 24)
-    J['group_sound'] = lambda: picture(smart('neon', 'roof2', 'front1', 'doors2_l', 'doors2_r').cut(SMART), 34, 9, 24)
+    J['group_sound'] = lambda: picture(smart('neon', 'roof2', 'front1', 'doors2_l', 'doors2_r').cut(SMART, 'front1', 'doors2_l', 'doors2_r'), 34, 9, 24)
     J['service'] = lambda: picture(service(S()), 20, 34)
     J['group_look'] = lambda: picture(car((0.50, 0.012, 0.012), extra=('splitter', 'wing', 'canards', 'skirts')), 34, 9, 24)
     J['group_paint'] = lambda: picture(car((0.62, 0.10, 0.01)), 34, 9, 24)
