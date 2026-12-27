@@ -213,6 +213,8 @@ private:
     std::array<Stand, 3> m_stands;
     int m_standDetail = -1; // of m_detailed, the one that stands there
     CarPose m_standPose;
+    CarRenderer::State m_standState; // with this state the model of the player's car can stand there too
+    void drawStand(int pass, DVec3 origin); // as drawRemotes()
     float m_standOpen = 0, m_step = 0;
     CarOpen m_shown3D; // of the player's car while parts are chosen in the workshop
     struct ShopJob {

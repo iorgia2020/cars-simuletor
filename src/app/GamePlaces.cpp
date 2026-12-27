@@ -83,6 +83,18 @@ void Game::setVenue(const gr::Venue* v) {
     }
 }
 
+void Game::drawStand(int pass, DVec3 origin) {
+    if (m_standDetail < 0) return;
+    CarRenderer& c = m_detailed[m_standDetail];
+    const CarRenderer::State own = c.state();
+    c.setState(m_standState);
+    if (pass == 0) c.drawSurfaces(origin);
+    else if (pass == 1) c.drawShadow(origin);
+    else if (pass == 2) c.drawLit(origin);
+    else c.drawGlass(origin);
+    c.setState(own);
+}
+
 void Game::showCars() { // into the picture
     m_standDetail = -1;
     if (m_state != State::Shop && m_stands[1].id == m_shown.id && m_stands[1].model < 0) setStand(1, otherDetailed(0), 1); // there is one model of it, and the player has it
@@ -91,7 +103,6 @@ void Game::showCars() { // into the picture
         const Quat q = axisAngle({0, 1, 0}, -(s.heading + s.turn));
         if (s.body) m_vehicle.physicsWorld().guideVehicle(s.body, s.place, q, {});
         if (s.model < 0) {
-            if (s.id == m_shown.id) continue; // the only model of this car is driven by the player
             m_standDetail = CarCatalogue::detail(s.id);
             const CarData& d = m_catalogue.get(s.id).data;
             CarPose& p = m_standPose;
@@ -99,12 +110,11 @@ void Game::showCars() { // into the picture
             p.position = s.place;
             p.rotation = q;
             for (int i = 0; i < 4; i++) p.wheel[i].centre = {(i & 1 ? 0.5f : -0.5f) * d.axle[i / 2].track, d.axle[i / 2].tyre.radius, (i / 2 ? 0.5f : -0.5f) * d.wheelbase};
-            CarRenderer& c = m_detailed[m_standDetail];
-            c.setPaint(s.paint, 0);
-            c.setTuning({});
-            c.setDamage({});
             m_standOpen = approach(m_standOpen, m_ui.showOpen && m_state == State::Shop ? 1.0f : 0.0f, m_step * 0.8f);
-            c.setOpen({{m_standOpen, m_standOpen}, m_standOpen, m_standOpen});
+            CarRenderer::State& c = m_standState;
+            c.openBefore = c.open, c.open = {{m_standOpen, m_standOpen}, m_standOpen, m_standOpen};
+            c.paint = s.paint, c.leather = 0;
+            c.lamps = CarLamps(), c.lamps.screens = 0; // nobody has switched it on
             continue;
         }
         MovingCar& o = s.car;

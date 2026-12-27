@@ -957,14 +957,13 @@ void Game::frame() {
         }
     }
     showPeople();
-    if (m_standDetail >= 0 && (!car || m_standDetail != CarCatalogue::detail(m_shown.id))) {
-        CarRenderer& c = m_detailed[m_standDetail];
-        c.setScreens(0, 0); // nobody has switched it on
-        c.upload();
-        c.setDistance(float(length(m_standPose.position - m_input.camera.position)));
-        c.update(m_standPose, CarLamps(), m_cut);
-    } else m_standDetail = -1;
-    CarRenderer* stand = m_standDetail >= 0 ? &m_detailed[m_standDetail] : nullptr;
+    if (m_standDetail >= 0) {
+        CarRenderer::State& c = m_standState;
+        const float far = float(length(m_standPose.position - m_input.camera.position));
+        c.before = m_cut || length(m_standPose.position - c.pose.position) > 1 ? m_standPose : c.pose, c.pose = m_standPose;
+        c.level = far < 10 ? 0 : (far < 30 ? 1 : 2);
+        m_detailed[m_standDetail].upload();
+    }
     for (auto& [id, r] : m_remotes) { // detailed cars of others: only what can be seen
         r.drawn = r.detail >= 0 && r.there && length(r.pose.position - m_input.camera.position) < 900;
         if (r.drawn) m_detailed[r.detail].upload();
@@ -990,7 +989,7 @@ void Game::frame() {
         m_world.draw(Pass::Main, v, origin, &hidden);
         if (car) carNow().drawSurfaces(origin);
         if (m_dialsShown) m_dials.drawSurfaces(origin);
-        if (stand) stand->drawSurfaces(origin);
+        drawStand(0, origin);
         drawRemotes(0, origin);
         m_peoplePicture.draw(origin);
     };
@@ -1002,7 +1001,7 @@ void Game::frame() {
         }
         m_world.draw(Pass::Shadow, v, origin, nullptr);
         if (map < 2) m_peoplePicture.drawShadow(origin);
-        if (map < 2 && stand) stand->drawShadow(origin);
+        if (map < 2) drawStand(1, origin);
         if (map < 2) drawRemotes(1, origin);
     };
     scene.environment = [&](const ViewConstants& v, DVec3 origin) { m_world.draw(Pass::Environment, v, origin, nullptr); };
@@ -1010,12 +1009,12 @@ void Game::frame() {
         m_particles.drawTraces(origin);
         if (car) carNow().drawLit(origin);
         if (m_dialsShown) m_dials.drawLit(origin);
-        if (stand) stand->drawLit(origin);
+        drawStand(2, origin);
         drawRemotes(2, origin);
         m_world.drawGlass(origin);
         m_world.drawWater(v, origin, m_input.weather.wind);
         bool inside = inCabin();
-        if (stand) stand->drawGlass(origin);
+        drawStand(3, origin);
         drawRemotes(3, origin);
         if (car && !inside) carNow().drawGlass(origin); // seen from the cabin the glass is in front of the rain, from outside behind it
         Vec3 motion = m_cut || dt <= 0 ? Vec3{} : (m_input.camera.position - m_lastCamera) * (1 / dt);
