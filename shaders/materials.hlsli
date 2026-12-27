@@ -111,6 +111,33 @@ Layer lay(WorldTexture colour, WorldTexture normal, Spot q, float size, bool bum
     if (bumps) l.normal = unpackNormal(lerp(gTex[tex(normal)].SampleGrad(sWrap, a, dx, dy), gTex[tex(normal)].SampleGrad(sWrap, b, dx, dy), t));
     return l;
 }
+// A texture on rock: seen from the sides and from above. Where two views meet the higher stones win, so that both stay sharp. bumps: into the world
+Layer onRock(WorldTexture colour, WorldTexture normal, Place p, float3 world, float3 n, float repeats, bool bumps, out float3 bump) {
+    float3 w = pow(abs(n) * float3(1, 0.72, 1), 6);
+    w /= w.x + w.y + w.z;
+    float2 rise = float2(ddx(world.y), ddy(world.y));
+    Layer l;
+    l.colour = 0, l.roughness = 0, l.normal = float3(0, 0, 1);
+    bump = 0;
+    float sum = 0;
+    [loop] for (int k = 0; k < 3; k++) {
+        if (w[k] < 0.06) continue;
+        Place q = p;
+        float3 right = k == 0 ? float3(0, 0, 1) : float3(1, 0, 0), up = k == 1 ? float3(0, 0, -1) : float3(0, 1, 0);
+        if (k != 1) {
+            q.xz = float2(k == 0 ? world.z : world.x, -world.y);
+            q.dx = float2(k == 0 ? p.dx.y : p.dx.x, -rise.x);
+            q.dy = float2(k == 0 ? p.dy.y : p.dy.x, -rise.y);
+        }
+        Layer x = lay(colour, normal, q, repeats, bumps);
+        float much = pow(w[k] * (0.35 + 4 * lum(x.colour)), 5);
+        l.colour += x.colour * much, l.roughness += x.roughness * much, bump += (right * x.normal.x + up * x.normal.y) * much;
+        sum += much;
+    }
+    sum = max(sum, 1e-12);
+    l.colour /= sum, l.roughness /= sum, bump /= sum;
+    return l;
+}
 // Covers the given part of the surface; u: evenly distributed random pattern
 float covers(float amount, float u, float soft) { return saturate((amount * (1 + soft) - u) / soft); }
 // Stones and tufts of the upper layer appear first

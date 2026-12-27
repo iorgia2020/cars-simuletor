@@ -72,7 +72,8 @@ Surface groundSurface(WorldVertex i) {
         if (bends) turn = 0; // round a corner the direction changes inside of a triangle: tiles that lie straight instead of bent ones
     }
     float2 tiled = float2(local.x * cos(turn) + local.y * sin(turn), -local.x * sin(turn) + local.y * cos(turn));
-    float roughness = 0.95, laid = 0;
+    float roughness = 0.95, laid = 0, rocky = 0;
+    float3 rockNormal = 0;
 
     if (draw.flags & 1) {
         float4 fine = pattern(p, 1171); // 7 m
@@ -104,7 +105,7 @@ Surface groundSurface(WorldVertex i) {
         float u1 = smoothstep(0.06, 0.94, wide.r * 0.42 + middle.r * 0.43 + fine.r * 0.15 + grain * 0.12), u2 = smoothstep(0.06, 0.94, wide.g * 0.35 + middle.g * 0.45 + fine.g * 0.2 + grain * 0.15);
         float u3 = smoothstep(0.04, 0.96, middle.b * 0.65 + fine.r * 0.35);
         float rockAmount = saturate(B.x + smoothstep(0.05, 0.24, slope) * 0.9 * (1 - A.w));
-        float grass = covers(A.x, u1, 0.30), stones = covers(A.y, u2, 0.22), litter = covers(A.z, smoothstep(0.05, 0.95, middle.g * 0.6 + fine.g * 0.4), 0.35), yard = covers(A.w, u2, 0.10);
+        float grass = covers(A.x, u1, 0.30), stones = covers(saturate(A.y + smoothstep(0.11, 0.20, slope) * 0.45 * (1 - A.w) * (1 - A.z)), u2, 0.22), litter = covers(A.z, smoothstep(0.05, 0.95, middle.g * 0.6 + fine.g * 0.4), 0.35), yard = covers(A.w, u2, 0.10);
         float rock = covers(rockAmount, u3, 0.14), sand = B.y;
         bool bumps = distance < 110;
 
@@ -140,7 +141,7 @@ Surface groundSurface(WorldVertex i) {
         if (rock > 0.01) {
             Layer x = lay(T_OUTCROP, T_OUTCROP_N, g, 585, bumps);
             float plants = smoothstep(0.35, 0.65, (x.colour.g - x.colour.b) / max(x.colour.g, 0.01)) ; // the photograph has green grass between the rocks
-            float3 stone = lum(x.colour) * float3(1.12, 1.0, 0.84) * 1.55;
+            float3 stone = lum(x.colour) * float3(1.05, 1.0, 0.91) * 1.75;
             stone *= lerp(1, clamp(real * 1.25 / 0.19, 0.6, 1.6), follow * 0.7);
             x.colour = lerp(stone, lum(x.colour) / 0.12 * lerp(grassColour, l.colour, 0.5) * 0.9, plants);
             x.roughness = max(x.roughness, 0.7);
@@ -167,18 +168,33 @@ Surface groundSurface(WorldVertex i) {
             x.roughness = 0.62;
             l = blend(l, x, smoothstep(0.4, 0.6, B.w));
         }
-        if (steep > 0.01) { // bare rock with layers
-            float2 wall = abs(wn.x) > abs(wn.z) ? float2(q.y, height) : float2(q.x, height), wx = ddx(wall), wy = ddy(wall);
-            float3 a = gTex[tex(T_CLIFF)].SampleGrad(sWrap, wall / 6.5, wx / 6.5, wy / 6.5).rgb, b = gTex[tex(T_CLIFF)].SampleGrad(sWrap, wall / 31 + 0.3, wx / 31, wy / 31).rgb;
-            float strata = 0.5 + 0.5 * sin(height * 0.55 + middle.r * 9 + fine.g * 2);
-            Layer x;
-            x.colour = lerp(a, a * lum(b) / lum(mean_cliff_a), 0.7) * lerp(0.84, 1.10, strata) * lerp(float3(1.05, 0.98, 0.88), float3(1.12, 0.93, 0.74), wide.r);
-            x.normal = unpackNormal(gTex[tex(T_CLIFF_N)].SampleGrad(sWrap, wall / 6.5, wx / 6.5, wy / 6.5));
-            x.roughness = 0.88;
-            l = blend(l, x, steep);
+        if (steep > 0.01) { // bare rock: grey limestone, reddish where iron or the satellite says so
+            float3 small_, large_, iron_;
+            float along = abs(wn.x) > abs(wn.z) ? i.world.z : i.world.x;
+            Layer x = onRock(T_GREY_CLIFF, T_GREY_CLIFF_N, p, i.world, wn, 1489, bumps, small_), big = onRock(T_CLIFF, T_CLIFF_N, p, i.world, wn, 262, distance < 900, large_);
+            float3 e = x.colour / mean_cliff_grey_a, f = lum(big.colour / mean_cliff_a);
+            float reddish = saturate((s.r - s.b) / max(s.r, 0.02) * 1.5 - 0.42), iron = covers(0.10 + 0.55 * reddish, wide.b * 0.55 + middle.b * 0.45, 0.22);
+            if (iron > 0.01) { // the broken, warmer kind
+                Layer y = onRock(T_CLIFF, T_CLIFF_N, p, i.world, wn, 1260, bumps, iron_);
+                e = lerp(e, y.colour / mean_cliff_a, iron), small_ = lerp(small_, iron_, iron);
+            }
+            float3 stone = lerp(float3(0.318, 0.298, 0.262), float3(0.330, 0.245, 0.165), iron) * lerp(1, clamp(lum(s) / 0.17, 0.75, 1.3), 0.6);
+            float beds = pattern(p, 3.1).r * 0.04 + (height + (i.world.x * 0.05 - i.world.z * 0.035)) / 5.5; // layers of different kinds of stone, thick and thin
+            float layer = hash21(float2(floor(beds), 5)), crack = smoothstep(0.10, 0.0, abs(frac(beds) - 0.5) * 2 - 0.02 + (fine.g - 0.5) * 0.25);
+            x.colour = stone * lerp(e, lum(e), 0.35) * lerp(1, f, 0.72) * lerp(0.84, 1.12, layer) * (1 - 0.40 * crack);
+            float drips = smoothstep(0.52, 0.80, pattern(placeOn(float2(along * 3.1, height * 0.16)), 331).g * 0.75 + middle.r * 0.25); // dark streaks where water runs down
+            x.colour *= 1 - 0.42 * drips * smoothstep(0.30, 0.55, slope);
+            x.colour = lerp(x.colour, x.colour * float3(0.80, 0.86, 0.62), 0.55 * smoothstep(0.55, 0.85, u3)); // lichen
+            x.roughness = 0.9;
+            // Plants and earth hold on where it is less steep: a border like torn paper instead of a soft one
+            float bare = smoothstep(-0.05, 0.05, slope - 0.265 + (u3 - 0.5) * 0.16 + (fine.b - 0.5) * 0.09 + (lum(e) - 1) * 0.05);
+            l = blend(l, x, bare);
+            rockNormal = small_ * close + large_ * 1.25;
+            rocky = bare;
         }
 
-        colour = lerp(l.colour, s * (0.80 + 0.40 * middle.r * wide.g + 0.2 * (fine.g - 0.5)), smoothstep(60, 420, distance) * 0.85 * (1 - 0.5 * steep));
+        colour = lerp(l.colour, s * (0.80 + 0.40 * middle.r * wide.g + 0.2 * (fine.g - 0.5)), smoothstep(60, 420, distance) * 0.85 * (1 - 0.85 * rocky));
+        colour = lerp(colour, float3(0.30, 0.285, 0.252) * (0.65 + 0.7 * fine.r), 0.60 * rock * (1 - rocky) * smoothstep(90, 420, distance)); // from far away the bare stones still show between the grass
         bump = l.normal;
         roughness = l.roughness;
         if (toWater < 0.5) { // sea floor: sand, stones and dark meadows of sea grass
@@ -319,11 +335,24 @@ Surface groundSurface(WorldVertex i) {
             roughness = lerp(0.95, 0.8, kerb);
         }
     } else { // kilometres away
-        colour = lerp(s * (0.80 + 0.40 * middle.r * wide.g + 0.1), lum(s) * float3(1.05, 1.0, 0.92), steep * 0.4);
+        // Rock looks through on steep slopes: grey, with gullies that run down
+        float cut = smoothstep(0.10, 0.26, slope + (middle.g - 0.5) * 0.14 + (wide.r - 0.5) * 0.10);
+        float3 far_ = lerp(lum(s) * float3(1.05, 1.0, 0.92), float3(0.255, 0.245, 0.222), 0.45) * (0.72 + 0.56 * middle.b);
+        colour = lerp(s * (0.80 + 0.40 * middle.r * wide.g + 0.1), far_, cut * 0.75);
         if (toWater < -1) {
             colour = lerp(float3(0.05, 0.11, 0.13), colour, 0.25);
             roughness = 0.1;
         }
+    }
+
+    // Gullies and ribs that the coarse triangles of far mountains do not have: only in the light, not in the shape
+    float relief = smoothstep(120, 700, distance) * (1 - smoothstep(9000, 22000, distance)) * smoothstep(0.03, 0.18, slope) * step(0.5, toWater);
+    if (relief > 0.01) {
+        Place e1 = p, e2 = p;
+        e1.xz.x += 5, e2.xz.y += 5;
+        float2 fall = float2(pattern(e1, 137).r - middle.r, pattern(e2, 137).r - middle.r) * 2.6 + float2(pattern(e1, 41).g - pattern(p, 41).g, pattern(e2, 41).g - pattern(p, 41).g) * 5.0;
+        wn = normalize(wn - float3(fall.x, 0, fall.y) * relief);
+        colour *= lerp(1, 0.80 + 0.40 * middle.r, relief * 0.7);
     }
 
     float wet = fWeather.x;
@@ -333,6 +362,7 @@ Surface groundSurface(WorldVertex i) {
     o.roughness = clamp(roughness, 0.05, 1);
     o.specular = 0.35;
     o.normal = flatNormal(wn, normalize(float3(bump.xy * close, bump.z)), 1.15);
+    if (rocky > 0.01) o.normal = normalize(lerp(o.normal, normalize(wn + rockNormal), rocky)); // the bumps of a wall stand out sideways
     o.occlusion = lerp(1, saturate(0.45 + 0.55 * bump.z), close);
     return o;
 }

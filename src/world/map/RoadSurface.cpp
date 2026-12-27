@@ -303,7 +303,7 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
         const Edge& g = E[e];
         bool gnd = ground_edge(g);
         touched.clear();
-        const float widest = std::max(g.hw, std::max(g.wa, g.wb)), RM = widest + sh + 29.f, hiB = x0 + (N - 1) * st;
+        const float widest = std::max(g.hw, std::max(g.wa, g.wb)), RM = widest + sh + 62.f, hiB = x0 + (N - 1) * st;
         for (size_t s = 0; s + 1 < g.p.size(); s++) {
             const V3 &a = g.p[s], &b = g.p[s + 1];
             if (std::max(a.x, b.x) + RM < x0 || std::min(a.x, b.x) - RM > hiB || std::max(a.z, b.z) + RM < x0 || std::min(a.z, b.z) - RM > hiB)
@@ -317,7 +317,7 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
                     V3 v = a + (b - a) * ((float)q / nq);
                     mx = std::max(mx, std::fabs(T_.shore(ox + (double)v.x, oz + (double)v.z, w0, l0) - v.y));
                 }
-                R = widest + sh + 3.f + std::min(26.f, mx * 1.7f + 1.f);
+                R = widest + sh + 3.f + std::min(58.f, mx * 1.7f + 1.f);
             }
             float ax = std::min(a.x, b.x) - R, bx = std::max(a.x, b.x) + R, ay = std::min(a.z, b.z) - R, by = std::max(a.z, b.z) + R;
             int i0 = std::max(0, (int)std::ceil((ax - x0) / st)), i1 = std::min(N - 1, (int)std::floor((bx - x0) / st)),
@@ -594,6 +594,32 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
         }
         z[k] = h;
     }
+    { // Slopes of rock. All of it looks at most eight points far, so that neighbouring squares agree
+        auto far = [&](int k) { return dmin[k] > sh + .8f && wsd[k] > 2 && !(ne[k] >= 0 && sd[k] < 1); };
+        std::vector<float> was;
+        for (int pass = 0; pass < 4; pass++) { // where the influence of a road ends no curtain of walls stays
+            was = z;
+            for (int j = 1; j + 1 < N; j++)
+                for (int i = 1; i + 1 < N; i++) {
+                    const int k = j * N + i;
+                    if (!far(k)) continue;
+                    const float a = was[k - 1], b = was[k + 1], c = was[k - N], d = was[k + N], most = std::max({std::fabs(a - was[k]), std::fabs(b - was[k]), std::fabs(c - was[k]), std::fabs(d - was[k])});
+                    z[k] = mixf(was[k], (a + b + c + d) * .25f, .75f * sstep(1.15f, 1.9f, most / st));
+                }
+        }
+        was = z;
+        const int w = std::max(1, (int)std::lround(4 / st));
+        for (int j = w; j + w < N; j++)
+            for (int i = w; i + w < N; i++) {
+                const int k = j * N + i;
+                if (!far(k)) continue;
+                const float steep = std::hypot(was[k + w] - was[k - w], was[k + w * N] - was[k - w * N]) / (2 * w * st);
+                if (steep < .22f) continue;
+                float much = sstep(sh + .8f, sh + 9.f, dmin[k]) * sstep(2, 20, wsd[k]);
+                if (fine && much > 0) much *= sstep(2, 9, houses.distance(x0 + i * st, x0 + j * st, 9.5f));
+                if (much > 0) z[k] = was[k] + much * crag(ox + x0 + i * (double)st, oz + x0 + j * (double)st, was[k], steep, st);
+            }
+    }
     for (const Venue* o : venues) { // level ground below the building, the yard goes over into the road
         const float vx = (float)(o->x - ox), vz = (float)(o->z - oz), s = std::sin(o->yaw), c = std::cos(o->yaw);
         for (int j = std::max(0, (int)std::ceil((vz - 34 - x0) / st)); j <= std::min(N - 1, (int)std::floor((vz + 34 - x0) / st)); j++)
@@ -759,6 +785,24 @@ static void quad(Mesh& m, V3 a, V3 b, V3 c, V3 d, V3 n, const uint8_t* col, floa
 void qd(Mesh& m, V3 a, V3 b, V3 c, V3 d, const uint8_t* col, float u0, float v0, float u1, float v1, float mat, float mat2) {
     V3 n = norm(cross(d - a, b - a));
     quad(m, a, b, c, d, n, col, u0, v0, u1, v1, mat, mat2);
+}
+
+float crag(double x, double z, float y, float steep, float grid) {
+    const float rocky = sstep(.22f, .78f, steep) * (.75f + .55f * std::min(steep, 1.2f));
+    if (rocky <= 0) return 0;
+    auto ridge = [](double u, double v, uint32_t seed) { const float n = 1 - std::fabs(vnoise(u, v, seed)); return n * n - .45f; }; // sharp above, round below
+    const double bx = x + 14 * (double)vnoise(x / 61, z / 61, 31), bz = z + 14 * (double)vnoise(x / 61, z / 61, 32); // nothing lies in straight rows
+    float h = 11.f * ridge(bx / 96, bz / 96, 33) + (grid <= 20 ? 5.4f * ridge(bx / 41, bz / 41, 34) : 0.f);
+    if (grid <= 5) {
+        h += 2.1f * ridge(bx / 15, bz / 15, 35);
+        const float cliff = sstep(.55f, 1.1f, steep); // layers of limestone: ledges and small walls, a little slanting
+        if (cliff > 0) {
+            const float high = 5.5f + 2.5f * vnoise(x / 140, z / 140, 36), t = (y + (float)(x * .05 - z * .035) + 5 * vnoise(x / 47, z / 47, 37)) / high, f = t - std::floor(t);
+            h += cliff * high * .62f * (sstep(.30f, .72f, f) - f);
+        }
+    }
+    if (grid <= 2.5f) h += .75f * ridge(x / 5.7, z / 5.7, 38) + .30f * vnoise(x / 2.9, z / 2.9, 39);
+    return h * rocky;
 }
 
 void lay(Mesh& m, const Lat& L, V3 a, V3 b, V3 c, V3 d, const uint8_t* col, float u0, float v0, float u1, float v1, float lift, float kind_) {
@@ -2090,7 +2134,7 @@ std::shared_ptr<Cell> Core::build(int lod, int ci, int cj, int flags) const {
         c.oz = cj * c.size;
         c.step = (int)st;
         std::vector<Edge> E;
-        float mg = m * st + 44;
+        float mg = m * st + 78;
         edges_in(c.ox, c.oz, -mg, -mg, c.size + mg, c.size + mg, E);
         ease_nodes(E);
         if (lod)

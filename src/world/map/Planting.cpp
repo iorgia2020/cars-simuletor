@@ -767,6 +767,16 @@ void distant(Cell2& c, const Core* core, int lod, int ci, int cj, int flags) {
             if (w[k] > -40) land = true;
         }
     if (!land) return;
+    if (st <= 64) {
+        const std::vector<float> was = h;
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++) {
+                const int k = (j + 1) * (n + 2) + i + 1;
+                if (w[k] < 4) continue;
+                const float steep = std::hypot(was[k + 1] - was[k - 1], was[k + n + 2] - was[k - n - 2]) / (2.f * st);
+                if (steep > .22f) h[k] += sstep(2, 20, w[k]) * crag(c.ox + i * (double)st, c.oz + j * (double)st, was[k], steep, (float)st);
+            }
+    }
     std::vector<Edge> E;
     if (lod == 2) {
         core->edges_in(c.ox, c.oz, 0, 0, sz, sz, E);

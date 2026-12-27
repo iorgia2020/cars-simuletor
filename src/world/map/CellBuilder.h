@@ -224,6 +224,8 @@ void ease_nodes(std::vector<Edge>& E);
 // Would a car that stands at q along d be on another road than its own one? Then nobody could turn in there.
 bool on_other_road(const std::vector<Edge>& E, int own, V3 q, V3 d, float margin);
 
+// What the measured heights (every 30 m) cannot know: ridges, gullies and ledges of rock. steep: rise per metre of the smooth ground, grid: metres between two points
+float crag(double x, double z, float y, float steep, float grid);
 void add_inst(Cell& c, int k, V3 p, float yaw, float sx, float sy, float sz, float a = 0, float b = 0, float d = 0, float e = 0);
 bool covers(const Edge& e, float x, float z, float more); // is this place on the road, or up to so many metres beside it?
 // Paint on the ground: cut along the triangles of the surface, so that it follows them everywhere. corners in order, their heights do not matter
