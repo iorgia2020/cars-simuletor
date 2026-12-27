@@ -60,10 +60,16 @@ Surface groundSurface(WorldVertex i) {
     float3 colour, bump = float3(0, 0, 1);
     bool athens = bigCity > 0.97 && i.uv.w > 0.5; // tiles lie along the street: its direction comes in steps of 3 degrees
     float turn = (round(i.uv.w) - 1) * 3.14159265 / 60;
+    bool bends = false;
     if (athens) { // on corners the distance to the road grows slowly inside of a triangle: real metres again, or the painted kerb becomes a patch
         float2 px = ddx(i.world.xz), py = ddy(i.world.xz);
         float ex = ddx(toRoad), ey = ddy(toRoad), area = px.x * py.y - px.y * py.x;
-        if (abs(area) > 1e-9) toRoad /= clamp(length(float2(ex * py.y - ey * px.y, ey * px.x - ex * py.x) / area), 0.12, 1);
+        if (abs(area) > 1e-9) {
+            toRoad /= clamp(length(float2(ex * py.y - ey * px.y, ey * px.x - ex * py.x) / area), 0.12, 1);
+            ex = ddx(i.uv.w), ey = ddy(i.uv.w);
+            bends = length(float2(ex * py.y - ey * px.y, ey * px.x - ex * py.x) / area) > 1.2;
+        }
+        if (bends) turn = 0; // round a corner the direction changes inside of a triangle: tiles that lie straight instead of bent ones
     }
     float2 tiled = float2(local.x * cos(turn) + local.y * sin(turn), -local.x * sin(turn) + local.y * cos(turn));
     float roughness = 0.95, laid = 0;
@@ -209,13 +215,24 @@ Surface groundSurface(WorldVertex i) {
                     float3 rose = lerp(float3(0.385, 0.190, 0.195), float3(0.300, 0.150, 0.160), r);
                     rose = lerp(rose, float3(0.33, 0.315, 0.285), step(0.965, hash21(tile + 5)));
                     c0 = rose * (0.5 + 0.5 * concrete) * (1 - 0.55 * gap) * (1 - 0.34 * groove) * (1 - 0.35 * grime) * (0.85 + 0.3 * middle.b);
+                    // rows of dark tiles beside the strip for the blind, on some stretches
+                    float stretch = hash21(floor((q + float2(middle.g * 9, 0)) / 95) + 23);
+                    if (stretch < 0.45 && toRoad > 1.0 && toRoad < 1.8) c0 = lerp(0.075, 0.105, r) * float3(1, 1.03, 1.10) * (0.5 + 0.5 * concrete) * (1 - 0.5 * gap) * (1 - 0.3 * groove) * (1 + 0.5 * grime);
+                    // covers of shafts in their frames
+                    float cell = floor(tiled.x / 13), which = hash21(float2(cell, floor(turn * 40) + 3));
+                    float2 m = abs(float2(tiled.x - (cell + 0.2 + 0.6 * hash21(float2(cell, 9))) * 13, toRoad - 1.55));
+                    if (which < 0.42 && pavement > 2.0 && max(m.x, m.y) < 0.33) {
+                        float2 chequer;
+                        float plate_ = joints(tiled, 0.05, 0.012, chequer);
+                        c0 = max(m.x, m.y) > 0.30 ? 0.045 : float3(0.075, 0.074, 0.072) * (1 - 0.35 * plate_) * (0.7 + 0.6 * fine.r);
+                    }
                     slabBump = float3(0, 0, 1);
                 }
                 if (pavement > 1.9 && bigCity > 0.5) { // yellow strip for the blind; only where the kerb is straight and the pavement flat, not on islands and walls
                     float2 ax = ddx(q), ay = ddy(q);
                     float det = ax.x * ay.y - ax.y * ay.x, rx = ddx(toRoad), ry = ddy(toRoad);
                     float2 rise = abs(det) > 1e-12 ? float2(rx * ay.y - ry * ax.y, ry * ax.x - rx * ay.x) / det : float2(1, 0); // how fast the distance to the road grows
-                    float strip = smoothstep(0.58, 0.60, toRoad) * (1 - smoothstep(0.98, 1.0, toRoad)) * smoothstep(0.86, 0.94, length(rise)) * (1 - smoothstep(0.02, 0.06, slope));
+                    float strip = smoothstep(0.58, 0.60, toRoad) * (1 - smoothstep(0.98, 1.0, toRoad)) * smoothstep(0.86, 0.94, length(rise)) * (1 - smoothstep(0.02, 0.06, slope)) * (bends ? 0 : 1);
                     if (athens) { // plates with ribs, yellow once
                         float2 plate_, rib;
                         float gap = joints(tiled, 0.4, 0.008, plate_), ribs = joints(float2(0.02, tiled.y), 0.4 / 7, 0.020, rib);
@@ -258,7 +275,15 @@ Surface groundSurface(WorldVertex i) {
             float3 concrete = look(T_CONCRETE, p, 2731).rgb / mean_concrete_a, c0, plate = float3(0, 0, 1);
             float smoothness = 0.78;
             float2 slab;
-            if (pavement < 45) { // slabs of concrete or stone, rows of a darker kind between them
+            if (pavement < 45 && athens) { // the squares of Athens: grey blocks of 20 x 10 cm in bond, borders and rows of rose ones
+                float2 b = q / float2(0.205, 0.105);
+                b.x += 0.5 * fmod(abs(floor(b.y)), 2);
+                float2 f = frac(b), w = max(fwidth(q) / float2(0.205, 0.105), 1e-4), e2 = min(f, 1 - f);
+                float line_ = max(1 - smoothstep(0.02, 0.02 + w.x * 1.2, e2.x), 1 - smoothstep(0.04, 0.04 + w.y * 1.2, e2.y)) * (1 - smoothstep(0.25, 0.7, max(w.x, w.y)));
+                float r = hash21(floor(b)), rows = step(frac(q.x / 7.2), 0.085) + step(frac(q.y / 7.2), 0.085) + step(toRoad, 0.75);
+                float3 grey = lerp(float3(0.205, 0.210, 0.205), float3(0.33, 0.335, 0.32), r), rose = lerp(float3(0.33, 0.185, 0.175), float3(0.42, 0.25, 0.235), r);
+                c0 = lerp(grey, rose, saturate(rows + step(0.985, hash21(floor(b) + 7)))) * (0.45 + 0.55 * concrete) * (1 - 0.55 * line_) * (1 - 0.35 * grime);
+            } else if (pavement < 45) { // slabs of concrete or stone, rows of a darker kind between them
                 float line_ = joints(q, 0.5, 0.010, slab), row = step(frac(q.x / 6), 0.0833) + step(frac(q.y / 6), 0.0833);
                 float3 e = look(T_PAVING, p, 3413).rgb / mean_paving_a;
                 c0 = lerp(float3(0.40, 0.385, 0.35), float3(0.45, 0.43, 0.385), hash21(slab)) * lerp(e, lum(e), 0.6) * (1 - 0.42 * line_) * (1 - 0.32 * grime) * (1 - 0.34 * saturate(row));

@@ -2,11 +2,23 @@
 // and harbours with a quay of stone, a promenade and boats. Drawn after films of the real places
 #include "world/map/CellBuilder.h"
 #include <functional>
+#include <set>
+#include <unordered_map>
 
 namespace gr {
 namespace {
-enum { kSteel = 0, kConcrete = 1, kStone = 12, kPath = 14, kRailing = 16, kCable = 18 }; // must match shaders/structure.hlsl
+enum { kSteel = 0, kConcrete = 1, kStone = 12, kPath = 14, kRailing = 16, kCable = 18, kTag = 19 }; // must match shaders/structure.hlsl
+constexpr uint32_t kNoName = 0xffffffffu;
 constexpr double kSyntagmaX = -23211, kSyntagmaZ = 46867, kPiraeusX = -31011, kPiraeusZ = 50433;
+
+void cable(Cell2& c, V3 a, V3 b, const uint8_t* col) { // upright and lying ribbon: it is seen from everywhere
+    const V3 m = (a + b) * .5f, d = b - a;
+    if (m.x < 0 || m.z < 0 || m.x >= c.size || m.z >= c.size) return;
+    const float l = std::max(std::hypot(d.x, d.z), 1e-3f);
+    const V3 u{0, .05f, 0}, n{-d.z / l * .05f, 0, d.x / l * .05f};
+    qd(c.rail, a - u, b - u, b + u, a + u, col, 0, 0, l, 1, (float)kCable);
+    qd(c.rail, a - n, b - n, b + n, a + n, col, 0, 0, l, 1, (float)kCable);
+}
 
 double from(double x, double z, double a, double b) { return std::hypot(x - a, z - b); }
 } // namespace
@@ -15,6 +27,14 @@ bool old_lamps(const Cell2& c, const Edge& e) { // whole streets have them
     if (c.region != 1 || e.p.empty() || e.cls < TERTIARY) return false;
     const double d = from(c.ox + (double)e.p.front().x, c.oz + (double)e.p.front().z, kSyntagmaX, kSyntagmaZ);
     return d < 2600 && hash(e.id >> 6) % 3 != 0;
+}
+
+bool hanging_lamps(const Cell2& c, const Core* core, const Edge& e) { // narrow streets between blocks of flats
+    if (c.region != 1 || e.p.empty() || e.cls != RESID || e.hw > 4.6f || e.len_ < 20 || e.fl & (F_BRIDGE | F_TUNNEL | F_UNPAVED)) return false;
+    const double x = c.ox + (double)e.p.front().x, z = c.oz + (double)e.p.front().z;
+    if (from(x, z, kSyntagmaX, kSyntagmaZ) > 7000 && from(x, z, kPiraeusX, kPiraeusZ) > 4500) return false;
+    const uint32_t name = core->ename.size() > e.id ? core->ename[e.id] : kNoName;
+    return hash((name != kNoName ? name : e.id >> 5) * 13u + 1u) % 10 < 5;
 }
 
 void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E) {
@@ -60,7 +80,7 @@ void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E
             d = {(b.x - a.x) / l, 0, (b.z - a.z) / l};
             return a + (b - a) * clampf((s - e.s[at]) / l, 0, 1);
         };
-        const uint32_t name = core->ename.size() > e.id ? core->ename[e.id] : 0;
+        const uint32_t name = core->ename.size() > e.id ? core->ename[e.id] : kNoName;
 
         // ---- railings at the kerb, on the last metres before a junction
         if (e.pave >= 1.6f && e.len_ > 24)
@@ -96,14 +116,7 @@ void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E
         if (!(centre || port) || e.cls > SECONDARY || hash(name * 31u + 5u) % 10 > 6 || e.len_ < 6) continue;
         const bool one = e.fl & F_ONEWAY, rev = e.fl & F_REVERSE;
         const float high = 5.75f, step = 28;
-        auto wire = [&](V3 a, V3 b, const uint8_t* col) { // upright and lying ribbon: it is seen from everywhere
-            if (!own((a + b) * .5f)) return;
-            V3 d = b - a;
-            const float l = std::max(std::hypot(d.x, d.z), 1e-3f);
-            const V3 u{0, .05f, 0}, n{-d.z / l * .05f, 0, d.x / l * .05f};
-            qd(c.rail, a - u, b - u, b + u, a + u, col, 0, 0, l, 1, (float)kCable);
-            qd(c.rail, a - n, b - n, b + n, a + n, col, 0, 0, l, 1, (float)kCable);
-        };
+        auto wire = [&](V3 a, V3 b, const uint8_t* col) { cable(c, a, b, col); };
         for (int way = 0; way < 2; way++) {
             if (one && way != (rev ? 1 : 0)) continue;
             const float right = way ? -1.f : 1.f;
@@ -282,5 +295,239 @@ void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E
         } else
             add_inst(c, I_BENCH, foot, std::atan2(-n.x, -n.z), 1, 1, 1, 0, 0, 0, 0);
     });
+}
+// The small things of the streets: lamps on cables, plates with names, tables of cafes, bollards, cabinets, bins, oleanders, benches and names on the walls.
+// After houses, trees and parked cars: nothing stands inside of something else
+void street_life(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E) {
+    if (c.region != 1) return;
+    const double cx = c.ox + c.size * .5, cz = c.oz + c.size * .5;
+    const bool city = from(cx, cz, kSyntagmaX, kSyntagmaZ) < 9000 || from(cx, cz, kPiraeusX, kPiraeusZ) < 5000;
+    auto own = [&](V3 p) { return p.x >= 0 && p.z >= 0 && p.x < c.size && p.z < c.size; };
+    auto ground = [&](V3 p) { return L.bil(L.z, p.x, p.z) + (c.raise.empty() ? 0.f : L.bil(c.raise, p.x, p.z)); };
+
+    constexpr float kGrid = 4; // what stands here already: middle and radius
+    std::unordered_map<int, std::vector<V3>> taken;
+    auto key = [&](float x, float z) { return ((int)std::floor(x / kGrid) + 8) * 4096 + (int)std::floor(z / kGrid) + 8; };
+    auto take = [&](V3 p, float r) { taken[key(p.x, p.z)].push_back({p.x, r, p.z}); };
+    for (const auto& [kind, group] : c.inst) {
+        const float r = kind == I_PARKED || kind == 30 || kind == 31 ? 2.3f : kind == I_BUS || kind == I_KIOSK ? 2.2f : kind == I_BIN ? 1.f : kind == I_BENCH ? .9f : .35f;
+        for (size_t i = 0; i + 15 < group.t.size(); i += 16) take({group.t[i + 3], 0, group.t[i + 11]}, r);
+    }
+    for (const Cell::Lab& l : c.labs) take(l.p, .3f);
+    auto vacant = [&](V3 p, float r) {
+        for (int a = -1; a <= 1; a++)
+            for (int b = -1; b <= 1; b++) {
+                auto i = taken.find(key(p.x + a * kGrid, p.z + b * kGrid));
+                if (i == taken.end()) continue;
+                for (const V3& q : i->second)
+                    if (std::hypot(q.x - p.x, q.z - p.z) < q.y + r) return false;
+            }
+        return true;
+    };
+    auto put = [&](int kind, V3 p, float yaw, float r, float size = 1) {
+        p.y = ground(p);
+        add_inst(c, kind, p, yaw, size, size, size, 0, 0, 0, 0);
+        take(p, r);
+    };
+    auto traffic = [&](V3 p, float more) { // is this on a road for cars, or so near to it?
+        for (const Edge& e : E)
+            if (e.cls <= SERVICE && covers(e, p.x, p.z, more)) return true;
+        return false;
+    };
+    // `wall` metres to the next house, `road` metres to the next road for cars
+    auto room = [&](V3 p, float r, float wall, float road) { return own(p) && vacant(p, r) && L.houses.distance(p.x, p.z, wall + .1f) > wall && !L.under(p.x, p.z, ground(p), 3) && !traffic(p, road); };
+
+    std::unordered_map<uint32_t, int> degree;
+    for (const Edge& e : E)
+        if (!e.p.empty()) degree[e.a]++, degree[e.b]++;
+    std::set<std::pair<uint32_t, uint32_t>> named;
+
+    static const uint8_t BLACK[4] = {30, 30, 32, 255};
+    for (const Edge& e : E) {
+        if (e.p.size() < 2 || e.fl & (F_BRIDGE | F_TUNNEL | F_UNPAVED) || !(e.fl & F_URBAN || e.cls == PEDES)) continue;
+        if (e.x1 < -20 || e.z1 < -20 || e.x0 > c.size + 20 || e.z0 > c.size + 20) continue;
+        size_t at = 0;
+        auto place = [&](float s, V3& d) { // the middle of the street, s metres from its start
+            while (at > 0 && e.s[at] > s) at--;
+            while (at + 2 < e.p.size() && e.s[at + 1] < s) at++;
+            const V3 a = e.p[at], b = e.p[at + 1];
+            const float l = std::max(e.s[at + 1] - e.s[at], 1e-3f);
+            d = {(b.x - a.x) / l, 0, (b.z - a.z) / l};
+            return a + (b - a) * clampf((s - e.s[at]) / l, 0, 1);
+        };
+        const uint32_t name = core->ename.size() > e.id ? core->ename[e.id] : kNoName;
+
+        if (hanging_lamps(c, core, e)) {
+            const int lamps = std::max(1, (int)std::lround(e.len_ / 32));
+            for (int k = 0; k < lamps; k++) {
+                const float s = e.len_ * (k + .5f) / lamps;
+                V3 d;
+                const V3 m = place(s, d), n{-d.z, 0, d.x};
+                if (!own(m) || L.under(m.x, m.z, m.y, 9)) continue;
+                float away[2] = {0, 0}; // to the houses on both sides
+                for (int w = 0; w < 2; w++)
+                    for (float o = e.hw; o < e.hw + 6.5f && !away[w]; o += .25f) {
+                        const V3 q = m + n * ((w ? 1.f : -1.f) * o);
+                        if (L.houses.distance(q.x, q.z, .3f) < .13f) away[w] = o;
+                    }
+                if (away[0] > 0 && away[1] > 0) {
+                    const float high = 6.9f;
+                    const V3 lamp = m + V3{0, high - .28f, 0};
+                    cable(c, m - n * away[0] + V3{0, high, 0}, lamp, BLACK), cable(c, lamp, m + n * away[1] + V3{0, high, 0}, BLACK);
+                    add_inst(c, I_HANGLAMP, lamp, 0, 1, 1, 1, 0, 0, 0, 0);
+                    c.lights.insert(c.lights.end(), {lamp.x, lamp.y - .5f, lamp.z, 1.f});
+                } else { // no house to hold the cable: a post
+                    const float side = k % 2 ? 1.f : -1.f;
+                    V3 p = m + n * (side * (e.half(s) + .45f));
+                    if (!own(p) || L.bil(L.sd, p.x, p.z) < .2f || L.houses.distance(p.x, p.z, .2f) < .12f || !vacant(p, .1f)) continue;
+                    put(I_LAMP, p, std::atan2(n.x * side, n.z * side), .3f);
+                    c.lights.insert(c.lights.end(), {p.x - n.x * side * 1.1f, ground(p) + 6.2f, p.z - n.z * side * 1.1f, 1.f});
+                }
+            }
+        }
+
+        // ---- plates with the name, at the corners
+        if (name != kNoName && e.cls >= SECONDARY && e.cls <= LIVING && e.pave >= 1.2f && e.len_ > 22)
+            for (int end = 0; end < 2; end++) {
+                const uint32_t node = end ? e.b : e.a;
+                if (degree[node] < 3 || hash(node * 7 + name) % 10 > 6 || !named.insert({node, name}).second) continue;
+                const float side = hash(node + name) & 1 ? 1.f : -1.f;
+                for (float s = 5; s < std::min(16.f, e.len_ * .45f); s += .8f) {
+                    V3 d;
+                    const V3 m = place(end ? e.len_ - s : s, d), n{-d.z, 0, d.x}, p = m + n * (side * (e.half(end ? e.len_ - s : s) + .5f));
+                    if (!own(p)) break;
+                    if (L.bil(L.sd, p.x, p.z) < .3f || L.bil(L.side, p.x, p.z) < .9f || !room(p, .5f, .35f, .3f)) continue;
+                    c.labs.push_back({{p.x, ground(p), p.z}, std::atan2(n.x, n.z), name, 31});
+                    take(p, .3f);
+                    break;
+                }
+            }
+
+        // ---- avenues: oleanders in rows at the kerb and bins
+        if (city && e.cls <= TERTIARY && e.pave >= 1.9f && e.len_ > 40)
+            for (int w = 0; w < 2; w++) {
+                const float side = w ? 1.f : -1.f;
+                if (!(e.sides & (w ? 1 : 2))) continue;
+                const bool green = e.pave >= 2.4f && hash((name != kNoName ? name : e.id) * 5u + (uint32_t)w) % 10 < 4;
+                for (float s = 15; s < e.len_ - 15; s += 1.15f) {
+                    const uint32_t h = hash(e.id * 977u + (uint32_t)(s * 8) + (uint32_t)w * 13u);
+                    const bool bin = (int)(s / 1.15f) % 44 == 20, bush = green && std::fmod(s, 24.f) < 7.5f;
+                    if (!bin && !bush) continue;
+                    V3 d;
+                    const V3 m = place(s, d), n{-d.z, 0, d.x}, p = m + n * (side * (e.half(s) + (bin ? .62f : .78f)));
+                    if (!own(p) || L.bil(L.sd, p.x, p.z) < .4f || L.bil(L.side, p.x, p.z) < .9f || L.bil(L.jn, p.x, p.z) > .2f || !room(p, bin ? .5f : .25f, bin ? .8f : 1.5f, .35f)) continue;
+                    if (bin)
+                        put(I_LITTER, p, 0, .3f);
+                    else
+                        put(I_OLEANDER, p, h * .001f, .12f, .40f + .12f * ((h >> 8 & 255) / 255.f));
+                }
+            }
+
+        if (e.cls != PEDES || e.len_ < 8) continue;
+        // ---- streets for people on foot: bollards where the cars must stop, benches in the green
+        for (int end = 0; end < 2; end++) {
+            if (hash(e.id * 2 + (uint32_t)end) % 10 > 7) continue;
+            V3 d, there;
+            const V3 mouth = end ? e.p.back() : e.p.front();
+            float away, lat;
+            if (const int r = near_edge(E, mouth.x, mouth.z, away, there, lat, SERVICE); r < 0 || away > E[r].hw + 1.5f) continue;
+            for (float s = .5f; s < std::min(14.f, e.len_ * .5f); s += .5f) {
+                const V3 m = place(end ? e.len_ - s : s, d), n{-d.z, 0, d.x};
+                if (traffic(m, .8f)) continue;
+                for (float o = -4.4f; o <= 4.41f; o += 1.1f) {
+                    const V3 p = m + n * o;
+                    if (own(p) && L.houses.distance(p.x, p.z, .4f) > .3f && vacant(p, .1f) && !traffic(p, .5f)) put(I_BOLLARD, p, 0, .1f);
+                }
+                break;
+            }
+        }
+        for (float s = 6; s < e.len_ - 4; s += 7) {
+            const float side = hash(e.id + (uint32_t)s) & 1 ? 1.f : -1.f;
+            V3 d;
+            const V3 m = place(s, d), n{-d.z, 0, d.x}, p = m + n * (side * (e.hw + .55f));
+            const int kind = L.covered(p.x + n.x * side, p.z + n.z * side);
+            if (kind != 17 && kind != 19) continue;
+            if ((int)(s / 7) % 3 == 1) {
+                if (room(p, .5f, .8f, .8f)) put(I_LITTER, p, 0, .3f);
+            } else if (room(p, 1.1f, 1.2f, 1.2f))
+                put(I_BENCH, p, std::atan2(-n.x * side, -n.z * side), .9f);
+        }
+    }
+
+    // ---- squares: a statue in the middle, benches and bins
+    for (const Lat::Ground& g : L.grounds) {
+        if (g.kind < 14 || g.kind > 19 || g.kind == 17 || g.kind == 18 || g.area < 350 || g.area > 40000 || g.p.size() < 3 || g.x1 < 0 || g.z1 < 0 || g.x0 > c.size || g.z0 > c.size) continue;
+        const uint32_t seed = hash2((int)std::floor(c.ox + g.x0 + .5f), (int)std::floor(c.oz + g.z0 + .5f));
+        const V3 mid{(g.x0 + g.x1) * .5f, 0, (g.z0 + g.z1) * .5f};
+        if (g.area > 900 && seed % 10 < 6)
+            for (int k = 0; k < 9; k++) { // the middle or a place beside it
+                const V3 p = mid + V3{(float)(k % 3 ? (k % 3 * 2 - 3) * 4 : 0), 0, (float)(k / 3 ? (k / 3 * 2 - 3) * 4 : 0)};
+                if (L.covered(p.x, p.z) != g.kind) continue;
+                if (own(p) && room(p, 1.6f, 4, 4)) put(I_STATUE, p, (seed >> 4 & 3) * 1.5707963f, 2.f);
+                break;
+            }
+        if (g.kind == 19) continue; // the benches of parks stand along the paths
+        const float step = 8.5f;
+        for (int j = 0; j * step < g.z1 - g.z0; j++)
+            for (int i = 0; i * step < g.x1 - g.x0; i++) {
+                const uint32_t h = hash(seed + (uint32_t)(i * 733 + j * 7717));
+                const V3 p{g.x0 + (i + .2f + .6f * (h & 15) / 15.f) * step, 0, g.z0 + (j + .2f + .6f * (h >> 4 & 15) / 15.f) * step};
+                if ((h >> 8 & 15) > 5 || L.covered(p.x, p.z) != g.kind || !room(p, 1.2f, 2.2f, 2.5f)) continue;
+                const float yaw = (h >> 12 & 3) * 1.5707963f;
+                put(I_BENCH, p, yaw, .9f);
+                const V3 q = p + V3{std::cos(yaw) * 1.5f, 0, -std::sin(yaw) * 1.5f};
+                if ((h >> 14 & 3) == 0 && room(q, .3f, .8f, 1)) put(I_LITTER, q, 0, .3f);
+            }
+    }
+
+    // ---- along the walls: cafes, cabinets, names
+    for (const Cell2::Front& f : c.fronts) {
+        const float sx = f.b.x - f.a.x, sz = f.b.y - f.a.y, l = std::hypot(sx, sz);
+        if (l < 3 || f.style == 10 || f.style == 11) continue;
+        const V3 t{sx / l, 0, sz / l}, n{sz / l, 0, -sx / l}, foot{f.a.x, 0, f.a.y};
+        const uint32_t h = hash((uint32_t)f.number * 31u + (uint32_t)(l * 16));
+        const V3 before = foot + t * (l * .5f) + n * 2.f;
+        if (!own(before)) continue;
+        float d, lat;
+        V3 dir;
+        const int e = near_edge(E, before.x, before.z, d, dir, lat, PEDES);
+        const int kind = L.covered(before.x, before.z);
+        const bool walk_ = (e >= 0 && E[e].cls == PEDES && d < 9) || (kind >= 14 && kind <= 16);
+        if (walk_ && l > 4.5f && h % 10 < 5) { // tables in one or two rows, green boxes at both ends
+            const int n_ = (int)((l - 1.2f) / 3.1f);
+            bool any = false;
+            for (int k = 0; k < n_; k++) {
+                const float u = l * .5f + (k - (n_ - 1) * .5f) * 3.1f;
+                for (int row = 0; row < 2; row++) {
+                    const V3 p = foot + t * u + n * (2.3f + row * 3.f);
+                    if (const int below = L.covered(p.x, p.z); row && (below < 14 || below > 16)) continue;
+                    const V3 q = p + n * 2.6f; // people must be able to pass
+                    if (!room(p, 1.25f, 1.45f, 2.6f) || L.houses.distance(q.x, q.z, .5f) < .4f) continue;
+                    put(I_CAFE, p, std::atan2(n.x, n.z), 1.25f);
+                    any = true;
+                }
+            }
+            if (any)
+                for (float u : {.35f, l - .35f})
+                    if (const V3 p = foot + t * u + n * 2.3f; room(p, .5f, .6f, 1.2f)) put(I_PLANTER, p, std::atan2(t.x, t.z), .5f);
+        } else if (!f.shop && (h >> 5) % 11 == 0) {
+            const V3 p = foot + t * (l * .5f) + n * .36f;
+            if (own(p) && vacant(p, .5f) && L.houses.distance(p.x, p.z, .4f) > .28f && !traffic(p, .75f) && L.bil(L.sd, p.x, p.z) > .9f && L.bil(L.sd, p.x, p.z) < 5) put(I_CABINET, p, std::atan2(n.x, n.z), .6f);
+        }
+        if (!city || f.shop || (h >> 9) % 10 > 3) continue;
+        const int bays = std::max(1, (int)std::floor(l / 4.6f + .5f));
+        for (int b = 0; b <= bays; b++) { // between the windows
+            const uint32_t k = hash(h + (uint32_t)b * 57u);
+            if (k % 10 > 4) continue;
+            const float wide = 1.05f + .75f * ((k >> 4 & 15) / 15.f), high = wide * .5f, u = clampf(l * b / bays, wide * .5f + .1f, l - wide * .5f - .1f);
+            const V3 m = foot + t * u + n * .02f, probe = m + n * .4f;
+            if (!own(m) || L.houses.distance(probe.x, probe.z, .3f) < .2f) continue;
+            const float y = ground(probe) + .35f + .7f * ((k >> 8 & 15) / 15.f);
+            const V3 a = m - t * (wide * .5f) + V3{0, y, 0}, r = m + t * (wide * .5f) + V3{0, y, 0}, up{0, high, 0};
+            const int number = (int)(k >> 12 & 31), column = number % 4, row = number / 4; // see tools/build_tags.py
+            static const uint8_t WHITE[4] = {255, 255, 255, 255};
+            qd(c.rail, a, r, r + up, a + up, WHITE, column * .25f, (row + 1) * .125f, (column + 1) * .25f, row * .125f, (float)kTag);
+        }
+    }
 }
 } // namespace gr

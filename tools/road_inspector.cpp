@@ -874,7 +874,7 @@ int main(int count, char** a) {
         return 2;
     }
     Inspector p;
-    bool squares = true, grid = false, houses = false;
+    bool squares = true, grid = false, houses = false, things = false;
     double look[3] = {0, 0, 0};
     std::string stations;
     for (int i = 3; i < count; i++) {
@@ -886,6 +886,7 @@ int main(int count, char** a) {
         else if (s == "-p" && i + 1 < count) stations = a[++i];
         else if (s == "-g") grid = true;
         else if (s == "-h") houses = true;
+        else if (s == "-i") things = true; // with -d: what stands there
         else if (s == "-d" && i + 3 < count) look[0] = atof(a[i + 1]), look[1] = atof(a[i + 2]), look[2] = atof(a[i + 3]), i += 3;
     }
     if (stations.empty() && look[2] <= 0) { // nobody wants to find out after half an hour that the report cannot be written
@@ -912,6 +913,16 @@ int main(int count, char** a) {
         }
         p.core.set_venues(b);
         printf("%zu dealers and workshops\n", p.core.venues.size());
+    }
+    if (things && look[2] > 0) {
+        for (int j = (int)std::floor((look[1] - look[2]) / 256); j <= (int)std::floor((look[1] + look[2]) / 256); j++)
+            for (int i = (int)std::floor((look[0] - look[2]) / 256); i <= (int)std::floor((look[0] + look[2]) / 256); i++) {
+                const auto c = p.core.build(0, i, j, 7);
+                for (const auto& [kind, group] : c->inst)
+                    for (size_t t = 0; t + 15 < group.t.size(); t += 16) printf("%d %.1f %.1f %.1f\n", kind, c->ox + (double)group.t[t + 3], c->oz + (double)group.t[t + 11], group.t[t + 7]);
+                for (const Cell::Lab& l : c->labs) printf("label %d %.1f %.1f %.1f %s\n", l.kind, c->ox + (double)l.p.x, c->oz + (double)l.p.z, l.p.y, l.name < p.names.size() ? p.names[l.name].c_str() : "");
+            }
+        return 0;
     }
     if (stations == "venues") { // is every lot of a dealer or workshop free and level, and can a car drive in from the road?
         std::atomic<size_t> next{0};

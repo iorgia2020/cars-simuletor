@@ -1453,17 +1453,33 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
         const float t = (b - 1) * 3.14159265f / 60;
         return p.x * std::cos(t) + p.z * std::sin(t);
     };
+    std::vector<int8_t> between(athens ? N * N : 0, -1); // streets for people on foot are paved from house to house
+    auto footway = [&](int k) {
+        const int e = L.ne[k];
+        if (!athens || e < 0 || E[e].cls != PEDES || E[e].fl & F_UNPAVED || L.sd[k] > 6 || (!L.cover.empty() && L.cover[k])) return false;
+        if (between[k] < 0) {
+            const V3 p = pos(k);
+            between[k] = L.houses.distance(p.x, p.z, 7) < 7;
+        }
+        return between[k] > 0;
+    };
     auto gval = [&](int k, float* o) {
         int e = L.ne[k];
         o[0] = std::min(L.sd[k], 60.f);
         o[1] = e >= 0 ? walk(E[e], L.lat[k]) : 0;
         if (const int v = L.cover.empty() ? 0 : L.cover[k]; v >= 14 && v != 17 && v != 18 && v != 19 && v != 21) o[1] = 40.f + 10 * (v <= 16 ? v - 14 : v - 19); // 40 slabs 50 marble 60 cobbles 70 courts 80 tennis
+        if (footway(k)) o[1] = 40;
         if (int between = e >= 0 && L.sd[k] < 9 ? median(E[e], L.lat[k]) : 0) o[1] = between == 1 ? (athens ? 1.6f : 3.f) : -2.f; // slabs, or earth and plants inside a kerb
         o[2] = e >= 0 && E[e].fl & F_URBAN ? 1.f : 0.f;
     };
+    if (athens) { // nothing grows there
+        if (c.cover.empty()) c.cover.assign(N * N, 0);
+        for (int k = 0; k < N * N; k++)
+            if (footway(k)) c.cover[k] = 14;
+    }
     auto gcol = [&](int k, float town, uint8_t* q) { // colour.b: paved, colour.a: 60 beaten earth, 140 park, 255 lawn; the kind of the pavement is in its width
         const int v = L.cover.empty() ? 0 : L.cover[k];
-        q[0] = (uint8_t)(town * 255), q[1] = city, q[2] = v >= 14 && v <= 16 ? 255 : (v >= 22 ? 255 : 0), q[3] = v == 17 || v == 21 ? 255 : (v == 19 ? 140 : (v == 18 ? 60 : 0));
+        q[0] = (uint8_t)(town * 255), q[1] = city, q[2] = (v >= 14 && v <= 16) || v >= 22 || footway(k) ? 255 : 0, q[3] = v == 17 || v == 21 ? 255 : (v == 19 ? 140 : (v == 18 ? 60 : 0));
     };
     auto gvert = [&](int k) {
         if (b.gv[k] < 0) {
@@ -1837,7 +1853,7 @@ void furniture(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>
                 V3 t{l.n[q].z * sg, 0, -l.n[q].x * sg};
                 inst(c, I_CURVE, p, std::atan2(t.x, t.z), 1, 1, 1, out * sg);
             }
-        if (!lod && urb && e.cls <= RESID && e.len_ > 14) {
+        if (!lod && urb && e.cls <= RESID && e.len_ > 14 && !hanging_lamps(c, core, e)) {
             float gap = e.cls <= SECONDARY ? 30.f : 36.f;
             float ph = 7 + (hash(e.id) & 7);
             int k = 0;
@@ -1912,6 +1928,7 @@ std::shared_ptr<Cell> Core::build(int lod, int ci, int cj, int flags) const {
         if (flags & 2) scatter(c, this, L, E, lod);
         if (flags & 4) points(c, this, L, E, lod);
         if (flags & 4) lines(c, this, L, E, lod);
+        if (!lod && (flags & 4)) street_life(c, this, L, E);
         landmarks(c);
         if (lod <= 1) clear_venues(c, L);
         clear_sites(c, this);

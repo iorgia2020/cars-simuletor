@@ -9,7 +9,7 @@ namespace {
 // The numbers of tools/build_props.py and shaders/prop.hlsl
 enum Material { kSteel = 0, kPaint = 1, kSign = 7, kBoard = 13, kLitBoard = 14, kLed = 15 };
 // The kinds of src/world/map/Planting.cpp
-enum Kind { kFuel = 10, kParking, kHotel, kFood, kMarket, kPharmacy, kDealer, kWorkshop, kTown, kDirection, kPort = 21, kBeach, kSight, kFuelSign = 90 };
+enum Kind { kFuel = 10, kParking, kHotel, kFood, kMarket, kPharmacy, kDealer, kWorkshop, kTown, kDirection, kPort = 21, kBeach, kSight, kStreet = 31, kFuelSign = 90 };
 
 constexpr Vec3 kWhite{0.80f, 0.80f, 0.79f}, kBlack{0.012f, 0.012f, 0.013f}, kYellow{0.90f, 0.60f, 0.03f}, kBlue{0.006f, 0.048f, 0.21f}, kGreen{0.0f, 0.105f, 0.045f}, kBrown{0.115f, 0.042f, 0.014f},
     kGrey{0.27f, 0.28f, 0.29f}, kZinc{0.50f, 0.52f, 0.53f};
@@ -23,6 +23,24 @@ std::vector<uint32_t> decode(const std::string& s) { // UTF-8
         for (int k = 1; k < n && i + size_t(k) < s.size(); k++) v = v << 6 | (uint8_t(s[i + size_t(k)]) & 0x3Fu);
         out.push_back(v);
         i += size_t(n);
+    }
+    return out;
+}
+
+std::string capitals(const std::string& s) { // of Greek and Latin letters, without accents
+    static const std::pair<const char*, const char*> greek[] = {{"ά", "Α"}, {"έ", "Ε"}, {"ή", "Η"}, {"ί", "Ι"}, {"ό", "Ο"}, {"ύ", "Υ"}, {"ώ", "Ω"}, {"ϊ", "Ϊ"}, {"ϋ", "Ϋ"}, {"ΐ", "Ϊ"}, {"ΰ", "Ϋ"}, {"ς", "Σ"}, {"Ά", "Α"}, {"Έ", "Ε"}, {"Ή", "Η"}, {"Ί", "Ι"}, {"Ό", "Ο"}, {"Ύ", "Υ"}, {"Ώ", "Ω"},
+        {"α", "Α"}, {"β", "Β"}, {"γ", "Γ"}, {"δ", "Δ"}, {"ε", "Ε"}, {"ζ", "Ζ"}, {"η", "Η"}, {"θ", "Θ"}, {"ι", "Ι"}, {"κ", "Κ"}, {"λ", "Λ"}, {"μ", "Μ"}, {"ν", "Ν"}, {"ξ", "Ξ"}, {"ο", "Ο"}, {"π", "Π"}, {"ρ", "Ρ"}, {"σ", "Σ"}, {"τ", "Τ"}, {"υ", "Υ"}, {"φ", "Φ"}, {"χ", "Χ"}, {"ψ", "Ψ"}, {"ω", "Ω"}};
+    std::string out;
+    for (size_t i = 0; i < s.size();) {
+        if (uint8_t(s[i]) < 0x80) {
+            out += char(std::toupper(uint8_t(s[i++])));
+            continue;
+        }
+        const size_t n = uint8_t(s[i]) < 0xE0 ? 2 : (uint8_t(s[i]) < 0xF0 ? 3 : 4);
+        std::string c = s.substr(i, n);
+        for (const auto& g : greek)
+            if (c == g.first) c = g.second;
+        out += c, i += n;
     }
     return out;
 }
@@ -298,6 +316,24 @@ void buildSigns(gr::Cell2& cell, const SignFont& font, const std::function<std::
             } else {
                 p.write(greek, 0, bottom + high * 0.60f, on, size, 0.5f, ink, narrow);
                 p.write(latin, 0, bottom + high * 0.18f, on, small, 0.5f, ink2, narrow);
+            }
+        } else if (l.kind == kStreet) { // the blue plates with the name of the street, on a thin black post
+            if (size_t cut = name.find('\n'); cut != std::string::npos) name.resize(cut);
+            if (name.empty()) continue;
+            const bool avenue = name.rfind("Λεωφόρος ", 0) == 0;
+            if (avenue) name = name.substr(std::string("Λεωφόρος ").size());
+            const std::string big = capitals(name), small = avenue ? "ΛΕΩΦΟΡΟΣ" : "ΟΔΟΣ";
+            const float size = 0.115f, w0 = p.width(big, size), narrow = std::clamp(1.05f / std::max(w0, 0.1f), 0.55f, 1.0f), w = std::max(w0 * narrow + 0.12f, 0.55f), high = 0.25f;
+            p.stand(q, l.yaw);
+            p.pole(-w * 0.5f - 0.03f, 0, 2.95f, 0.030f);
+            for (int side = 0; side < 2; side++) {
+                p.stand(q, l.yaw + (side ? kPi : 0.0f));
+                const float x = 0;
+                Outline o = rounded(w, high, 0.01f, 1);
+                p.face(o, x, 2.78f, 0.010f, {0.008f, 0.105f, 0.36f}, kPaint, 0.35f);
+                p.edge(o, x, 2.78f, 0, 0.010f, kGrey, kPaint, 0.4f);
+                p.write(small, x - w * 0.5f + 0.06f, 2.835f, 0.012f, 0.050f, 0, kWhite);
+                p.write(big, x - w * 0.5f + 0.06f, 2.69f, 0.012f, size, 0, kWhite, narrow);
             }
         } else if (l.kind == kParking) {
             p.stand(q, l.yaw);

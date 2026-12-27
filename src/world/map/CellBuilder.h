@@ -57,7 +57,14 @@ enum {
     I_WHEAT,
     I_POPLAR,
     I_TAMARISK,
-    I_BOX = 80
+    I_BOX = 80,
+    I_BOLLARD = 90, // see Athens.cpp and PropSystem::slot
+    I_CABINET,
+    I_PLANTER,
+    I_CAFE,
+    I_LITTER,
+    I_HANGLAMP,
+    I_STATUE
 };
 
 struct Cell2 : Cell {
@@ -229,7 +236,9 @@ void clear_sites(Cell2& c, const Core* core);
 void median_kerbs(Cell2& c, const Lat& L, const std::vector<Edge>& E); // between two carriageways that are close to each other
 void sports(Cell2& c, const Lat& L); // lines, goals and baskets
 void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E); // railings, trolley wires, harbours
+void street_life(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E);
 bool old_lamps(const Cell2& c, const Edge& e);
+bool hanging_lamps(const Cell2& c, const Core* core, const Edge& e); // they hang from cables across the street
 void lines(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E, int lod); // walls, fences, steps
 void find_stations(const Core* core, Lat& L, const std::vector<Edge>& E, int size);
 void landmarks(Cell2& c);

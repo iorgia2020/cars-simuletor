@@ -255,7 +255,8 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
             const uint32_t street = core->ename.size() > e.id && core->ename[e.id] != 0xffffffffu ? core->ename[e.id] * 2654435761u : es; // all pieces of a street alike
             bool tr = (hash(street) & 15) < (sty == 2 || sty == 3 ? 1u : (sty == 1 ? (e.cls <= TERTIARY ? 13u : 9u) : (e.cls <= TERTIARY ? 10u : 4u)));
             float grown = 1;
-            const int kd0 = street_tree(street, sty, e.p.front().y, grown);
+            int kd0 = street_tree(street, sty, e.p.front().y, grown);
+            if (sty == 1 && e.cls == RESID && kd0 != I_CITRUS && (hash(street ^ 0x51) & 3) < (kd0 == I_PLANE ? 4u : 2u)) kd0 = I_CITRUS, grown = .78f; // the bitter oranges of Athens
             for (int side = -1; side <= 1; side += 2) {
                 size_t i = 0;
                 bool pk = parking(e) & (side > 0 ? 1 : 2);
@@ -288,7 +289,7 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                             add_inst(c, I_BIN, q, std::atan2(-nn.x * side, -nn.z * side) + turn, 1, 1, 1, blue ? .012f : .016f, blue ? .060f : .105f, blue ? .230f : .040f);
                         }
                     }
-                    if (pk && room > 2.55f && (h >> 12 & 7) < 5 && s > away && s < e.len_ - away) {
+                    if (pk && room > 2.55f && (h >> 12 & 7) < (sty == 1 ? 7u : 5u) && s > away && s < e.len_ - away) {
                         V3 q = p + nn * (side * (e.hw - .98f));
                         if (q.x < 0 || q.z < 0 || q.x >= c.size || q.z >= c.size || L.bil(L.jn, q.x, q.z) > .02f) continue;
                         if (std::fabs(L.bil(L.sd, q.x, q.z) + 1.f) > .5f) continue;

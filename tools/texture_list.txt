@@ -106,3 +106,4 @@ person_saleswoman_hair_a cutout 1024 person_saleswoman_hair_a.png
 places_a colour 2048 places_a.png
 murals_a colour 4096 murals_a.png
 tune_cards colour 4096 tune_cards.png
+tags_a cutout 2048 tags_a.png

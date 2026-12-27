@@ -2,7 +2,7 @@
 #include "envlight.hlsli"
 #include "world.hlsli"
 
-static const int kSteel = 0, kConcrete = 1, kKerb = 2, kTunnel = 3, kPainted = 4, kLamp = 5, kBars = 6, kPanes = 7, kAwning = 8, kBeam = 9, kFarBeam = 10, kDryStone = 11, kStoneWall = 12, kWire = 13, kPath = 14, kEarthPath = 15, kCityRail = 16, kIsland = 17, kCable = 18; // written in src/world/map
+static const int kSteel = 0, kConcrete = 1, kKerb = 2, kTunnel = 3, kPainted = 4, kLamp = 5, kBars = 6, kPanes = 7, kAwning = 8, kBeam = 9, kFarBeam = 10, kDryStone = 11, kStoneWall = 12, kWire = 13, kPath = 14, kEarthPath = 15, kCityRail = 16, kIsland = 17, kCable = 18, kTag = 19; // written in src/world/map
 
 float2 wallPlace(float3 p, float3 n) { return abs(n.y) > 0.6 ? p.xz * float2(1, -1) : float2(p.x * -n.z + p.z * n.x, p.y); }
 
@@ -65,7 +65,7 @@ GBuffer ps(WorldVertex i) {
     int kind = int(i.uv.z + 0.5);
     float3 eye = normalize(vEye - i.world), n = normalize(i.normal), paint = i.colour.rgb * i.colour.rgb, place = i.world - draw.offset;
     if (dot(n, eye) < 0) n = -n; // thin things are seen from both sides
-    float2 at = kind == kTunnel || kind == kBars || kind == kPanes || kind == kAwning || kind == kBeam || kind == kFarBeam || kind == kWire || kind == kCityRail || kind == kIsland || kind == kCable ? i.uv.xy : wallPlace(place, n);
+    float2 at = kind == kTunnel || kind == kBars || kind == kPanes || kind == kAwning || kind == kBeam || kind == kFarBeam || kind == kWire || kind == kCityRail || kind == kIsland || kind == kCable || kind == kTag ? i.uv.xy : wallPlace(place, n);
     Spot q = spotOn(at, 0);
     bool bumps = q.pixel < 0.045;
     float4 wide = pattern(q, 13), middle = pattern(q, 3.1);
@@ -174,6 +174,11 @@ GBuffer ps(WorldVertex i) {
         cut = away_ > 0.5 * max(0.016, min(q.pixel * 1.1, 0.09)) || noise < smoothstep(0.05, 0.16, q.pixel);
         l.colour = paint;
         l.roughness = 0.5;
+    } else if (kind == kTag) { // a name on a wall, see tools/build_tags.py
+        float4 c = gTex[tex(T_TAGS)].SampleGrad(sWrap, i.uv.xy, ddx(i.uv.xy), ddy(i.uv.xy));
+        cut = c.a < 0.12 + 0.76 * noise;
+        l.colour = c.rgb * (0.8 + 0.3 * middle.r);
+        l.roughness = 0.62;
     } else if (kind == kIsland) { // between two carriageways: tiles, and a striped kerb on the side of the traffic
         l = lay(T_CONCRETE, T_CONCRETE_N, q, 1.6, bumps);
         float3 grain = lerp(1, l.colour / mean_concrete_a, 0.6);
@@ -241,7 +246,7 @@ void psShadow(float4 position : SV_Position, float2 at : PLACE, nointerpolation 
         if (railing(at, look.y, max(w.x, w.y), bend) < 0.4 + 0.2 * ditherNoise(position.xy)) discard;
     } else if (int(look.x + 0.5) == kCityRail) {
         if (cityRail(at, max(w.x, w.y), bend) < 0.4 + 0.2 * ditherNoise(position.xy)) discard;
-    } else if (int(look.x + 0.5) == kCable) {
+    } else if (int(look.x + 0.5) == kCable || int(look.x + 0.5) == kTag) {
         discard;
     } else if (int(look.x + 0.5) == kWire) {
         if (ditherNoise(position.xy) > 0.10) discard;
@@ -260,7 +265,7 @@ float4 psLit(WorldVertex i) : SV_Target {
     float3 n = normalize(i.normal), c = i.colour.rgb * i.colour.rgb * 0.7;
     if (dot(n, vEye - i.world) < 0) n = -n;
     if (kind == kPanes) c = 0.12;
-    if (kind == kWire || kind == kCable) discard;
+    if (kind == kWire || kind == kCable || kind == kTag) discard;
     if (kind == kIsland) c = float3(0.32, 0.17, 0.17);
     if (kind == kLamp) return float4(float3(1.0, 0.72, 0.40) * 5, 1);
     float2 bend;

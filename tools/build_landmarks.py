@@ -155,6 +155,23 @@ def look(tags, care, thin=True):
     return wall, roof
 
 
+PLAIN = {'yes', 'residential', 'commercial', 'house', 'apartments', 'hotel', 'retail', 'public', 'office', 'school', 'civic', 'hospital', 'government'}
+
+
+def ordinary(S, key):
+    """Boxes without colours and roofs: the map builder draws such a house better, with its windows and balconies"""
+    if key[1] < 0:
+        return False
+    t, parts = S.A[key[1]][2], [S.A[i][2] for i in S.groups[key]]
+    if t.get('building') not in PLAIN or care_of(t.get('name', '')):
+        return False
+    if all((number(p.get('min_height')) or number(p.get('building:min_level')) * 3.2) > 3 for p in parts):
+        return True  # only the upper floors are mapped: they would hang in the air
+    if any(k in t for k in ('historic', 'heritage', 'man_made', 'wikidata', 'wikipedia')) or t.get('tourism', 'hotel') != 'hotel' or t.get('amenity', 'school') != 'school':
+        return False
+    return not any(p.get('roof:shape', 'flat') != 'flat' or p.get('building:part') == 'column' or any('colour' in k or 'material' in k for k in p) for p in parts)
+
+
 def care_of(name):
     for k, v in CARE.items():
         if name and k in name:
@@ -489,6 +506,8 @@ if __name__ == '__main__':
         sys.exit()
     models = [finished(S, m) for m in own_models(S)]
     for key in S.groups:
+        if ordinary(S, key):
+            continue
         m = from_parts(S, key)
         if m and len(m['lods'][0][0]) and (m['parts'] > 1 or m['name']):
             if m['name'] == 'Παρθενών':

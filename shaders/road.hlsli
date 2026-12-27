@@ -114,7 +114,9 @@ Surface roadSurface(WorldVertex i) {
             float laneWidth = 2.4 + 0.1 * (code >> 4), from = -halfWidth + 0.27 * (code & 15), to = halfWidth - 0.27 * fmod(floor(i.colour.r * 255 + 0.5), 85);
             float x = side - from, centre = (floor(x / laneWidth) + 0.5) * laneWidth, used = (code >> 4) < 15 && side > from && side < to ? 1 : 0;
             float path = used * smoothstep(0.46, 0.08, abs(abs(x - centre) - 0.78)), oil = used * smoothstep(0.45, 0.05, abs(x - centre));
-            l.colour *= 1 - 0.15 * path * away * (0.7 + 0.6 * middle.r);
+            if (along >= 0 && halfWidth < 5.3) { // narrow streets of towns: the paths of the wheels are swept and pale, between them it is dark and rough
+                l.colour *= 1 + 0.30 * path * away * (0.6 + 0.6 * middle.r) - 0.20 * oil * away * (0.6 + 0.7 * fine.r);
+            } else l.colour *= 1 - 0.15 * path * away * (0.7 + 0.6 * middle.r);
             l.colour *= 1 - 0.10 * oil * away * (0.5 + 0.9 * fine.r);
             l.roughness -= 0.10 * path * away;
             if (halfWidth < 5 && halfWidth > 2.2) { // where the two strips of asphalt meet

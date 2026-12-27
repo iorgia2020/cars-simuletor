@@ -9,7 +9,8 @@
 namespace gcs {
 
 namespace {
-constexpr int kKinds = 40, kCarNumbers = 64; // materials from this number on belong to the cars
+constexpr int kMore = 90, kLast = 99, kKinds = 40 + kLast - kMore + 1, // things up to 39 and those from 90 on; the numbers between them are plants
+     kCarNumbers = 64; // materials from this number on belong to the cars
 enum : uint32_t { kIsCar = 1 };
 constexpr uint32_t kIsMoving = 2; // its numbers are in the lists of the frame
 
@@ -30,7 +31,8 @@ struct PropSystem::DrawConstants { // must match struct PropDraw in shaders/prop
 };
 
 bool PropSystem::isParked(int kind) { return kind == gr::I_PARKED || kind == 30 || kind == 31; }
-bool PropSystem::isProp(int kind) { return kind >= gr::I_LAMP && kind < kKinds; }
+bool PropSystem::isProp(int kind) { return (kind >= gr::I_LAMP && kind < 40) || (kind >= kMore && kind <= kLast); }
+static size_t slot(int kind) { return size_t(kind >= kMore ? kind - kMore + 40 : kind); }
 
 int PropSystem::signal(double time, float way) {
     double t = std::fmod(time + (way > 0.5f ? 0.0 : kSignalCycle * 0.5), kSignalCycle);
@@ -55,6 +57,12 @@ void PropSystem::addSolids(const InstanceGroup& g, std::vector<Vec3>& out) const
     static const std::map<int, std::vector<Block>> blocks = {
         {gr::I_LAMP, {{{0, 3, 0}, {0.13f, 6, 0.13f}}}},
         {gr::I_LAMP_BIG, {{{0, 4, 0}, {0.17f, 8, 0.17f}}}},
+        {gr::I_BOLLARD, {{{0, 0.45f, 0}, {0.12f, 0.9f, 0.12f}}}},
+        {gr::I_CABINET, {{{0, 0.65f, 0}, {1.1f, 1.3f, 0.46f}}}},
+        {gr::I_PLANTER, {{{0, 0.3f, 0}, {1.05f, 0.6f, 0.45f}}}},
+        {gr::I_CAFE, {{{0, 0.4f, 0}, {0.7f, 0.8f, 0.7f}}}},
+        {gr::I_LITTER, {{{0, 0.45f, 0}, {0.40f, 0.9f, 0.40f}}}},
+        {gr::I_STATUE, {{{0, 1.2f, 0}, {1.5f, 2.4f, 1.5f}}}},
         {gr::I_LANTERN, {{{0, 1.8f, 0}, {0.36f, 3.6f, 0.36f}}}},
         {gr::I_TROLLEY, {{{0, 3, 0}, {0.28f, 6, 0.28f}}}},
         {gr::I_SIGNAL, {{{0, 1.6f, 0}, {0.12f, 3.2f, 0.12f}}}},
@@ -107,7 +115,7 @@ void PropSystem::addSolids(const InstanceGroup& g, std::vector<Vec3>& out) const
                 q[k] = {m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3], m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7], m[8] * p.x + m[9] * p.y + m[10] * p.z + m[11]};
             }
             for (int f = 0; f < 6; f++) {
-                if (g.kind >= gr::I_OLIVE && (f == 2 || f == 3)) continue; // a trunk needs no lower and upper side
+                if (g.kind >= gr::I_OLIVE && g.kind < kMore && (f == 2 || f == 3)) continue; // a trunk needs no lower and upper side
                 const uint8_t* c = faces[f];
                 out.insert(out.end(), {q[c[0]], q[c[1]], q[c[2]], q[c[0]], q[c[2]], q[c[3]]});
             }
@@ -116,7 +124,7 @@ void PropSystem::addSolids(const InstanceGroup& g, std::vector<Vec3>& out) const
 }
 
 PropSystem::Thing* PropSystem::thing(int kind, int variant) {
-    size_t i = isParked(kind) ? size_t(kKinds) + size_t(variant) : size_t(kind);
+    size_t i = isParked(kind) ? size_t(kKinds) + size_t(variant) : slot(kind);
     return i < m_things.size() && m_things[i].levels ? &m_things[i] : nullptr;
 }
 
@@ -176,13 +184,13 @@ void PropSystem::init(Device& device, GraphicsPipeline& pipelines, AssetManager&
     for (const Model* source : {m_propSource.get(), m_carSource.get()})
         for (const ModelPart& p : source->parts) {
             bool car = source == m_carSource.get();
-            Thing& t = m_things[size_t(p.extra[0]) + (car ? size_t(kKinds) : 0)];
+            Thing& t = m_things[car ? size_t(p.extra[0]) + size_t(kKinds) : slot(int(p.extra[0]))];
             if (car) t.car = int(p.extra[0]);
             t.levels = std::max(t.levels, int(p.extra[1]) + 1);
             if (p.extra[1] > 0 || p.extra[2] > 0) continue;
             t.middle = (p.lo + p.hi) * 0.5f;
             t.radius = length(p.hi - p.lo) * 0.5f;
-            t.height = p.hi.y;
+            t.height = std::max(p.hi.y, p.hi.y - p.lo.y); // the lamps on cables hang below their place
             t.wide = std::max(p.hi.x - p.lo.x, p.hi.z - p.lo.z);
         }
 
@@ -240,7 +248,7 @@ void PropSystem::beginFrame(GeometryPool& geometry) {
         if (!*source) continue;
         const Model& m = **source;
         for (const ModelPart& p : m.parts) {
-            Thing& t = m_things[size_t(p.extra[0]) + (source == &m_carSource ? size_t(kKinds) : 0)];
+            Thing& t = m_things[source == &m_carSource ? size_t(p.extra[0]) + size_t(kKinds) : slot(int(p.extra[0]))];
             (p.extra[2] > 0 ? t.glass : t.mesh)[int(p.extra[1])] = geometry.add(&m.vertices[p.firstVertex], p.vertexCount, &m.indices[p.firstIndex], p.indexCount);
         }
         source->reset();

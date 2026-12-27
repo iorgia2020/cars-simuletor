@@ -14,7 +14,7 @@ from meshkit import Mesh, disc, polygon, rounded, turn  # noqa: E402
 # must match shaders/prop.hlsl
 STEEL, PAINT, CONCRETE, WOOD, PANE, LAMP, SIGNAL, SIGN, SPEED, CURVE, FAN, ABSORBER, DARKGLASS, BOARD, LITBOARD, LED, OWN, BLADE, BAR, LANE = range(20)
 # must match enum in src/world/map/CellBuilder.h
-KIND = dict(lamp=1, lamp_big=2, signal=3, stop=4, yield_=5, bus=6, pylon=7, solar=8, tank=9, antenna=10, limit=11, curve=12, bench=13, bin=14, shrine=15, kiosk=17, km=19, lantern=20, trolley=21, fishboat=22, yacht=23, ac=24, sailboat=25, fuel=26, totem=27, wind=28, lighthouse=29, toll_booth=32, toll_arm=33, toll_cushion=34, toll_light=35, rio1=36, rio2=37, rio3=38, rio4=39)
+KIND = dict(lamp=1, lamp_big=2, signal=3, stop=4, yield_=5, bus=6, pylon=7, solar=8, tank=9, antenna=10, limit=11, curve=12, bench=13, bin=14, shrine=15, kiosk=17, km=19, lantern=20, trolley=21, fishboat=22, yacht=23, ac=24, sailboat=25, fuel=26, totem=27, wind=28, lighthouse=29, toll_booth=32, toll_arm=33, toll_cushion=34, toll_light=35, rio1=36, rio2=37, rio3=38, rio4=39, bollard=90, cabinet=91, planter=92, cafe=93, litter=94, hanglamp=95, statue=96)
 GALV, BLACK, WHITE, DARK, GREY = (0.52, 0.54, 0.55), (0.018, 0.019, 0.02), (0.74, 0.74, 0.72), (0.055, 0.06, 0.065), (0.30, 0.31, 0.32)
 CELL = dict(stop=0, right=1, left=2, yield_=3, bus=4, crossing=5, parking=6, no_parking=7, no_entry=8, one_way=9, roundabout=10, kiosk=11, poster=12)
 
@@ -823,12 +823,137 @@ def sailboat(d):  # 12 m, the sails are down
     return m
 
 
+def bollard(d):
+    m = Mesh()
+    s = pick(d, 16, 9, 6)
+    m.lathe([(0.075, 0), (0.075, 0.03), (0.057, 0.035), (0.057, 0.88), (0.050, 0.905), (0, 0.915)], GREEN, PAINT, s, extra=0.45)
+    if d < 2:
+        m.tube([(0, 0.76, 0), (0, 0.81, 0)], 0.0585, (0.62, 0.42, 0.02), PAINT, s, extra=0.4)
+        for y in (0.835, 0.86):
+            m.tube([(0, y, 0), (0, y + 0.008, 0)], 0.0585, (0.6, 0.6, 0.58), PAINT, s, extra=0.4)
+    return m
+
+
+def cabinet(d):  # telephone and electricity; the doors look to +z
+    m, grey = Mesh(), (0.40, 0.41, 0.40)
+    b = 0.012 if d == 0 else 0
+    m.box((0, 0.10, 0), (1.10, 0.20, 0.46), (0.36, 0.35, 0.32), CONCRETE, b)
+    m.box((0, 0.70, 0), (1.00, 1.00, 0.38), grey, PAINT, b, extra=0.55)
+    m.loft([np.array([(-0.54, 1.20, z), (0.54, 1.20, z), (0.54, 1.24, z), (0.54 - abs(z) * 0, 1.24 + 0.09 * (1 - abs(z) / 0.23), z), (-0.54, 1.24 + 0.09 * (1 - abs(z) / 0.23), z), (-0.54, 1.24, z)]) for z in (-0.23, 0.0, 0.23)], grey, PAINT, extra=0.55, smooth=False)
+    if d < 2:
+        m.box((0, 0.70, 0.192), (0.012, 0.92, 0.006), DARK, PAINT, extra=0.6)
+        for x in (-0.07, 0.07):
+            m.box((x, 0.72, 0.198), (0.03, 0.09, 0.018), DARK, STEEL)
+        if d == 0:
+            rng = np.random.default_rng(4)
+            for k in range(6):  # torn posters
+                m.box((rng.uniform(-0.4, 0.4), rng.uniform(0.45, 1.0), 0.1935), (rng.uniform(0.08, 0.22), rng.uniform(0.10, 0.28), 0.004), [(0.6, 0.6, 0.57), (0.5, 0.45, 0.25), (0.25, 0.32, 0.45)][k % 3], PAINT, extra=0.8)
+    return m
+
+
+def leaves(m, d, middle, size, number, seed):  # a bush cut short: small plates on a round body
+    rng = np.random.default_rng(seed)
+    n = pick(d, number, number // 4, 0)
+    body = [(max(np.sin(a), 0.0) * 0.86, -np.cos(a) * 0.86) for a in np.linspace(0.05, np.pi - 0.05, pick(d, 9, 6, 4))]
+    m.lathe([(r * size[0], y * size[1]) for r, y in body], (0.022, 0.050, 0.016), PAINT, pick(d, 14, 8, 6), middle, extra=0.95)
+    for k in range(n):
+        v = unit_(rng.normal(size=3))
+        p = np.array(middle) + v * size * rng.uniform(0.84, 1.06)
+        t = unit_(np.cross(v, rng.normal(size=3)))
+        w, c = rng.uniform(0.035, 0.06), rng.uniform(0.7, 1.5)
+        q = np.vstack([p - t * w, p + np.cross(v, t) * w * 0.55, p + t * w, p - np.cross(v, t) * w * 0.55])
+        tri = [[0, 1, 2], [0, 2, 3]]
+        if np.dot(np.cross(q[1] - q[0], q[2] - q[0]), v) < 0:
+            tri = [x[::-1] for x in tri]
+        m.put(q, unit_(v + rng.normal(size=3) * 0.35), tri, np.array((0.035, 0.085, 0.022)) * c, PAINT, None, 0.75)
+
+
+def planter(d):
+    m, wood = Mesh(), (0.16, 0.19, 0.22)
+    for k in range(pick(d, 4, 4, 1)):
+        h = 0.115 if d < 2 else 0.46
+        m.box((0, 0.10 + (k * 0.118 if d < 2 else 0.18), 0), (1.02, h, 0.42), wood, PAINT, 0.006 if d == 0 else 0, extra=0.7)
+    m.box((0, 0.54, 0), (1.08, 0.03, 0.48), wood, PAINT, extra=0.7)
+    for x in (-0.24, 0.24):
+        leaves(m, d, (x, 0.74, 0), np.array((0.34, 0.27, 0.27)), 260, int(x * 100) + 50)
+    return m
+
+
+def cafe(d):  # a round table with four chairs of wire and a closed parasol
+    m, iron, green = Mesh(), (0.02, 0.022, 0.024), (0.30, 0.46, 0.05)
+    s = pick(d, 28, 14, 8)
+    m.tube([(0, 0.725, 0), (0, 0.75, 0)], 0.36, green, PAINT, s, extra=0.35)
+    m.tube([(0, 0.03, 0), (0, 0.725, 0)], 0.030, GALV, STEEL, pick(d, 10, 6, 4))
+    m.tube([(0, 0, 0), (0, 0.03, 0)], 0.21, iron, PAINT, s, extra=0.5)
+    for k in range(4):
+        a = k * np.pi / 2 + 0.55
+        r, at = turn((0, 1, 0), np.degrees(-a) + 90), np.array((np.cos(a) * 0.74, 0, np.sin(a) * 0.74))
+        chair = Mesh()
+        w = pick(d, 0.008, 0.010, 0.014)
+        rim = lambda y, rx, rz, z0: [(np.sin(t) * rx, y + 0.02 * np.cos(t * 2), z0 + np.cos(t) * rz) for t in np.linspace(0, 2 * np.pi, pick(d, 22, 12, 7))]
+        chair.tube(rim(0.45, 0.23, 0.22, 0), w, iron, PAINT, pick(d, 6, 4, 3), extra=0.5)
+        back = [(np.sin(t) * 0.27, 0.62 + 0.20 * np.cos(t / 1.15) ** 2, 0.05 + np.cos(t) * 0.24) for t in np.linspace(-1.9, 1.9, pick(d, 18, 10, 6))]
+        chair.tube(back, w, iron, PAINT, pick(d, 6, 4, 3), extra=0.5)
+        for t in np.linspace(-1.7, 1.7, pick(d, 13, 7, 0)):  # wires from the back to the seat
+            chair.tube([(np.sin(t) * 0.27, 0.62 + 0.20 * np.cos(t / 1.15) ** 2, 0.05 + np.cos(t) * 0.24), (np.sin(t) * 0.22, 0.50, np.cos(t) * 0.21), (np.sin(t) * 0.08, 0.43, np.cos(t) * 0.08)], 0.0035, iron, PAINT, 3, extra=0.5)
+        chair.box((0, 0.44, 0), (0.30, 0.012, 0.30), iron, PAINT, extra=0.8)
+        for x in (-1, 1):
+            for z in (-1, 1):
+                chair.tube([(x * 0.12, 0.43, z * 0.12), (x * 0.21, 0, z * 0.21)], 0.011, (0.24, 0.13, 0.06), PAINT, pick(d, 6, 4, 3), extra=0.6)
+        m.add(chair, at, r)
+    x = 1.15
+    m.tube([(x, 0, 0), (x, 0.09, 0)], 0.27, (0.33, 0.32, 0.30), CONCRETE, s)
+    m.tube([(x, 0.05, 0), (x, 2.75, 0)], 0.022, GALV, STEEL, 8)
+    m.lathe([(0.03, 1.02), (0.10, 1.10), (0.125, 1.45), (0.10, 1.62), (0.13, 1.72), (0.115, 2.25), (0.05, 2.66), (0.015, 2.78)], (0.105, 0.10, 0.095), PAINT, pick(d, 12, 8, 5), (x, 0, 0), extra=0.95)
+    return m
+
+
+def litter(d):  # a round basket of slats on a foot
+    m, brown = Mesh(), (0.075, 0.050, 0.032)
+    m.tube([(0, 0, 0), (0, 0.10, 0)], 0.05, DARK, PAINT, 8, extra=0.5)
+    m.tube([(0, 0.10, 0), (0, 0.86, 0)], 0.165, (0.015, 0.016, 0.017), PAINT, pick(d, 16, 10, 7), extra=0.8)
+    for k in range(pick(d, 14, 10, 0)):
+        a = k * 2 * np.pi / pick(d, 14, 10)
+        m.box((np.cos(a) * 0.195, 0.50, np.sin(a) * 0.195), (0.016, 0.76, 0.060), brown, WOOD, 0.004 if d == 0 else 0, turn((0, 1, 0), -np.degrees(a)))
+    for y in (0.22, 0.80):
+        m.tube([(0, y, 0), (0, y + 0.025, 0)], 0.208, DARK, PAINT, pick(d, 18, 10, 7), extra=0.5)
+    return m
+
+
+def hanglamp(d):  # it hangs from a cable across the street; its top is at 0
+    m = Mesh()
+    s = pick(d, 18, 10, 6)
+    m.tube([(0, -0.16, 0), (0, 0, 0)], 0.016, DARK, STEEL, 6)
+    m.lathe([(0.0, -0.44), (0.185, -0.42), (0.195, -0.40), (0.15, -0.30), (0.10, -0.24), (0.085, -0.17), (0.03, -0.15), (0, -0.145)], (0.22, 0.23, 0.24), PAINT, s, extra=0.5)
+    m.lathe([(0, -0.485), (0.08, -0.47), (0.135, -0.425), (0.14, -0.42)], (0.85, 0.80, 0.66), LAMP, s)
+    return m
+
+
+def statue(d):  # a bust of bronze on a pedestal of marble
+    m, marble, bronze = Mesh(), (0.62, 0.61, 0.57), (0.050, 0.062, 0.048)
+    b = 0.02 if d == 0 else 0
+    m.box((0, 0.12, 0), (1.9, 0.24, 1.9), marble, PAINT, b, extra=0.6)
+    m.box((0, 0.34, 0), (1.45, 0.22, 1.45), marble, PAINT, b, extra=0.6)
+    m.box((0, 1.30, 0), (0.86, 1.72, 0.86), marble, PAINT, b, extra=0.55)
+    m.box((0, 2.21, 0), (1.05, 0.12, 1.05), marble, PAINT, b, extra=0.55)
+    m.box((0, 1.45, 0.434), (0.52, 0.34, 0.012), bronze, PAINT, extra=0.4)
+    s = pick(d, 24, 12, 7)
+    ring = lambda y, w, t, z=0.0: np.array([(np.cos(a) * w, y, z + np.sin(a) * t) for a in np.linspace(0, 2 * np.pi, s, endpoint=False)])
+    m.loft([ring(2.27, 0.20, 0.16), ring(2.36, 0.30, 0.19), ring(2.55, 0.37, 0.21), ring(2.70, 0.38, 0.19), ring(2.80, 0.27, 0.15), ring(2.86, 0.11, 0.11, 0.01), ring(2.95, 0.095, 0.10, 0.02), ring(2.99, 0.10, 0.12, 0.04),
+            ring(3.06, 0.125, 0.145, 0.05), ring(3.16, 0.135, 0.155, 0.045), ring(3.26, 0.13, 0.15, 0.03), ring(3.34, 0.09, 0.11, 0.02), ring(3.37, 0.03, 0.04, 0.02)], bronze, PAINT, extra=0.38)
+    if d < 2:
+        m.box((0, 3.13, 0.205), (0.035, 0.075, 0.05), bronze, PAINT, 0.01, extra=0.38)
+        for x in (-0.05, 0.05):
+            m.box((x, 3.19, 0.185), (0.055, 0.014, 0.03), bronze, PAINT, extra=0.38)
+    return m
+
+
 def unit_(v):
     return v / np.linalg.norm(v)
 
 
 PROPS = dict(lamp=lamp, lamp_big=lambda d: lamp(d, 8.6, 1.9, 0.098, 0.048, 0.72, 0.30), signal=signal, stop=stop, yield_=yield_, bus=bus, pylon=pylon, solar=solar, tank=tank, antenna=antenna, limit=limit,
-             curve=curve, bench=bench, bin=container, shrine=shrine, kiosk=kiosk, km=km, lantern=lantern, trolley=trolley, fishboat=fishboat, yacht=yacht, sailboat=sailboat, ac=ac, fuel=fuel, totem=totem, wind=wind, lighthouse=lighthouse,
+             curve=curve, bench=bench, bin=container, shrine=shrine, kiosk=kiosk, km=km, lantern=lantern, trolley=trolley, fishboat=fishboat, yacht=yacht, sailboat=sailboat, bollard=bollard, cabinet=cabinet, planter=planter, cafe=cafe, litter=litter, hanglamp=hanglamp, statue=statue, ac=ac, fuel=fuel, totem=totem, wind=wind, lighthouse=lighthouse,
              toll_booth=toll_booth, toll_arm=toll_arm, toll_cushion=toll_cushion, toll_light=toll_light,
              rio1=rio(0), rio2=rio(1), rio3=rio(2), rio4=rio(3))
 VERTEX = np.dtype([('p', '<f4', 3), ('n', '<i2', 2), ('c', 'u1', 4), ('uv', '<f4', 2), ('uv2', '<f4', 2)])
