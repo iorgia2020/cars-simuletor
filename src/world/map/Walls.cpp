@@ -74,6 +74,59 @@ struct Builder {
 };
 } // namespace
 
+void median_kerbs(Cell2& c, const Lat& L, const std::vector<Edge>& E) { // the grid of the ground is too coarse for islands of one to three metres: slabs with a kerb
+    static const uint8_t SLABS[4] = {206, 201, 190, 255};
+    const Builder q{c, L, 0};
+    auto divided = [](const Edge& e) { return e.fl & F_ONEWAY && e.cls != MOTORWAY && e.median && !(e.fl & (F_BRIDGE | F_TUNNEL)) && e.p.size() >= 2; };
+    auto between = [&](V3 p, V3 way, const Edge& own) { // metres from here to the border of the carriageway for the other direction
+        float gap = 99;
+        for (const Edge& o : E) {
+            if (&o == &own || !divided(o)) continue;
+            for (size_t i = 0; i + 1 < o.p.size(); i++) {
+                const V3 &a = o.p[i], &b = o.p[i + 1];
+                const float R = o.hw + 4.f, dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz;
+                if (l2 < 1e-4f || p.x < std::min(a.x, b.x) - R || p.x > std::max(a.x, b.x) + R || p.z < std::min(a.z, b.z) - R || p.z > std::max(a.z, b.z) + R) continue;
+                if ((dx * way.x + dz * way.z) * (o.fl & F_REVERSE ? -1.f : 1.f) > -.9f * std::sqrt(l2)) continue; // crosses, or goes the same way
+                const float t = clampf(((p.x - a.x) * dx + (p.z - a.z) * dz) / l2, 0, 1);
+                gap = std::min(gap, std::hypot(p.x - a.x - dx * t, p.z - a.z - dz * t) - o.hw);
+            }
+        }
+        return gap;
+    };
+    for (const Edge& e : E) {
+        if (!divided(e) || e.median == 3) continue;
+        const float side = e.fl & F_REVERSE ? 1.f : -1.f; // where the other carriageway is
+        bool before = false;
+        V3 last{};
+        float half = 0;
+        size_t i = 0;
+        const int pieces = std::max(1, (int)std::ceil(e.len_ / 2.2f)); // from one end to the other: the next road goes on with it
+        for (int k = 0; k <= pieces; k++) {
+            const float s = e.len_ * k / pieces;
+            while (i + 2 < e.p.size() && e.s[i + 1] < s) i++;
+            const V3 a = e.p[i], b = e.p[i + 1];
+            const float l = std::max(e.s[i + 1] - e.s[i], 1e-3f), t = (s - e.s[i]) / l;
+            const V3 d{(b.x - a.x) / l, 0, (b.z - a.z) / l}, right{-d.z, 0, d.x}, m = a + (b - a) * t, edge = m + right * (side * (e.half(s) + .02f));
+            bool ok = q.near(edge.x, edge.z);
+            float gap = 0;
+            V3 p = edge;
+            if (ok) gap = between(edge, d * (e.fl & F_REVERSE ? -1.f : 1.f), e), ok = gap > .45f && gap < 4.2f;
+            if (ok) {
+                p = edge + right * (side * gap * .25f); // every carriageway makes its half of the island
+                const float inside = L.bil(L.sd, p.x, p.z);
+                ok = L.bil(L.jn, p.x, p.z) < .985f && inside > -.6f && !(L.hole[(size_t)((int)std::floor(p.z / L.st + L.m + .5f) * L.N + (int)std::floor(p.x / L.st + L.m + .5f))] & 5);
+                p.y = L.bil(L.z, p.x, p.z);
+            }
+            if (ok && before) {
+                const V3 mid = (last + p) * .5f;
+                const float wide = (half + gap * .25f) * .5f + .015f;
+                if (q.own(mid.x, mid.z)) q.slab(c.detail, last, p, last.y - .15f, p.y - .15f, last.y + .14f, p.y + .14f, wide, SLABS, (float)kPath, s, false, true);
+            }
+            before = ok, last = p, half = gap * .25f;
+        }
+    }
+}
+
 void lines(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E, int lod) {
     const int a = (int)std::floor((double)c.ox / T) - I0, b = (int)std::floor((double)c.oz / T) - J0;
     TileP t = core->tile(a, b, 8);

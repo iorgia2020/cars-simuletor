@@ -101,6 +101,7 @@ PlantVertex vsLeaf(VertexIn i, uint number : SV_InstanceID) {
     float2 low = fmod(i.uv1, 4096), high = floor(i.uv1 / 4096);
     float3 offset = (float3(low.x, high.x, low.y) / 2047.0 - 1) * plant.reach, foot = i.position - offset;
     float leaf = high.y / 4096 + 0.01;
+    if (vPass != 1) keep *= smoothstep(0.7, 2.6, length(toWorld(o, foot) - vEye)); // nobody looks through a leaf before the eye
     float3 p = toWorld(o, foot + offset * (grow * keep));
     return finish(p + sway(foot, o, leaf, fTime), p, p + sway(foot, o, leaf, fTime - fDeltaTime), o, i);
 }

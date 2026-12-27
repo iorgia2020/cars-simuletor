@@ -271,7 +271,9 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                         if ((e.sides & (side > 0 ? 1 : 2)) && e.pave > 1.15f && q.x >= 0 && q.z >= 0 && q.x < c.size && q.z < c.size && L.bil(L.sd, q.x, q.z) > .55f && L.bil(L.jn, q.x, q.z) < .2f && L.bil(L.side, q.x, q.z) > .9f && !L.under(q.x, q.z, L.bil(L.z, q.x, q.z), 7) && L.houses.distance(q.x, q.z, 2.f) > (e.pave > 2.2f ? 1.5f : .8f)) {
                             const float sc = grown * (.85f + .35f * ((h >> 8 & 15) / 15.f));
                             q.y = L.bil(L.z, q.x, q.z) + .1f;
-                            add_inst(c, kd0, q, h * .001f, sc, sc, sc, ((h >> 4) & 255) / 255.f, .5f);
+                            // cut by the town: slender, the crown begins above the roofs of the cars
+                            const float wide = sc * (kd0 == I_PLANE ? 1.08f : (kd0 == I_OAK ? 1.15f : (kd0 == I_CITRUS ? .95f : 1.f))), tall = sc * (kd0 == I_PLANE ? 1.75f : (kd0 == I_OAK ? 1.65f : (kd0 == I_CITRUS ? 1.45f : (kd0 == I_OLIVE ? 1.35f : 1.f))));
+                            add_inst(c, kd0, q, h * .001f, wide, tall, wide, kd0 == I_PLANE ? ((h >> 4 & 255) * 2 + .5f) / 997.f : ((h >> 4) & 255) / 255.f, .5f); // the plane with the high crown, see VegetationSystem::variant
                         }
                     }
                     if (pk && (h >> 12 & 7) == 6 && (h >> 20 & 3) == 0) { // rubbish: green for everything, blue for paper and glass

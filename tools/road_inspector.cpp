@@ -1007,7 +1007,7 @@ int main(int count, char** a) {
         p.core.edges_in(ox, oz, -r, -r, r, r, E);
         Terrain ground(&p.core, ox - 400, oz - 400, ox + 400, oz + 400);
         for (const Edge& e : E) {
-            printf("%u %s class %d%s%s%s%s level %d half %.1f nodes %u %u length %.0f:", e.id, p.name(e.id).c_str(), e.cls, e.fl & F_BRIDGE ? " bridge" : "", e.fl & F_TUNNEL ? " tunnel" : "", e.fl & F_LINK ? " link" : "", e.fl & F_ONEWAY ? " oneway" : "", e.lev, double(e.hw), e.a, e.b, double(e.len_));
+            printf("%u %s class %d%s%s%s%s level %d half %.1f median %d%s nodes %u %u length %.0f:", e.id, p.name(e.id).c_str(), e.cls, e.fl & F_BRIDGE ? " bridge" : "", e.fl & F_TUNNEL ? " tunnel" : "", e.fl & F_LINK ? " link" : "", e.fl & F_ONEWAY ? " oneway" : "", e.lev, double(e.hw), int(e.median), e.fl & F_REVERSE ? " reverse" : "", e.a, e.b, double(e.len_));
             for (size_t k = 0; k < e.p.size(); k += std::max<size_t>(1, (e.p.size() - 1) / 5)) printf(" (%.0f %.0f %.1f/%.1f)", double(e.p[k].x), double(e.p[k].z), double(e.p[k].y), double(ground.dem(ox + double(e.p[k].x), oz + double(e.p[k].z))));
             printf("\n");
         }

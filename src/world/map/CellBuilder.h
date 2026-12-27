@@ -164,6 +164,7 @@ struct Lat {
 inline float walk(const Edge& g, float lat) { return g.sides & (lat >= 0 ? 1 : 2) ? g.pave : 0; }
 // What lies between the two carriageways of a street: see Edge::median. Always to the left of the traffic
 inline int median(const Edge& g, float lat) { return (g.fl & F_ONEWAY) && g.cls != MOTORWAY && (lat < 0) != bool(g.fl & F_REVERSE) ? g.median : 0; }
+inline bool raised_median(const Edge& g, float lat) { return median(g, lat) == 3; } // the narrow ones are two kerbs, see median_kerbs
 inline int parking(const Edge& e) { return e.cls > RESID || e.fl & (F_ROUND | F_BRIDGE | F_TUNNEL | F_UNPAVED | F_LINK) ? 0 : e.park; } // kerbs with parked cars: 1 right, 2 left of the drawn direction
 
 struct LanePlan { // where the lanes of a road lie, metres to the right of its middle
@@ -222,6 +223,7 @@ void furniture(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>
 void parking_areas(Cell2& c, const Lat& L, const std::vector<Edge>& E);
 void clear_venues(Cell2& c, const Lat& L); // nothing else stands on their lots
 void clear_sites(Cell2& c, const Core* core);
+void median_kerbs(Cell2& c, const Lat& L, const std::vector<Edge>& E); // between two carriageways that are close to each other
 void sports(Cell2& c, const Lat& L); // lines, goals and baskets
 void lines(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E, int lod); // walls, fences, steps
 void find_stations(const Core* core, Lat& L, const std::vector<Edge>& E, int size);

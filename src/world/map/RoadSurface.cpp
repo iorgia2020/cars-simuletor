@@ -1295,7 +1295,7 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
         if (lod) return 0;
         if (e < 0) return !L.cover.empty() && L.cover[k] >= 14 ? .13f : 0.f;
         const Edge& g = E[e];
-        if (median(g, L.lat[k]) && L.sd[k] < 9) return .14f;
+        if (L.sd[k] < 9 && median(g, L.lat[k])) return raised_median(g, L.lat[k]) ? .14f : 0.f;
         if (!L.cover.empty() && L.cover[k] >= 14) return .13f;
         float sw = walk(g, L.lat[k]);
         if (sw <= 0 || L.sd[k] < -1.5f) return sw > 0 ? .13f : 0.f;
@@ -1783,7 +1783,7 @@ std::shared_ptr<Cell> Core::build(int lod, int ci, int cj, int flags) const {
         c.n = c.size / (int)st + 1;
         surface(c, this, L, E, lod);
         furniture(c, this, L, E, lod);
-        if (!lod) parking_areas(c, L, E), sports(c, L);
+        if (!lod) parking_areas(c, L, E), sports(c, L), median_kerbs(c, L, E);
         if (flags & 1) buildings(c, this, L, E, lod);
         if (flags & 2) scatter(c, this, L, E, lod);
         if (flags & 4) points(c, this, L, E, lod);
