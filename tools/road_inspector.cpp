@@ -1026,6 +1026,8 @@ int main(int count, char** a) {
             Lat L;
             L.fill(&p.core, cx, cz, 256, 2, 8, E, true);
             const int n = int(r / 2), i0 = (ox - cx) / 2 + L.m, j0 = (oz - cz) / 2 + L.m;
+            if (const auto made = p.core.build(0, cx / 256, cz / 256, 7); made) // as the game has it
+                L.cover = static_cast<const Cell2&>(*made).cover, L.sd = static_cast<const Cell2&>(*made).sd;
             for (int j = j0 - n; j <= j0 + n; j++) {
                 for (int i = i0 - n; i <= i0 + n; i++) {
                     if (i < 0 || j < 0 || i >= L.N || j >= L.N) continue;

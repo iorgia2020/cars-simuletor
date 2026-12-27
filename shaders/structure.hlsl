@@ -64,6 +64,7 @@ static const float3 kRose[2] = {float3(0.385, 0.190, 0.195), float3(0.300, 0.150
 GBuffer ps(WorldVertex i) {
     int kind = int(i.uv.z + 0.5);
     float3 eye = normalize(vEye - i.world), n = normalize(i.normal), paint = i.colour.rgb * i.colour.rgb, place = i.world - draw.offset;
+    if (kind == kTag && dot(n, eye) < 0) discard; // a name has no back
     if (dot(n, eye) < 0) n = -n; // thin things are seen from both sides
     float2 at = kind == kTunnel || kind == kBars || kind == kPanes || kind == kAwning || kind == kBeam || kind == kFarBeam || kind == kWire || kind == kCityRail || kind == kIsland || kind == kCable || kind == kTag ? i.uv.xy : wallPlace(place, n);
     Spot q = spotOn(at, 0);

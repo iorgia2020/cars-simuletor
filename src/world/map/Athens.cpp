@@ -526,7 +526,7 @@ void street_life(Cell2& c, const Core* core, const Lat& L, const std::vector<Edg
             const V3 a = m - t * (wide * .5f) + V3{0, y, 0}, r = m + t * (wide * .5f) + V3{0, y, 0}, up{0, high, 0};
             const int number = (int)(k >> 12 & 31), column = number % 4, row = number / 4; // see tools/build_tags.py
             static const uint8_t WHITE[4] = {255, 255, 255, 255};
-            qd(c.rail, a, r, r + up, a + up, WHITE, column * .25f, (row + 1) * .125f, (column + 1) * .25f, row * .125f, (float)kTag);
+            qd(c.rail, a, r, r + up, a + up, WHITE, (column + 1) * .25f, (row + 1) * .125f, column * .25f, row * .125f, (float)kTag); // the wall goes from right to left for who stands before it
         }
     }
 }
