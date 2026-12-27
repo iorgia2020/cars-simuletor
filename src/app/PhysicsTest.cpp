@@ -679,8 +679,8 @@ int testSound() {
             b.turbo = k.v.turbo > 0 ? load : 0, b.boost = k.v.turbo * load, b.air = 0.2f * load;
             a = b, a.rpm = last ? last : b.rpm, last = b.rpm;
             if (i == 48 * 4501) e.blowOff(k.v.turbo);
-            float exhaust[48] = {}, bay[48] = {};
-            e.render(a, b, 1, exhaust, bay, 48);
+            float exhaust[48] = {}, bay[48] = {}, crack[48] = {};
+            e.render(a, b, 1, exhaust, bay, 48, nullptr, crack); // the pops have their own checks
             for (int s = 0; s < 48; s++) all.push_back(exhaust[s] + bay[s]), peak = std::max(peak, std::fabs(all.back())), finite &= all.back() == all.back();
         }
         std::array<double, 10> print{}; // energy in ten bands: a picture of the sound
@@ -739,7 +739,7 @@ int testSound() {
             const int count = EngineSound::popped - before;
             const double over = 10 * std::log10((pops + 1e-9) / (rest + 1e-9));
             log::info("       %s: %d pops, %.1f dB against the engine, loudest sample %.2f", c.name, count, over, double(loudest));
-            check((std::string("pops: ") + c.name).c_str(), c.much ? count >= 5 && loudest < 1.5f && (!c.v.pops || over > -3) : count == 0, count);
+            check((std::string("pops: ") + c.name).c_str(), c.much ? count >= 5 && loudest < 1.5f && (!c.v.pops || over > 6) : count == 0, count);
         }
     }
     // The songs: loud enough, without distortion, the loudspeakers move with the drum; more loudspeakers are heard further

@@ -65,7 +65,7 @@ private:
     float m_rpm = 0;
     float m_tickEnergy = 0;
     Clip m_starter, m_pop[2];
-    Voice m_start, m_pops[8];
+    Voice m_start, m_pops[12];
     int m_nextPop = 0;
     bool m_wasCranking = false;
     float m_heat = 0;     // petrol that burns in the exhaust after the throttle was closed
@@ -76,6 +76,7 @@ private:
     float m_punch = 1, m_rough = 0;
     Filter m_body, m_chest, m_nasal, m_thin, m_clatter, m_belt;
     double m_lobes = 0;
+    float m_blow = 0; // loudness of the pops now: the engine steps back behind them
 };
 
 } // namespace gcs

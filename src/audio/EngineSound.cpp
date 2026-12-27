@@ -61,7 +61,7 @@ bool EngineSound::load(const std::string& folder, std::string& error) {
 void EngineSound::reset() {
     for (auto& kind : m_track)
         for (Track& t : kind) t = Track();
-    m_loud = m_heat = m_hot = 0;
+    m_loud = m_heat = m_hot = m_blow = 0;
     m_closed = false;
     m_turbo.reset();
     m_wasCranking = false;
@@ -134,9 +134,10 @@ void EngineSound::pop(float gain, float speed, float hz) {
 }
 
 void EngineSound::bang(float strength) { // the blow of the flame, its deep push and a sharp edge
-    const float db = lerp(-8.0f, -1.5f, saturate(strength));
-    pop(fromDb(db), m_random.range(0.40f, 0.55f), 3200);
-    pop(fromDb(db - 5), m_random.range(0.85f, 1.15f), 9000);
+    const float db = lerp(-5.0f, 0.5f, saturate(strength));
+    pop(fromDb(db + 2), m_random.range(0.40f, 0.50f), 480); // felt in the stomach
+    pop(fromDb(db), m_random.range(0.55f, 0.72f), 3800);
+    pop(fromDb(db - 3), m_random.range(0.85f, 1.15f), 12000);
 }
 
 void EngineSound::blowOff(float bar) { m_turbo.blowOff(bar, m_rpm, voice); }
@@ -298,10 +299,17 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     if (b.pedal > 0.2f) m_heat = 0;
     if ((programme > 0 || voice.pops) && !voice.diesel && m_heat > 0.02f && b.running && b.load < 0.35f) {
         float often = ((programme == 2 ? 15.0f : (programme == 1 ? 6.0f : 0.0f)) + 8.0f * rich) * (1 + 0.5f * float(system)) * m_heat;
-        const float top = (programme == 2 ? -10.5f : (programme == 1 ? -15.0f : -17.0f)) + 4.2f * rich;
+        const float top = (programme == 2 ? -10.0f : (programme == 1 ? -14.5f : -16.5f)) + 4.2f * rich;
         if (m_random.unit() < often * seconds) pop(fromDb(m_random.range(top - 14, top)), m_random.range(0.7f - 0.08f * rich, 1.35f), m_random.range(1800, 5200 + 1200 * rich));
     }
-    for (Voice& v : m_pops) v.add(cracks ? cracks : exhaust, n);
+    float blow[64] = {};
+    for (Voice& v : m_pops) v.add(blow, n);
+    for (int i = 0; i < n; i++) { // pressed together: twice as loud, the peaks hardly grow. The engine steps back for that moment
+        const float x = 1.05f * std::tanh(blow[i] * 1.25f);
+        m_blow = std::max(m_blow * 0.9996f, std::min(std::fabs(x), 1.0f));
+        exhaust[i] *= 1 - 0.45f * m_blow, bay[i] *= 1 - 0.30f * m_blow;
+        (cracks ? cracks : exhaust)[i] += x;
+    }
 
     // ---- starter motor
     if (b.cranking && !m_wasCranking) {

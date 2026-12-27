@@ -175,20 +175,20 @@ void CarSound::render(SoundBuses& out, int n, const AudioScene& s, bool film) {
     m_cutRear.set(620, 0.6f);
     m_speaker.set(1900, 0.6f);
     m_cutAir.set(6800, 0.6f);
-    m_cutCrack.set(2300, 0.6f);
+    m_cutCrack.set(3000, 0.6f);
     m_speakerHigh.set(85, 0.7f);
     for (int i = 0; i < n; i++) {
         float f = bay[i] * engine, r = exhaust[i] * engine;
         out.front[i] += f * open + (m_cutFront.low(f) * 0.62f + f * 0.035f) * through;
         out.rear[i] += r * open + (m_cutRear.low(r) * 0.50f + r * 0.020f) * through;
-        const float p = crack[i] * engine; // pops and bangs: sharp, the cabin takes less from them than from the engine
-        out.rear[i] += p * open + m_cutCrack.low(p) * 0.62f * through;
+        const float p = crack[i] * engine, boom = m_cutCrack.low(p) * through; // pops and bangs: sharp, the cabin takes less from them than from the engine
+        out.rear[i] += p * open * 1.1f + boom * 0.75f;
         float voice = m_speaker.low(m_speakerHigh.high(r * 0.75f + f * 0.4f)) * 0.30f * through; // the car plays its engine through the loudspeakers
         // The turbochargers are high tones: they come through the wall and the intake better than the rest
         const float t = air[i] * engine, soft = m_cutAir.low(t) * through;
         out.front[i] += t * open * 1.15f + soft * 0.55f;
-        out.cabin[0][i] += voice + soft * 0.24f;
-        out.cabin[1][i] += voice + soft * 0.30f;
+        out.cabin[0][i] += voice + soft * 0.24f + boom * 0.15f; // the whole cabin booms
+        out.cabin[1][i] += voice + soft * 0.30f + boom * 0.15f;
     }
     float car = s.volume.car * m_gain;
     thump(out, thud, n, car);
