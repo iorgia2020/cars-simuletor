@@ -96,9 +96,27 @@ void median_kerbs(Cell2& c, const Lat& L, const std::vector<Edge>& E) { // the g
     for (const Edge& e : E) {
         if (!divided(e) || e.median == 3) continue;
         const float side = e.fl & F_REVERSE ? 1.f : -1.f; // where the other carriageway is
-        bool before = false;
-        V3 last{};
-        float half = 0;
+        struct Point {
+            V3 p;
+            float half, s;
+        };
+        std::vector<Point> run;
+        auto flush = [&] {
+            for (size_t k = 1; k < run.size(); k++) {
+                const Point &u = run[k - 1], &v = run[k];
+                const V3 mid = (u.p + v.p) * .5f;
+                if (q.own(mid.x, mid.z)) q.slab(c.detail, u.p, v.p, u.p.y - .15f, v.p.y - .15f, u.p.y + .14f, v.p.y + .14f, (u.half + v.half) * .5f + .015f, SLABS, (float)kPath, v.s, false, k == 1 || k + 1 == run.size());
+            }
+            run.clear();
+        };
+        auto crossed = [&](V3 p, V3 way) { // an opening of the island: another road goes through
+            for (const Edge& o : E) {
+                if (&o == &e || o.cls >= RUNWAY || o.fl & (F_BRIDGE | F_TUNNEL) || !covers(o, p.x, p.z, .4f)) continue;
+                const V3 u = o.p.back() - o.p.front();
+                if (!divided(o) || std::fabs(u.x * way.x + u.z * way.z) < .8f * std::hypot(u.x, u.z)) return true;
+            }
+            return false;
+        };
         size_t i = 0;
         const int pieces = std::max(1, (int)std::ceil(e.len_ / 2.2f)); // from one end to the other: the next road goes on with it
         for (int k = 0; k <= pieces; k++) {
@@ -113,17 +131,13 @@ void median_kerbs(Cell2& c, const Lat& L, const std::vector<Edge>& E) { // the g
             if (ok) gap = between(edge, d * (e.fl & F_REVERSE ? -1.f : 1.f), e), ok = gap > .45f && gap < 4.2f;
             if (ok) {
                 p = edge + right * (side * gap * .25f); // every carriageway makes its half of the island
-                const float inside = L.bil(L.sd, p.x, p.z);
-                ok = L.bil(L.jn, p.x, p.z) < .985f && inside > -.6f && !(L.hole[(size_t)((int)std::floor(p.z / L.st + L.m + .5f) * L.N + (int)std::floor(p.x / L.st + L.m + .5f))] & 5);
+                ok = !crossed(p, d) && !(L.hole[(size_t)((int)std::floor(p.z / L.st + L.m + .5f) * L.N + (int)std::floor(p.x / L.st + L.m + .5f))] & 5);
                 p.y = L.bil(L.z, p.x, p.z);
             }
-            if (ok && before) {
-                const V3 mid = (last + p) * .5f;
-                const float wide = (half + gap * .25f) * .5f + .015f;
-                if (q.own(mid.x, mid.z)) q.slab(c.detail, last, p, last.y - .15f, p.y - .15f, last.y + .14f, p.y + .14f, wide, SLABS, (float)kPath, s, false, true);
-            }
-            before = ok, last = p, half = gap * .25f;
+            if (ok) run.push_back({p, gap * .25f, s});
+            else flush();
         }
+        flush();
     }
 }
 

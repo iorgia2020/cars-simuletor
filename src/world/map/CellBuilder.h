@@ -216,6 +216,9 @@ void ease_nodes(std::vector<Edge>& E);
 bool on_other_road(const std::vector<Edge>& E, int own, V3 q, V3 d, float margin);
 
 void add_inst(Cell& c, int k, V3 p, float yaw, float sx, float sy, float sz, float a = 0, float b = 0, float d = 0, float e = 0);
+bool covers(const Edge& e, float x, float z, float more); // is this place on the road, or up to so many metres beside it?
+// Paint on the ground: cut along the triangles of the surface, so that it follows them everywhere. corners in order, their heights do not matter
+void lay(Mesh& m, const Lat& L, V3 a, V3 b, V3 c, V3 d, const uint8_t* col, float u0, float v0, float u1, float v1, float lift = .009f);
 void qd(Mesh& m, V3 a, V3 b, V3 c, V3 d, const uint8_t* col, float u0, float v0, float u1, float v1, float mat = 0, float mat2 = 0);
 void boxm(Mesh& m, V3 c, V3 X, V3 Y, V3 Z, const uint8_t* col, float mat, int skip);
 void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E, int lod);

@@ -307,6 +307,9 @@ struct Core {
     std::vector<uint32_t> adj0, adj;
     std::vector<uint8_t> nflag;
     std::vector<uint32_t> etile;
+    std::vector<uint8_t> garage; // roads: 1 below ground in a car park, 2 the way down to it. The game leaves them out, its ground stays closed
+    void find_garages();
+    void clear_roads(BldTile& b, int ox, int oz) const; // corners of houses that stand on a road move back to its border
 
     struct Air {
         float hw;

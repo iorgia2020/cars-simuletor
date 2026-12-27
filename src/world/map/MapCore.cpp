@@ -99,6 +99,76 @@ void Core::graph(const Bytes& b) { // structure of arrays
         adj[w[ea[e]]++] = e;
         adj[w[eb[e]]++] = e;
     }
+    find_garages();
+}
+
+void Core::find_garages() { // service tunnels that lead nowhere, or that form a net of one-way aisles
+    garage.assign(NE, 0);
+    auto inside = [&](uint32_t e) { return ecl[e] == SERVICE && efl[e] & F_TUNNEL; };
+    std::vector<uint32_t> part, exits;
+    for (uint32_t s = 0; s < NE; s++) {
+        if (garage[s] || !inside(s)) continue;
+        part.assign(1, s), exits.clear();
+        garage[s] = 3;
+        bool aisles = false;
+        for (size_t k = 0; k < part.size(); k++) {
+            const uint32_t e = part[k];
+            aisles |= bool(efl[e] & F_ONEWAY);
+            for (uint32_t n : {ea[e], eb[e]})
+                for (uint32_t q = adj0[n]; q < adj0[n + 1]; q++) {
+                    if (!inside(adj[q])) exits.push_back(n);
+                    else if (!garage[adj[q]]) garage[adj[q]] = 3, part.push_back(adj[q]);
+                }
+        }
+        std::sort(exits.begin(), exits.end());
+        exits.erase(std::unique(exits.begin(), exits.end()), exits.end());
+        if (exits.size() > 1 && !aisles) continue; // a way through for both directions: it stays 3
+        for (uint32_t e : part) garage[e] = 1;
+        for (uint32_t n : exits)
+            for (uint32_t q = adj0[n]; q < adj0[n + 1]; q++)
+                if (const uint32_t e = adj[q]; ecl[e] >= SERVICE && !(efl[e] & (F_TUNNEL | F_BRIDGE))) garage[e] = 2;
+    }
+    for (uint8_t& g : garage)
+        if (g == 3) g = 0;
+}
+
+void Core::clear_roads(BldTile& b, int ox, int oz) const {
+    if (!b.n) return;
+    std::vector<Edge> E;
+    edges_in(ox, oz, -8, -8, T + 8.f, T + 8.f, E);
+    const int G = T / 32 + 2;
+    std::vector<std::vector<std::pair<int, int>>> grid((size_t)G * G); // pieces of the roads in squares of 32 m
+    auto cell = [&](float v) { return std::min(std::max((int)std::floor(v / 32) + 1, 0), G - 1); };
+    for (int e = 0; e < (int)E.size(); e++) {
+        const Edge& g = E[e];
+        if (g.cls > SERVICE || g.fl & (F_BRIDGE | F_TUNNEL)) continue;
+        const float R = std::max(g.hw, std::max(g.wa, g.wb)) + .3f;
+        for (int s = 0; s + 1 < (int)g.p.size(); s++) {
+            const V3 &p = g.p[s], &q = g.p[s + 1];
+            for (int v = cell(std::min(p.z, q.z) - R); v <= cell(std::max(p.z, q.z) + R); v++)
+                for (int u = cell(std::min(p.x, q.x) - R); u <= cell(std::max(p.x, q.x) + R); u++) grid[(size_t)v * G + u].push_back({e, s});
+        }
+    }
+    for (size_t k = 0; k + 1 < b.xz.size(); k += 2) {
+        float x = b.xz[k] * .2f, z = b.xz[k + 1] * .2f;
+        bool moved = false;
+        for (int turn = 0; turn < 3; turn++) { // a second road may stand beside the first one
+            float deepest = .02f, nx = 0, nz = 0;
+            for (auto [e, s] : grid[(size_t)cell(z) * G + cell(x)]) {
+                const Edge& g = E[e];
+                const V3 &p = g.p[s], &q = g.p[s + 1];
+                const float dx = q.x - p.x, dz = q.z - p.z, l2 = dx * dx + dz * dz;
+                if (l2 < 1e-6f) continue;
+                const float t = ((x - p.x) * dx + (z - p.z) * dz) / l2;
+                if ((s == 0 && t < 0) || (s + 2 == (int)g.p.size() && t > 1)) continue; // beyond its end
+                const float c = clampf(t, 0, 1), rx = x - p.x - dx * c, rz = z - p.z - dz * c, d = std::hypot(rx, rz), in = g.half(g.s[s] + (g.s[s + 1] - g.s[s]) * c) + .15f - d;
+                if (in > deepest && in < 3 && d > .4f) deepest = in, nx = rx / d, nz = rz / d;
+            }
+            if (deepest < .05f) break;
+            x += nx * deepest, z += nz * deepest, moved = true;
+        }
+        if (moved) b.xz[k] = (int16_t)std::lround(x * 5), b.xz[k + 1] = (int16_t)std::lround(z * 5);
+    }
 }
 
 TileP Core::tile(int i, int j, int need) const {
@@ -288,6 +358,7 @@ TileP Core::tile(int i, int j, int need) const {
                     B->off.resize(houses + 1);
                     B->off[houses] = uint32_t(B->xz.size() / 2);
                 }
+                clear_roads(*B, (i + I0) * T, (j + J0) * T);
             }
             n->blds = B;
         }
@@ -647,8 +718,15 @@ void Core::edges_in(int ox, int oz, float x0, float z0, float x1, float z1, std:
                     Mz = std::max(Mz, z);
                 }
                 if (Mx < X0 || mx > X1 || Mz < Z0 || mz > Z1) continue;
+                const uint8_t park = r.first + k < garage.size() ? garage[r.first + k] : 0;
+                if (park == 1) continue;
                 out.emplace_back();
                 decode(this, r, k, tx, tz, ox, oz, out.back());
+                if (park == 2) { // it does not go down any more
+                    Edge& e = out.back();
+                    const Terrain t(this, ox + (int)std::floor(e.x0) - 2, oz + (int)std::floor(e.z0) - 2, ox + (int)std::ceil(e.x1) + 2, oz + (int)std::ceil(e.z1) + 2);
+                    for (V3& p : e.p) p.y = std::max(p.y, t.dem(ox + (double)p.x, oz + (double)p.z));
+                }
             }
         }
     for (size_t k = 0; k < air.size(); k++) {

@@ -3,7 +3,7 @@
 // low bridges, ground inside of tunnels, missing markings, roads that end nowhere and places where traffic would be trapped.
 //
 //   road_inspector <greece.map> <report folder> [-r x0 z0 x1 z1] [-t threads] [-s] [-v fault]
-//   -d   x z radius: lists the roads there and does nothing else
+//   -d   x z radius: lists the roads there and does nothing else; with -g the grid of the ground
 //   -r   only this rectangle (metres, as in the game), -s without the squares (network and profiles only)
 //
 // The program has no dependencies on Windows or the engine: see tools/build_inspector.sh
@@ -638,6 +638,7 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
                 if (parking(E[size_t(e)]) == 3) free = off * 2;
                 if (kind == I_PARKED && on_other_road(E, e, p, {t[2], 0, t[10]}, .4f)) free = 0; // it stands in a junction
                 if (free < 2.3f) tell(CAR_BLOCKS, e, p.x, p.z, free, kind);
+                if (free < 2.3f && getenv("CARS")) printf("CAR %.1f %.1f free %.2f lateral %.2f road %u half %.2f park %d sd %.2f jn %.2f\n", c.ox + double(p.x), c.oz + double(p.z), double(free), double(at.lateral), E[size_t(e)].id, double(E[size_t(e)].hw), parking(E[size_t(e)]), double(L.sd[k]), double(L.jn[k]));
                 continue;
             }
             float r = kind == I_FUEL ? 4.5f : (kind == I_BUS ? 1.6f : (kind == I_KIOSK ? 1.5f : 0.15f));
@@ -764,11 +765,11 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
 
     // Markings: length of the lines on every road that must have some
     std::vector<float> painted(E.size(), 0), needed(E.size(), 0);
-    for (size_t t = 0; t + 5 < c.mark.i.size(); t += 6) {
+    for (size_t t = 0; t + 2 < c.mark.i.size(); t += 3) {
         V3 mid{0, 0, 0};
-        for (size_t k = 0; k < 6; k++) {
+        for (size_t k = 0; k < 3; k++) {
             size_t v = size_t(c.mark.i[t + k]) * 3;
-            mid = mid + V3{c.mark.v[v], c.mark.v[v + 1], c.mark.v[v + 2]} * (1.0f / 6);
+            mid = mid + V3{c.mark.v[v], c.mark.v[v + 1], c.mark.v[v + 2]} * (1.0f / 3);
         }
         int i = int(std::floor(mid.x * 2)), j = int(std::floor(mid.z * 2));
         if (i < 0 || j < 0 || i >= G || j >= G) continue;
@@ -778,7 +779,7 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
     }
     for (size_t e = 0; e < E.size(); e++) {
         const Edge& g = E[e];
-        if (g.cls > TERTIARY || !paved(g) || g.hw < 2.7f || g.fl & (F_ROUND | F_STONES)) continue;
+        if (g.cls > TERTIARY || !paved(g) || g.hw < 2.7f || g.fl & (F_ROUND | F_STONES) || (g.bare && g.cls > PRIMARY)) continue; // bare: the map says that it has no lines
         const LanePlan lanes = lane_plan(g);
         if (lanes.n[0] + lanes.n[1] < 2 && !(g.cls <= PRIMARY && !(g.fl & F_URBAN))) continue; // one lane needs no line
         V3 last{};
@@ -872,7 +873,7 @@ int main(int count, char** a) {
         return 2;
     }
     Inspector p;
-    bool squares = true;
+    bool squares = true, grid = false;
     double look[3] = {0, 0, 0};
     std::string stations;
     for (int i = 3; i < count; i++) {
@@ -882,6 +883,7 @@ int main(int count, char** a) {
         else if (s == "-s") squares = false;
         else if (s == "-w") p.waves = true;
         else if (s == "-p" && i + 1 < count) stations = a[++i];
+        else if (s == "-g") grid = true;
         else if (s == "-d" && i + 3 < count) look[0] = atof(a[i + 1]), look[1] = atof(a[i + 2]), look[2] = atof(a[i + 3]), i += 3;
     }
     if (stations.empty() && look[2] <= 0) { // nobody wants to find out after half an hour that the report cannot be written
@@ -1004,6 +1006,23 @@ int main(int count, char** a) {
         std::vector<Edge> E;
         const float r = float(look[2]);
         const int ox = int(look[0]), oz = int(look[1]);
+        if (grid) { // the grid of the ground there: height / measured height / distance to water / kind of the ground + mouth or hole
+            const int cx = int(std::floor(look[0] / 256)) * 256, cz = int(std::floor(look[1] / 256)) * 256;
+            p.core.edges_in(cx, cz, -60, -60, 316, 316, E);
+            ease_nodes(E);
+            Lat L;
+            L.fill(&p.core, cx, cz, 256, 2, 8, E, true);
+            const int n = int(r / 2), i0 = (ox - cx) / 2 + L.m, j0 = (oz - cz) / 2 + L.m;
+            for (int j = j0 - n; j <= j0 + n; j++) {
+                for (int i = i0 - n; i <= i0 + n; i++) {
+                    if (i < 0 || j < 0 || i >= L.N || j >= L.N) continue;
+                    const size_t k = size_t(j * L.N + i);
+                    printf("%5.1f/%4.1f/%3.0f/%d+%d ", double(L.z[k]), double(L.dem[k]), std::min(double(L.wsd[k]), 99.0), L.cover.empty() ? 0 : L.cover[k], L.hole[k]);
+                }
+                printf("\n");
+            }
+            return 0;
+        }
         p.core.edges_in(ox, oz, -r, -r, r, r, E);
         Terrain ground(&p.core, ox - 400, oz - 400, ox + 400, oz + 400);
         for (const Edge& e : E) {

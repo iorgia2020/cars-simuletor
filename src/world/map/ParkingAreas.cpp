@@ -195,12 +195,7 @@ void parking_areas(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
                     for (int k = 0; k < 2; k++) {
                         float x0 = -b.deep * .5f + k * b.deep * .5f, x1 = x0 + b.deep * .5f;
                         V3 p[4] = {o + b.in * x0 - b.along * .05f, o + b.in * x0 + b.along * .05f, o + b.in * x1 + b.along * .05f, o + b.in * x1 - b.along * .05f};
-                        for (V3& v : p) v.y = L.bil(L.z, v.x, v.z) + .009f;
-                        V3 up = cross(p[3] - p[0], p[1] - p[0]);
-                        if (up.y < 0)
-                            qd(c.mark, p[1], p[0], p[3], p[2], WHITE, 0, 0, 1, b.deep * .5f, 0, 0);
-                        else
-                            qd(c.mark, p[0], p[1], p[2], p[3], WHITE, 0, 0, 1, b.deep * .5f, 0, 0);
+                        lay(c.mark, L, p[0], p[1], p[2], p[3], WHITE, 0, 0, 1, b.deep * .5f);
                     }
                     (void)q;
                 };

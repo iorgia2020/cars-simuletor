@@ -55,6 +55,13 @@ static Near closest(const Edge& e, float x, float z) {
     return r;
 }
 
+bool covers(const Edge& e, float x, float z, float more) {
+    const float R = e.hw + more;
+    if (x < e.x0 - R || x > e.x1 + R || z < e.z0 - R || z > e.z1 + R) return false;
+    const Near n = closest(e, x, z);
+    return !n.past && n.d < R;
+}
+
 // How much a road decides about the height at a point: s metres from its border (negative inside), half: of its width
 static inline float inner(float s, float half) {
     const float c = clampf(-s / std::max(half, .5f), 0, 1);
@@ -686,7 +693,7 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
     }
     for (const Above& q : under) {
         float up = z[q.k] - q.z;
-        if (up > 7.2f || up < -3.f) continue;
+        if (up > (q.end < 12 ? 7.2f : 4.7f) || up < -3.f) continue; // enough ground above it: the roof of the tunnel is made lower there, see room()
         if (sd[q.k] < .6f && ne[q.k] >= 0) {
             if (up > 4.7f) continue; // a street on the roof of the tunnel
             if (q.s > -.3f || beside(q)) { // a street beside the way down
@@ -732,6 +739,56 @@ static void quad(Mesh& m, V3 a, V3 b, V3 c, V3 d, V3 n, const uint8_t* col, floa
 void qd(Mesh& m, V3 a, V3 b, V3 c, V3 d, const uint8_t* col, float u0, float v0, float u1, float v1, float mat, float mat2) {
     V3 n = norm(cross(d - a, b - a));
     quad(m, a, b, c, d, n, col, u0, v0, u1, v1, mat, mat2);
+}
+
+void lay(Mesh& m, const Lat& L, V3 a, V3 b, V3 c, V3 d, const uint8_t* col, float u0, float v0, float u1, float v1, float lift) {
+    struct P {
+        float x, z, u, v; // x and z in steps of the grid
+    };
+    auto grid = [&](V3 p, float u, float v) { return P{p.x / L.st, p.z / L.st, u, v}; };
+    std::array<P, 16> poly{grid(a, u0, v0), grid(b, u1, v0), grid(c, u1, v1), grid(d, u0, v1)}; // a convex piece never gets more corners than 4 + 6
+    float area = 0;
+    for (int i = 0; i < 4; i++) area += poly[i].x * poly[(i + 1) & 3].z - poly[(i + 1) & 3].x * poly[i].z;
+    if (std::fabs(area) < 1e-7f) return;
+    if (area < 0) std::reverse(poly.begin(), poly.begin() + 4); // seen from above
+    auto put = [&](const std::array<P, 16>& q, int n) {
+        const int first = (int)m.nv();
+        for (int i = 0; i < n; i++) {
+            const float x = q[i].x * L.st, z = q[i].z * L.st;
+            vert(m, {x, L.bil(L.z, x, z) + lift, z}, {0, 1, 0}, q[i].u, q[i].v, col, 0, 0);
+        }
+        for (int i = 1; i + 1 < n; i++) m.i.insert(m.i.end(), {first, first + i, first + i + 1});
+    };
+    // lines of the grid along x, along z and the diagonals, one kind after the other
+    auto split = [&](auto&& self, const std::array<P, 16>& q, int n, int kind) -> void {
+        if (kind == 3) return put(q, n);
+        auto at = [&](const P& p) { return kind == 0 ? p.x : (kind == 1 ? p.z : p.x - p.z); };
+        float lo = 1e9f, hi = -1e9f;
+        for (int i = 0; i < n; i++) lo = std::min(lo, at(q[i])), hi = std::max(hi, at(q[i]));
+        const int from = (int)std::floor(lo + 1e-4f), to = (int)std::ceil(hi - 1e-4f);
+        if (to - from <= 1) return self(self, q, n, kind + 1);
+        for (int k = from; k < to; k++) {
+            std::array<P, 16> part = q, next;
+            int count = n;
+            for (int side = 0; side < 2 && count; side++) {
+                if (side ? k + 1 >= to : k <= from) continue;
+                const float line = float(k + side), sign = side ? -1.f : 1.f;
+                int out = 0;
+                for (int i = 0; i < count && out < 15; i++) {
+                    const P &g = part[i], &h = part[(i + 1) % count];
+                    const float dg = (at(g) - line) * sign, dh = (at(h) - line) * sign;
+                    if (dg >= 0) next[out++] = g;
+                    if ((dg > 0 && dh < 0) || (dg < 0 && dh > 0)) {
+                        const float t = dg / (dg - dh);
+                        next[out++] = {g.x + (h.x - g.x) * t, g.z + (h.z - g.z) * t, g.u + (h.u - g.u) * t, g.v + (h.v - g.v) * t};
+                    }
+                }
+                part = next, count = out;
+            }
+            if (count > 2) self(self, part, count, kind + 1);
+        }
+    };
+    split(split, poly, 4, 0);
 }
 
 void boxm(Mesh& m, V3 c, V3 X, V3 Y, V3 Z, const uint8_t* col, float mat, int skip) { // half extents, faces: +X -X +Y -Y +Z -Z
@@ -839,14 +896,18 @@ static void strip(Cell& c, const Lat& L, const std::vector<Edge>& E, int ei, con
             V3 mid = (pa + pb) * .5f;
             if (own(c, mid)) {
                 float a = std::fmod(l.s[q - 1], dash + gap), b = a + (l.s[q] - l.s[q - 1]);
+                auto piece = [&](V3 a0, V3 b0, V3 b1, V3 a1, float v0, float v1) {
+                    if (deck) qd(c.mark, a0, b0, b1, a1, col, 0, v0, 1, v1, 0, 0);
+                    else lay(c.mark, L, a0, b0, b1, a1, col, 0, v0, 1, v1, lift);
+                };
                 if (gap <= 0)
-                    qd(c.mark, pa, pb, B, A, col, 0, l.s[q - 1], 1, l.s[q], 0, 0);
+                    piece(pa, pb, B, A, l.s[q - 1], l.s[q]);
                 else
                     for (float base = 0; base < b; base += dash + gap) {
                         float x0 = std::max(a, base), x1 = std::min(b, base + dash);
                         if (x1 > x0 + .02f) {
                             float t0 = (x0 - a) / (b - a), t1 = (x1 - a) / (b - a);
-                            qd(c.mark, pa + (A - pa) * t0, pb + (B - pb) * t0, pb + (B - pb) * t1, pa + (A - pa) * t1, col, 0, x0, 1, x1, 0, 0);
+                            piece(pa + (A - pa) * t0, pb + (B - pb) * t0, pb + (B - pb) * t1, pa + (A - pa) * t1, x0, x1);
                         }
                     }
             }
@@ -859,10 +920,7 @@ static void strip(Cell& c, const Lat& L, const std::vector<Edge>& E, int ei, con
 
 // Paint of any shape on the ground: corners in order
 static void paint(Cell& c, const Lat& L, V3 p0, V3 p1, V3 p2, V3 p3, const uint8_t* col = WHITE) {
-    V3 q[4] = {p0, p1, p2, p3};
-    for (V3& v : q) v.y = L.bil(L.z, clampf(v.x, -14, c.size + 14.f), clampf(v.z, -14, c.size + 14.f)) + .009f;
-    if (cross(q[3] - q[0], q[1] - q[0]).y < 0 || cross(q[2] - q[0], q[1] - q[0]).y < 0) std::swap(q[1], q[3]);
-    qd(c.mark, q[0], q[1], q[2], q[3], col, .2f, 0, .8f, 1, 0, 0);
+    lay(c.mark, L, p0, p1, p2, p3, col, .2f, 0, .8f, 1);
 }
 
 // Arrows as the Greek road code draws them, 5 m long; o: their foot, f: the way of the traffic, way: see Edge::turns
@@ -1400,6 +1458,15 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
             if (std::fabs(q) > .2f) {
                 float u = (tg - la) / q;
                 if (u > .02f && u < .98f) t = u;
+            }
+        }
+        else if (const int in = sa < 0 ? a : d, out = sa < 0 ? d : a, e = L.ne[in]; e >= 0 && L.sd[in] == L.raw[in] && !E[e].p.empty() && L.lat[in] != 0) { // the point outside belongs to another road, as in the middle of an avenue: the border of this one counts
+            const V3 p = pos(out);
+            const Near n = closest(E[e], p.x, p.z);
+            const float li = L.lat[in], hw = E[e].half((L.al[in] + n.s) * .5f), border = li > 0 ? hw : -hw, q = n.lat - li;
+            if (!n.past && std::fabs(q) > .2f) {
+                const float u = (border - li) / q;
+                if (u > .02f && u < .98f) t = in == a ? u : 1 - u;
             }
         }
         return clampf(t, .03f, .97f);

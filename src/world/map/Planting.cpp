@@ -276,7 +276,9 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                             add_inst(c, kd0, q, h * .001f, wide, tall, wide, kd0 == I_PLANE ? ((h >> 4 & 255) * 2 + .5f) / 997.f : ((h >> 4) & 255) / 255.f, .5f); // the plane with the high crown, see VegetationSystem::variant
                         }
                     }
-                    if (pk && (h >> 12 & 7) == 6 && (h >> 20 & 3) == 0) { // rubbish: green for everything, blue for paper and glass
+                    // into a narrow street one has to turn first
+                    float room = e.hw * 2 - ((parking(e) == 3) ? 3.9f : 1.95f), away = room < 3.4f ? 18.f : 15.f;
+                    if (pk && room > 2.55f && (h >> 12 & 7) == 6 && (h >> 20 & 3) == 0) { // rubbish: green for everything, blue for paper and glass
                         for (int k = 0; k < 2; k++) {
                             V3 q = p + nn * (side * (e.hw - .68f)) + d * (k * 1.62f - .8f);
                             if (q.x < 0 || q.z < 0 || q.x >= c.size || q.z >= c.size || L.bil(L.jn, q.x, q.z) > .02f || std::fabs(L.bil(L.sd, q.x, q.z) + .7f) > .5f) continue;
@@ -286,8 +288,6 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                             add_inst(c, I_BIN, q, std::atan2(-nn.x * side, -nn.z * side) + turn, 1, 1, 1, blue ? .012f : .016f, blue ? .060f : .105f, blue ? .230f : .040f);
                         }
                     }
-                    // into a narrow street one has to turn first
-                    float room = e.hw * 2 - ((parking(e) == 3) ? 3.9f : 1.95f), away = room < 3.4f ? 18.f : 15.f;
                     if (pk && room > 2.55f && (h >> 12 & 7) < 5 && s > away && s < e.len_ - away) {
                         V3 q = p + nn * (side * (e.hw - .98f));
                         if (q.x < 0 || q.z < 0 || q.x >= c.size || q.z >= c.size || L.bil(L.jn, q.x, q.z) > .02f) continue;
@@ -503,9 +503,8 @@ void points(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E
             V3 ctr = p - n * lat;
             auto line = [&](V3 o, V3 u, V3 w, float hl, float hw2) {
                 V3 q[4] = {o - u * hl - w * hw2, o - u * hl + w * hw2, o + u * hl + w * hw2, o + u * hl - w * hw2};
-                for (auto& v : q) v.y = L.bil(L.z, v.x, v.z);
                 static const uint8_t W[4] = {235, 235, 230, 255};
-                qd(c.mark, q[0], q[1], q[2], q[3], W, 0, 0, 1, 1, 0, 0);
+                lay(c.mark, L, q[0], q[1], q[2], q[3], W, 0, 0, 1, 1);
             };
             if (kd == P_CROSS) {
                 if (g.cls >= SERVICE || g.hw < 2.2f) continue;

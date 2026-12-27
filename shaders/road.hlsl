@@ -7,8 +7,8 @@ GBuffer psMark(WorldVertex i) { // white and yellow lines, worn by tyres; the st
     float distance = length(i.world - fCamera), near = 1 - smoothstep(30, 90, distance);
     float4 fine = pattern(p, 1171), tiny = pattern(p, 5851);
     float stones = lum(look(T_OLD_ASPHALT, p, 3413).rgb) / lum(mean_asphalt_old_a);
-    float worn = lerp(0.06, 0.60, smoothstep(0.40, 0.72, pattern(p, 163).b * 0.6 + pattern(p, 27).r * 0.4)); // how much of the paint has gone here
-    worn += 0.35 * smoothstep(0.42, 0.50, abs(i.uv.x - 0.5) + 0.06 * (fine.a - 0.5)); // the edges go first
+    float worn = lerp(0.03, 0.26, smoothstep(0.48, 0.78, pattern(p, 163).b * 0.6 + pattern(p, 27).r * 0.4)); // how much of the paint has gone here
+    worn += 0.14 * smoothstep(0.45, 0.50, abs(i.uv.x - 0.5) + 0.06 * (fine.a - 0.5)); // the edges go first
     float grain = saturate(tiny.a * 0.45 + fine.a * 0.25 + (1.35 - stones) * 0.45); // high stones lose their paint first
     float paint = lerp(1 - worn * 0.65, 1 - smoothstep(grain - 0.10, grain + 0.10, worn), near);
     clip(paint - 0.04 - 0.92 * ditherNoise(i.position.xy));
