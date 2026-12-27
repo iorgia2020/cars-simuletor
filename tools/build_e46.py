@@ -22,7 +22,7 @@ WHEELBASE = 2.731
 TYRE = {'f': (0.3300, 0.232), 'r': (0.3306, 0.262)}  # 225/45 ZR18, 255/40 ZR18: radius, width
 FACE = {'f': 0.850, 'r': 0.868}  # outer side of the tyres
 PARTS = ['body', 'door_l', 'door_r', 'hood', 'trunk', 'bumper_f', 'bumper_r', 'mirror_l', 'mirror_r', 'steering', 'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', *e46_cabin.DIALS,
-         'splitter_0', 'spoiler_0', 'diffuser_0', 'skirts_0', 'cooler_0', 'hood_2', 'trunk_2']  # of the factory, make room for other ones (other cars)
+         'splitter_0', 'spoiler_0', 'diffuser_0', 'skirts_0', 'cooler_0', 'hood_2', 'trunk_2', 'boot_0']  # of the factory, make room for other ones (other cars)
 PN = {n: i for i, n in enumerate(PARTS)}
 
 

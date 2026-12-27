@@ -63,7 +63,7 @@ PuffVertex vsPuff(uint id : SV_VertexID, uint k : SV_InstanceID) {
     float forward = pow(saturate(dot(-v, fSunDir)), 5);
     float3 sun = fSunColour * sunShadow(a.xyz + float3(0, 0.3, 0), float3(0, 1, 0), 0.5) * cloudShadow(a.xyz);
     float3 light = sun * (0.55 + 0.35 * r.y + 2.2 * forward) + skyIrradiance(float3(0, 1, 0)) * (0.75 + 0.25 * r.y) + lampsAround(a.xyz, v);
-    o.light = (light / PI + glow) * c.rgb;
+    o.light = (light / PI + min(glow, 2.6 / fExposure)) * c.rgb; // a flame keeps its colour at night
     o.corner = q;
     o.place = q * 0.13 + float2(seed, frac(seed * 7.31));
     o.alpha = s.w;

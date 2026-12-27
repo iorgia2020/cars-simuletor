@@ -598,7 +598,7 @@ void Game::sound(float dt) {
     s.exhaust = m_shown.tuning[Tune::Exhaust];
     s.voice = m_voice;
     s.horn = m_running && m_controls.held(Action::Horn);
-    s.hornKind = m_shown.tuning[Tune::Horn];
+    s.hornKind = m_shown.tuning[Tune::Horn] ? m_shown.tuning[Tune::Horn] : (speakersOf(m_shown.tuning).horns ? 1 : 0); // the trumpets on the roof
     s.steps = m_foot.steps;
     s.running = m_foot.speed() > 2.4f;
     s.hall = m_world.places().inside(m_foot.feet()) != nullptr;
@@ -972,7 +972,11 @@ void Game::frame() {
     if (car) {
         carNow().upload();
         carNow().setDistance(float(length(m_vehicle.pose().position - m_input.camera.position)));
-        carNow().update(m_vehicle.pose(), m_haveTestLamps ? m_testLamps : m_vehicle.lamps(), m_cut);
+        CarLamps lamps = m_haveTestLamps ? m_testLamps : m_vehicle.lamps();
+        AudioScene now;
+        hear(now);
+        if (now.music.on) lamps.screens = std::max(lamps.screens, 1.4f); // the radio does not need the engine
+        carNow().update(m_vehicle.pose(), lamps, m_cut);
     }
     m_dialsShown = m_input.car.present && other() && length(m_vehicle.pose().position - m_input.camera.position) < 12 && m_dials.showDials(m_shown.id);
     if (m_dialsShown) {

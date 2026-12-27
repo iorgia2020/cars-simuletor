@@ -297,9 +297,9 @@ void CarRenderer::named(const ModelPart& s) {
         if (name == needles[k]) p.kind = Kind::Needle, p.wheel = k;
     for (const auto& q : pieces)
         if (name == q.name) p.piece = q.piece;
-    static const struct { const char* name; Tune place; CarPiece piece; } factory[] = {{"splitter_0", Tune::Splitter, CarPiece::FrontBumper}, {"spoiler_0", Tune::Spoiler, CarPiece::Trunk}, {"diffuser_0", Tune::Diffuser, CarPiece::RearBumper}, {"skirts_0", Tune::Skirts, CarPiece::Body}, {"cooler_0", Tune::Cooler, CarPiece::Body}};
+    static const struct { const char* name; Tune place; CarPiece piece; } factory[] = {{"splitter_0", Tune::Splitter, CarPiece::FrontBumper}, {"spoiler_0", Tune::Spoiler, CarPiece::Trunk}, {"diffuser_0", Tune::Diffuser, CarPiece::RearBumper}, {"skirts_0", Tune::Skirts, CarPiece::Body}, {"cooler_0", Tune::Cooler, CarPiece::Body}, {"boot_0", Tune::BootSound, CarPiece::Body}};
     for (const auto& q : factory) // goes when another one is mounted
-        if (name == q.name) p.place = m_kind == 3 ? Tune::Kit : q.place, p.piece = q.piece;
+        if (name == q.name) p.place = m_kind == 3 && q.place != Tune::BootSound ? Tune::Kit : q.place, p.piece = q.piece;
     if (name == "hood_2" || name == "trunk_2") p.piece = name[0] == 'h' ? CarPiece::Hood : CarPiece::Trunk, p.second = true;
     for (int w = 0; w < 4; w++)
         if (name == wheels[w]) p.kind = Kind::Wheel, p.wheel = w, m_wheelCentre[w] = p.pivot;

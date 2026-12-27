@@ -129,7 +129,7 @@ private:
         Vec4 at;
     };
     bool mounted(Tune place, int option) const { return place == Tune::Count || (option < 0 ? m_tuning[place] > 0 : m_tuning[place] == option); }
-    bool drawn(const Part& p, bool glass) const { return (p.kind == Kind::Glass) == glass && mounted(p.place, p.option) && (!p.inner || m_broken) && p.set == m_set; }
+    bool drawn(const Part& p, bool glass) const { return (p.kind == Kind::Glass) == glass && mounted(p.place, p.option) && (!p.inner || m_broken) && p.set == m_set && !(p.place == Tune::BootSound && m_open.hood > 0.05f); } // the boxes come out to get at the engine below them
     void drawAll(int pipe, bool glass, DVec3 origin, int level);
     int m_level = 0;
     Vec4 m_mirror[3];

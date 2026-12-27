@@ -414,7 +414,7 @@ def door(B, s):
     for z0, z1 in ((-0.575, -0.550), (0.640, 0.662)):  # its metal that is seen when it stands open
         q, sill, low = section(np.clip(z0, -0.545, 0.635))
         a, b = sorted((s * 0.632, s * (0.656 if z0 < 0 else 0.664)))
-        B.make(box((a, low + 0.05, z0), (b, sill - 0.05, z1), 0.006), 'SHELL', part, cabin=False)
+        B.make(box((a, low + 0.05 if z0 < 0 else 0.830, z0), (b, sill - 0.05, z1), 0.006), 'SHELL', part, cabin=False)
 
 
 def above(B):
@@ -500,7 +500,7 @@ def engine(B):
 def boot(B, high=0.660):
     """Luggage space behind the seats, the cover of the engine in its floor (opens with the hood), lining of the flap."""
     k = cab.kit(B, box, turned)
-    make = lambda t, m, angle=35, part='body': k.make(t, m, angle) if m == 'RED' else B.make(t, m, part, cabin=False, angle=angle)
+    make = lambda t, m, angle=35, part='body': k.make(t, m, angle, part) if m == 'RED' else B.make(t, m, part, cabin=False, angle=angle)
     z0, z1, w = 0.700, 1.165, 0.560
     for x0, x1, a, b in ((-w - 0.06, w + 0.06, z0, 0.745), (-w - 0.06, w + 0.06, 1.055, z1), (-w - 0.06, -0.500, 0.745, 1.055), (0.500, w + 0.06, 0.745, 1.055)):  # frame of the floor
         make(box((x0, high - 0.018, a), (x1, high, b)), 'CARPET')
@@ -520,5 +520,5 @@ def boot(B, high=0.660):
     for z in (0.740, 1.060):
         make(box((-0.512, 0.300, z - 0.004), (0.512, high - 0.01, z + 0.004)), 'PLASTIC')
     make(sheet([[(x, 0.262, z) for x in np.linspace(-0.55, 0.55, 9)] for z in np.linspace(0.70, 1.14, 7)], (0, 1, 0.9)), 'PLASTIC')
-    make(box((-0.500, high, 1.100), (-0.330, high + 0.090, 1.150), 0.012), 'RED')
+    make(box((-0.500, high, 1.100), (-0.330, high + 0.090, 1.150), 0.012), 'RED', part='boot_0')  # goes when loudspeakers come
     make(box((-0.045, high + 0.002, 1.120), (0.045, high + 0.030, 1.150), 0.006), 'PLASTIC')

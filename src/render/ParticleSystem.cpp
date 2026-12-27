@@ -128,7 +128,7 @@ void ParticleSystem::draw(DVec3 origin, DVec3 camera, Vec3 cameraMotion, const W
             d.place = p.position - origin;
             d.size = p.size;
             d.stretch = (p.velocity - push.motion) * 0.010f;
-            d.alpha = p.alpha * smoothstep(0, 0.10f, t) * (1 - smoothstep(0.25f, 1.0f, t)) * smoothstep(0.2f, 1.4f, -o.first);
+            d.alpha = p.alpha * (p.glow > 0 ? 1.0f : smoothstep(0, 0.10f, t)) * (1 - smoothstep(0.25f, 1.0f, t)) * smoothstep(0.2f, 1.4f, -o.first);
             d.colour[0] = p.colour.x, d.colour[1] = p.colour.y, d.colour[2] = p.colour.z;
             d.turn = p.turn;
             d.seed = p.seed;

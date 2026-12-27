@@ -893,10 +893,10 @@ def scroll(make, at, size, mat, toward=1):
 
 def kit(B, box, turned):
     """What every engine bay is made of: bolts, hoses with clamps, wires, tanks, a fan."""
-    def make(t, m, angle=35):
+    def make(t, m, angle=35, part='body'):
         if m == 'RED':  # painted red, not a lamp
-            return SIGNS.append(('colour red', 3, 3, np.asarray(t, float), np.full((len(t), 3, 2), 0.5), 'body', False))
-        B.make(t, m, cabin=False, angle=angle)
+            return SIGNS.append(('colour red', 3, 3, np.asarray(t, float), np.full((len(t), 3, 2), 0.5), part, False))
+        B.make(t, m, part, cabin=False, angle=angle)
 
     up = lambda x, y, z: frame((x, y, z), (1, 0, 0), (0, 0, -1))  # lies flat, read from the front of the car
     up = lambda x, y, z: (np.array([[-1.0, 0, 0], [0, 0, 1.0], [0, 1.0, 0]]), np.array([x, y, z], float))

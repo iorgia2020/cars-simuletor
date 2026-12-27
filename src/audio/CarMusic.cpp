@@ -22,8 +22,8 @@ void CarMusic::render(SoundBuses& out, int n, const AudioScene& s) {
     for (Filter& f : m_wall) f.set(q.open > 0.05f ? 2600.0f : 260.0f, 0.6f);
     m_street.set(140);
     const float more = 0.55f * q.punch, level = q.level * m_gain * s.quiet;
-    const float cabin = level * 0.34f * (0.8f + 0.2f * q.inside) * m_in;
-    const float leak = level * q.inside * (0.05f + 0.55f * saturate(q.open)) * (1 - m_in);   // through the sheet metal and open doors
+    const float cabin = level * 0.58f * (0.75f + 0.25f * q.inside) * m_in;
+    const float leak = level * q.inside * (0.035f + 0.60f * saturate(q.open)) * (1 - m_in);   // through the sheet metal and open doors
     const float street = level * q.outside * 1.15f * (1 - 0.80f * m_in);                      // of the loudspeakers outside
     for (int i = 0; i < n; i++) {
         float x[2] = {left[i], right[i]};
