@@ -3,7 +3,7 @@
 // low bridges, ground inside of tunnels, missing markings, roads that end nowhere and places where traffic would be trapped.
 //
 //   road_inspector <greece.map> <report folder> [-r x0 z0 x1 z1] [-t threads] [-s] [-v fault]
-//   -d   x z radius: lists the roads there and does nothing else; with -g the grid of the ground
+//   -d   x z radius: lists the roads there and does nothing else; with -g the grid of the ground, with -h the houses
 //   -r   only this rectangle (metres, as in the game), -s without the squares (network and profiles only)
 //
 // The program has no dependencies on Windows or the engine: see tools/build_inspector.sh
@@ -873,7 +873,7 @@ int main(int count, char** a) {
         return 2;
     }
     Inspector p;
-    bool squares = true, grid = false;
+    bool squares = true, grid = false, houses = false;
     double look[3] = {0, 0, 0};
     std::string stations;
     for (int i = 3; i < count; i++) {
@@ -884,6 +884,7 @@ int main(int count, char** a) {
         else if (s == "-w") p.waves = true;
         else if (s == "-p" && i + 1 < count) stations = a[++i];
         else if (s == "-g") grid = true;
+        else if (s == "-h") houses = true;
         else if (s == "-d" && i + 3 < count) look[0] = atof(a[i + 1]), look[1] = atof(a[i + 2]), look[2] = atof(a[i + 3]), i += 3;
     }
     if (stations.empty() && look[2] <= 0) { // nobody wants to find out after half an hour that the report cannot be written
@@ -1021,6 +1022,18 @@ int main(int count, char** a) {
                 }
                 printf("\n");
             }
+            return 0;
+        }
+        if (houses) { // the houses there: place, storeys, kind of use, height, size
+            const int a = int(std::floor(look[0] / T)), b = int(std::floor(look[1] / T));
+            if (TileP t = p.core.tile(a - I0, b - J0, 4); t && t->blds)
+                for (uint32_t k = 0; k < t->blds->n; k++) {
+                    double x = 0, z = 0;
+                    const uint32_t from = t->blds->off[k], to = t->blds->off[k + 1];
+                    for (uint32_t v = from; v < to; v++) x += t->blds->xz[v * 2] * .2 / (to - from), z += t->blds->xz[v * 2 + 1] * .2 / (to - from);
+                    x += a * T, z += b * T;
+                    if (std::hypot(x - look[0], z - look[1]) < look[2]) printf("house %u at %.0f %.0f corners %u storeys %d use %d roof %d height %.1f\n", k, x, z, to - from, t->blds->fl[k], t->blds->use[k], t->blds->roof[k], double(t->blds->hm[k]));
+                }
             return 0;
         }
         p.core.edges_in(ox, oz, -r, -r, r, r, E);

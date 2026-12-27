@@ -691,6 +691,20 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
         } // otherwise a road passes right above
         else if (q.s < 1.0f) under.push_back(q);
     }
+    if (fine) { // splinters of ground between two carriageways, smaller than one step of the grid: asphalt
+        std::vector<int> small;
+        for (int j = 1; j + 1 < N; j++)
+            for (int i = 1; i + 1 < N; i++) {
+                const int k = j * N + i;
+                if (sd[k] < 0 || sd[k] > .9f || ne[k] < 0 || hole[k]) continue;
+                int road = 0;
+                float low = z[k], high = z[k]; // between roads of different height it is the slope
+                for (int b = -1; b <= 1; b++)
+                    for (int a = -1; a <= 1; a++) road += sd[k + b * N + a] < 0, low = std::min(low, z[k + b * N + a]), high = std::max(high, z[k + b * N + a]);
+                if (road >= 6 && high - low < .45f && houses.distance(x0 + i * st, x0 + j * st, 2) > 1.6f) small.push_back(k); // beside a house the ground stays
+            }
+        for (int k : small) sd[k] = -.4f;
+    }
     for (const Above& q : under) {
         float up = z[q.k] - q.z;
         if (up > (q.end < 12 ? 7.2f : 4.7f) || up < -3.f) continue; // enough ground above it: the roof of the tunnel is made lower there, see room()
@@ -1446,6 +1460,12 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
         }
         return b.rv[k];
     };
+    std::vector<V2> course; // direction of every road, for the islands between two carriageways
+    for (const Edge& g : E) {
+        const V3 v = g.p.size() > 1 ? g.p.back() - g.p.front() : V3{0, 0, 0};
+        const float l = std::max(std::hypot(v.x, v.z), 1e-3f);
+        course.push_back({v.x / l, v.z / l});
+    }
     auto cutt = [&](int a, int d) {
         float sa = L.sd[a], sd = L.sd[d];
         float t = sa / (sa - sd);
@@ -1460,7 +1480,7 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                 if (u > .02f && u < .98f) t = u;
             }
         }
-        else if (const int in = sa < 0 ? a : d, out = sa < 0 ? d : a, e = L.ne[in]; e >= 0 && L.sd[in] == L.raw[in] && !E[e].p.empty() && L.lat[in] != 0) { // the point outside belongs to another road, as in the middle of an avenue: the border of this one counts
+        else if (const int in = sa < 0 ? a : d, out = sa < 0 ? d : a, e = L.ne[in]; e >= 0 && L.ne[out] >= 0 && L.ne[out] != e && L.sd[in] == L.raw[in] && !E[e].p.empty() && L.lat[in] != 0 && std::fabs(course[(size_t)e].x * course[(size_t)L.ne[out]].x + course[(size_t)e].y * course[(size_t)L.ne[out]].y) > .94f) { // the point outside belongs to another road, as in the middle of an avenue: the border of this one counts
             const V3 p = pos(out);
             const Near n = closest(E[e], p.x, p.z);
             const float li = L.lat[in], hw = E[e].half((L.al[in] + n.s) * .5f), border = li > 0 ? hw : -hw, q = n.lat - li;

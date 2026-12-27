@@ -29,6 +29,11 @@ Surface roadSurface(WorldVertex i) {
     float distance = length(i.world - fCamera), close = 1 - smoothstep(30, 170, distance);
     float material = i.colour.r * 3, old = i.colour.g, away = i.colour.b; // away from a junction
     float side = i.uv.x, halfWidth = i.uv.y, toEdge = i.uv.z, along = i.uv.w;
+    { // on the corners of junctions the distance to the border changes slowly inside of a triangle: real metres again, or the gutter gets points
+        float2 px = ddx(i.world.xz), py = ddy(i.world.xz);
+        float ex = ddx(toEdge), ey = ddy(toEdge), area = px.x * py.y - px.y * py.x;
+        if (abs(area) > 1e-9) toEdge /= clamp(length(float2(ex * py.y - ey * px.y, ey * px.x - ex * py.x) / area), 0.25, 1);
+    }
     float4 wide = pattern(p, 27), middle = pattern(p, 163), fine = pattern(p, 1171); // 300 m, 50 m, 7 m
     bool bumps = distance < 90;
     Layer l;
