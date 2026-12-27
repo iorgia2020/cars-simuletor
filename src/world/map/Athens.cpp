@@ -530,4 +530,91 @@ void street_life(Cell2& c, const Core* core, const Lat& L, const std::vector<Edg
         }
     }
 }
+// Outside of the towns: the wooden poles of the electricity company with three wires, on one side of the road.
+// Their places follow from the roads alone, so that the wires go on from square to square
+void country_roads(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E) {
+    static const uint8_t WIRE[4] = {58, 58, 60, 255};
+    auto wired = [&](const Edge& e) {
+        if (e.p.size() < 2 || e.cls < SECONDARY || e.cls > RESID || e.fl & (F_URBAN | F_BRIDGE | F_TUNNEL | F_LINK | F_ROUND | F_PRIVATE | F_DRIVE) || e.len_ < 8) return false;
+        const uint32_t name = core->ename.size() > e.id ? core->ename[e.id] : kNoName;
+        return hash((name != kNoName ? name : e.id >> 7) * 17u + 9u) % 10 < (e.cls <= TERTIARY ? 6u : 4u);
+    };
+    auto side = [&](const Edge& e) { // always the same side of the country, whichever way the road is drawn
+        const uint32_t name = core->ename.size() > e.id ? core->ename[e.id] : kNoName, h = hash((name != kNoName ? name : e.id >> 7) * 29u);
+        const V3 v = e.p.back() - e.p.front();
+        const float a = (h & 1023) * .006135923f;
+        return -v.z * std::cos(a) + v.x * std::sin(a) >= 0 ? 1.f : -1.f;
+    };
+    auto off = [](const Edge& e) { return e.hw + 2.9f; };
+    const float high = 8.2f, span = 44;
+    for (const Edge& e : E) {
+        if (e.x1 < -60 || e.z1 < -60 || e.x0 > c.size + 60 || e.z0 > c.size + 60 || !wired(e)) continue;
+        const float sg = side(e);
+        size_t at = 0;
+        auto place = [&](float s, V3& d) {
+            while (at > 0 && e.s[at] > s) at--;
+            while (at + 2 < e.p.size() && e.s[at + 1] < s) at++;
+            const V3 a = e.p[at], b = e.p[at + 1];
+            const float l = std::max(e.s[at + 1] - e.s[at], 1e-3f);
+            d = {(b.x - a.x) / l, 0, (b.z - a.z) / l};
+            return a + (b - a) * clampf((s - e.s[at]) / l, 0, 1);
+        };
+        struct Stand {
+            V3 p, n; // foot at the height of the road, direction of the arm
+        };
+        std::vector<Stand> stands;
+        auto end = [&](bool last) { // half way to the next road: only where it goes on with poles on the same side
+            const uint32_t node = last ? e.b : e.a;
+            const Edge* next = nullptr;
+            int count = 0;
+            for (const Edge& o : E)
+                if (&o != &e && !o.p.empty() && (o.a == node || o.b == node)) count++, next = &o;
+            if (count != 1 || !wired(*next)) return;
+            auto way = [&](const Edge& g) { // away from the node
+                const bool from = g.a == node;
+                const V3 a = from ? g.p[0] : g.p.back(), b = from ? g.p[1] : g.p[g.p.size() - 2];
+                return norm(V3{b.x - a.x, 0, b.z - a.z});
+            };
+            const V3 u = way(e), v = way(*next);
+            const V3 nu = V3{-u.z, 0, u.x} * (sg * (last ? -1.f : 1.f)), nv = V3{-v.z, 0, v.x} * (side(*next) * (next->a == node ? 1.f : -1.f));
+            if (nu.x * nv.x + nu.z * nv.z < .3f) return;
+            const V3 n = norm(nu + nv);
+            stands.push_back({(last ? e.p.back() : e.p.front()) + n * ((off(e) + off(*next)) * .5f), n});
+        };
+        end(false);
+        const size_t first = stands.size();
+        const int poles = std::max(1, (int)std::lround(e.len_ / span));
+        for (int k = 0; k < poles; k++) {
+            V3 d;
+            const V3 m = place(e.len_ * (k + .5f) / poles, d), n = V3{-d.z, 0, d.x} * sg;
+            stands.push_back({m + n * off(e), n});
+        }
+        const size_t beyond = stands.size();
+        end(true);
+        for (size_t k = first; k < beyond; k++) {
+            V3 p = stands[k].p;
+            if (p.x < 0 || p.z < 0 || p.x >= c.size || p.z >= c.size || L.houses.distance(p.x, p.z, .6f) < .5f || L.bil(L.sd, p.x, p.z) < .7f || L.under(p.x, p.z, p.y, 11)) continue;
+            if (const float ground = L.bil(L.z, p.x, p.z); ground < p.y - 1.5f || ground > p.y + 4) continue; // over a slope: the wires go on without it
+            const V3 n = stands[k].n;
+            add_inst(c, I_WOODPOLE, {p.x, p.y, p.z}, std::atan2(-n.z, n.x), 1, 1, 1, 0, 0, 0, 0);
+        }
+        for (size_t k = 0; k + 1 < stands.size(); k++) {
+            const Stand &a = stands[k], &b = stands[k + 1];
+            const float l = std::hypot(b.p.x - a.p.x, b.p.z - a.p.z), sag = l * l * .00042f;
+            if (std::min(a.p.x, b.p.x) > c.size || std::min(a.p.z, b.p.z) > c.size || std::max(a.p.x, b.p.x) < 0 || std::max(a.p.z, b.p.z) < 0) continue;
+            const bool half = k < first || k + 1 >= beyond; // the wire hangs lowest in the middle between two poles, which is at the end of the road here
+            for (float x : {-.74f, 0.f, .74f}) {
+                V3 last{};
+                for (int q = 0; q <= 6; q++) {
+                    const float t = q / 6.f;
+                    V3 p = a.p + (b.p - a.p) * t + (a.n + (b.n - a.n) * t) * x;
+                    const float u = !half ? 2 * t - 1 : (k < first ? t : 1 - t);
+                    p.y += high - (half ? 4 * sag : sag) * (1 - u * u);
+                    if (q) cable(c, last, p, WIRE);
+                    last = p;
+                }
+            }
+        }
+    }
+}
 } // namespace gr

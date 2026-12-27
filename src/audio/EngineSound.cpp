@@ -68,11 +68,11 @@ void EngineSound::reset() {
 }
 
 inline float EngineSound::read(int cycle, float phase) const {
-    const Cycle& c = m_cycles[size_t(cycle)];
+    const Cycle& c = m_cycles[std::min(size_t(cycle), m_cycles.size() - 1)];
     double at = c.begin + (c.end - c.begin) * double(phase);
-    int i = int(at);
+    int i = std::clamp(int(at), 1, int(m_x->size()) - 3);
     float t = float(at - i);
-    const float* x = &(*m_x)[size_t(std::max(i - 1, 0))];
+    const float* x = &(*m_x)[size_t(i - 1)];
     return (x[1] + 0.5f * t * (x[2] - x[0] + t * (2 * x[0] - 5 * x[1] + 4 * x[2] - x[3] + t * (3 * (x[1] - x[2]) + x[3] - x[0])))) * c.gain;
 }
 
@@ -147,8 +147,10 @@ void EngineSound::shift(float load, float rpm, int programme) {
 }
 
 void EngineSound::render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n, float* air, float* cracks) {
-    m_rpm = b.rpm;
     if (m_cycles.empty()) return;
+    if (!std::isfinite(a.rpm + b.rpm + a.load + b.load + b.pedal + b.cold + a.air + b.air) || std::fabs(a.rpm) + std::fabs(b.rpm) > 60000) return reset(); // silence instead of a place outside of the recording
+    if (!std::isfinite(m_phase + double(m_wander + m_pull + m_loud + m_punch))) m_phase = 0, m_wander = m_wanderTo = m_pull = m_loud = 0, m_punch = 1, reset();
+    m_rpm = b.rpm;
     const float seconds = float(n) / kSoundRate;
     // The engine speed is never perfectly even at idle
     m_wanderTo += (m_random.white() * 0.010f - m_wanderTo) * seconds * 9;

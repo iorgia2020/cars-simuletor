@@ -85,6 +85,7 @@ Surface groundSurface(WorldVertex i) {
         float4 A = lerp(lerp(kCoverA[k00], kCoverA[k10], cf.x), lerp(kCoverA[k01], kCoverA[k11], cf.x), cf.y);
         float4 B = lerp(lerp(kCoverB[k00], kCoverB[k10], cf.x), lerp(kCoverB[k01], kCoverB[k11], cf.x), cf.y);
         float built = lerp(0.12, 1, saturate(max(town, bigCity))); // between the houses of a village there is soil and grass
+        A.x += B.w * (1 - saturate(town * 2)) * 0.4, B.w *= saturate(town * 2); // no slabs in the fields
         A = float4(A.x + A.w * (1 - built) * 0.45, A.y + A.w * (1 - built) * 0.25, A.z, A.w * built);
         float island = smoothstep(0.27, 0.31, bigCity) * (1 - smoothstep(0.42, 0.48, bigCity)); // Cyclades and Dodecanese: thin dry grass, stones, granite
         A.xyz = lerp(A.xyz, float3(A.x * 0.70, saturate(A.y + 0.16 * (1 - A.w)), A.z * 0.6), island);
@@ -189,10 +190,11 @@ Surface groundSurface(WorldVertex i) {
         // Edge of the road and pavement
         if (toRoad < 40) {
             if (pavement < 0.01 && pavement > -0.5 && i.colour.b < 0.3) { // gravel and dust beside the asphalt
-                float edge = 1 - smoothstep(0.35, 1.5, toRoad + middle.g * 0.9 + grain * 0.6 - 0.35);
+                float4 tiny = pattern(p, 5851);
+                float reach = toRoad + (middle.g - 0.4) * 0.9 + (fine.r - 0.5) * 0.9 + (tiny.g - 0.5) * 0.5, edge = 1 - smoothstep(0.45, 0.95, reach);
                 if (edge > 0.01) {
-                    Layer x = lay(T_GRAVEL, T_GRAVEL_N, g, 5461, bumps);
-                    x.colour *= float3(0.72, 0.80, 0.98) * lerp(1, clamp(real / 0.2, 0.7, 1.4), 0.35);
+                    Layer x = lay(T_GRAVEL, T_GRAVEL_N, p, 5461, bumps); // the same stones as on the edge of the asphalt
+                    x.colour *= float3(0.72, 0.80, 0.98) * lerp(1, clamp(real / 0.2, 0.7, 1.4), 0.35 * smoothstep(0.1, 0.7, toRoad));
                     colour = lerp(colour, x.colour, edge);
                     bump = lerp(bump, x.normal, edge);
                     roughness = lerp(roughness, x.roughness, edge);

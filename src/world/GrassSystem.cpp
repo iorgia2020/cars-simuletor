@@ -107,8 +107,8 @@ void GrassSystem::plant(Tile& t, const WorldCell& cell, std::vector<Tuft>& out) 
         const Vec3 normal = normalize(Vec3{-dx / float(c.step), 1, -dz / float(c.step)});
         const float slope = 1 - normal.y;
         const float big = patches(wx, wz, 11, 1), small = patches(wx, wz, 2.3f, 2), wild = patches(wx, wz, 5.5f, 3);
-        const float roadside = 0.35f * (1 - smoothstep(2.0f, 9.0f, edge)) * (m.cover > 0.1f ? 1.0f : 0.0f);
-        float cover = saturate(m.cover + roadside) * smoothstep(0.30f, 1.5f, edge + (small - 0.5f) * 1.2f) * (1 - smoothstep(0.22f, 0.38f, slope));
+        const float roadside = 0.55f * (1 - smoothstep(1.2f, 7.0f, edge)) * (m.cover > 0.1f ? 1.0f : 0.0f);
+        float cover = saturate(m.cover + roadside) * smoothstep(0.25f, 0.95f, edge + (small - 0.5f) * 1.1f) * (1 - smoothstep(0.22f, 0.38f, slope));
         cover *= m.green > 0.9f ? 1.0f : smoothstep(0.62f, 0.38f, big * 0.55f + small * 0.45f - (cover - 0.28f) * 0.9f);
         if (luck > std::min(0.25f + cover * 1.2f, 1.2f) * (cover > 0.01f ? 1.0f : 0.0f) * m_dense) continue;
         Tuft g;
@@ -116,7 +116,8 @@ void GrassSystem::plant(Tile& t, const WorldCell& cell, std::vector<Tuft>& out) 
         g.nx = int8_t(clamp(normal.x, -1, 1) * 127), g.nz = int8_t(clamp(normal.z, -1, 1) * 127);
         float h = m.height * (0.55f + 0.75f * size) * (0.6f + 0.8f * small);
         if (m.green < 0.9f) h *= 1 + 1.3f * smoothstep(0.62f, 0.85f, wild) + 0.35f * roadside; // spots that nobody has mown
-        h *= lerp(0.45f, 1.0f, smoothstep(0.4f, 2.0f, edge));
+        h *= lerp(0.55f, 1.0f, smoothstep(0.4f, 1.5f, edge));
+        if (m.green < 0.9f && edge > 0.8f && edge < 3.5f) h *= 1 + 0.6f * smoothstep(0.45f, 0.75f, wild); // high dry weeds that nobody cuts beside the road
         g.height = uint8_t(clamp(h / 1.2f, 0.02f, 1) * 255);
         g.green = uint8_t(saturate(m.green + 0.5f * smoothstep(0.80f, 0.95f, patches(wx, wz, 26, 4))) * 255);
         g.r = 104, g.g = 100, g.b = 74;

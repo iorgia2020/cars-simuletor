@@ -646,6 +646,12 @@ void Game::sound(float dt) {
         auto add = [&](DVec3 position, Vec3 velocity, AudioScene::Other o, float weight) {
             const Vec3 d = position - c.position;
             const float far = std::max(length(d), 0.5f);
+            if (!std::isfinite(far + o.speed + o.top + dot(own, own) + dot(velocity, velocity))) { // tell where it comes from, once
+                static bool told = false;
+                if (!told) log::warn("sound: car %u has no number for its place or speed: distance %.1f, speed %.1f, top %.1f, own %.1f, its velocity %.1f %.1f %.1f, race %d, players %d", o.number, double(far), double(o.speed), double(o.top), double(length(own)), double(velocity.x), double(velocity.y), double(velocity.z), int(m_rivals.heard().size()), int(m_remotes.size()));
+                told = true;
+                return;
+            }
             if (far > 110) return;
             o.place = d + Vec3{0, 0.5f, 0};
             o.closing = dot(own - velocity, d) / far;
@@ -1495,6 +1501,19 @@ void Game::registerCommands() {
         for (int i = 0; i < 1200 && m_missions.looking(); i++) SDL_Delay(50), m_missions.collect();
         for (const Job& j : m_missions.offers())
             log::info("offer %d: %s, from %s to %s, %.0f m + %.0f m, %d euro, calm %.0f s, %zu turns", int(j.kind), j.cargo.c_str(), j.from.c_str(), j.to.c_str(), double(j.approach), double(j.route->length), j.pay, double(j.route->time), j.route->turns.size());
+    });
+    m_script.add("contest", [this](const Script::Arguments& a) { // [km/h] [m/s2]: tests: takes the first race with others, stands at its start and drives by itself
+        const auto& all = m_missions.offers();
+        for (size_t k = 0; k < all.size(); k++)
+            if (all[k].kind == JobKind::Race && all[k].rivals > 0) {
+                m_missions.accept(k, m_navigation);
+                m_vehicle.reset({m_missions.job().x, m_world.surface(m_missions.job().x, m_missions.job().z).height, m_missions.job().z}, 0);
+                m_running = m_auto = m_cameraOnCar = true;
+                m_autoLimit = Script::number(a, 0, 120), m_autoBend = Script::number(a, 1, 5);
+                m_autoRoute = nullptr;
+                return log::info("contest %zu: %s with %d rivals", k, m_missions.job().to.c_str(), m_missions.job().rivals);
+            }
+        log::info("no race with rivals here");
     });
     m_script.add("job", [this](const Script::Arguments& a) { m_missions.accept(size_t(Script::number(a, 0)), m_navigation); });
     m_script.add("work", [this](const Script::Arguments& a) { // tests: the car does job number a by itself. [km/h] [sideways m/s2]

@@ -14,7 +14,7 @@ from meshkit import Mesh, disc, polygon, rounded, turn  # noqa: E402
 # must match shaders/prop.hlsl
 STEEL, PAINT, CONCRETE, WOOD, PANE, LAMP, SIGNAL, SIGN, SPEED, CURVE, FAN, ABSORBER, DARKGLASS, BOARD, LITBOARD, LED, OWN, BLADE, BAR, LANE = range(20)
 # must match enum in src/world/map/CellBuilder.h
-KIND = dict(lamp=1, lamp_big=2, signal=3, stop=4, yield_=5, bus=6, pylon=7, solar=8, tank=9, antenna=10, limit=11, curve=12, bench=13, bin=14, shrine=15, kiosk=17, km=19, lantern=20, trolley=21, fishboat=22, yacht=23, ac=24, sailboat=25, fuel=26, totem=27, wind=28, lighthouse=29, toll_booth=32, toll_arm=33, toll_cushion=34, toll_light=35, rio1=36, rio2=37, rio3=38, rio4=39, bollard=90, cabinet=91, planter=92, cafe=93, litter=94, hanglamp=95, statue=96)
+KIND = dict(lamp=1, lamp_big=2, signal=3, stop=4, yield_=5, bus=6, pylon=7, solar=8, tank=9, antenna=10, limit=11, curve=12, bench=13, bin=14, shrine=15, kiosk=17, km=19, lantern=20, trolley=21, fishboat=22, yacht=23, ac=24, sailboat=25, fuel=26, totem=27, wind=28, lighthouse=29, toll_booth=32, toll_arm=33, toll_cushion=34, toll_light=35, rio1=36, rio2=37, rio3=38, rio4=39, bollard=90, cabinet=91, planter=92, cafe=93, litter=94, hanglamp=95, statue=96, woodpole=97)
 GALV, BLACK, WHITE, DARK, GREY = (0.52, 0.54, 0.55), (0.018, 0.019, 0.02), (0.74, 0.74, 0.72), (0.055, 0.06, 0.065), (0.30, 0.31, 0.32)
 CELL = dict(stop=0, right=1, left=2, yield_=3, bus=4, crossing=5, parking=6, no_parking=7, no_entry=8, one_way=9, roundabout=10, kiosk=11, poster=12)
 
@@ -948,12 +948,26 @@ def statue(d):  # a bust of bronze on a pedestal of marble
     return m
 
 
+def woodpole(d):  # the poles of the electricity company along the roads of the country; the arm lies along x, the wires go along z
+    m, wood = Mesh(), (0.115, 0.082, 0.056)
+    s = pick(d, 12, 7, 5)
+    m.lathe([(0.150, -1.6), (0.142, 0.0), (0.128, 3.0), (0.108, 6.0), (0.092, 8.45), (0.02, 8.55), (0, 8.55)], wood, WOOD, s)
+    m.box((0, 7.98, 0.11), (1.70, 0.10, 0.09), wood, WOOD, 0.008 if d == 0 else 0)
+    if d < 2:
+        for x in (-1, 1):
+            m.tube([(x * 0.55, 7.95, 0.12), (x * 0.06, 7.35, 0.10)], 0.012, GALV, STEEL, 5)
+        for x in (-0.74, 0.0, 0.74):
+            m.lathe([(0.012, 8.02), (0.045, 8.06), (0.030, 8.10), (0.050, 8.14), (0.032, 8.18), (0.040, 8.22), (0, 8.24)], (0.30, 0.22, 0.17), PAINT, pick(d, 9, 6), (x, 0, 0.11), extra=0.25)
+        m.box((0.0, 2.2, 0.140), (0.16, 0.20, 0.006), (0.62, 0.42, 0.02), PAINT, extra=0.4)
+    return m
+
+
 def unit_(v):
     return v / np.linalg.norm(v)
 
 
 PROPS = dict(lamp=lamp, lamp_big=lambda d: lamp(d, 8.6, 1.9, 0.098, 0.048, 0.72, 0.30), signal=signal, stop=stop, yield_=yield_, bus=bus, pylon=pylon, solar=solar, tank=tank, antenna=antenna, limit=limit,
-             curve=curve, bench=bench, bin=container, shrine=shrine, kiosk=kiosk, km=km, lantern=lantern, trolley=trolley, fishboat=fishboat, yacht=yacht, sailboat=sailboat, bollard=bollard, cabinet=cabinet, planter=planter, cafe=cafe, litter=litter, hanglamp=hanglamp, statue=statue, ac=ac, fuel=fuel, totem=totem, wind=wind, lighthouse=lighthouse,
+             curve=curve, bench=bench, bin=container, shrine=shrine, kiosk=kiosk, km=km, lantern=lantern, trolley=trolley, fishboat=fishboat, yacht=yacht, sailboat=sailboat, bollard=bollard, cabinet=cabinet, planter=planter, cafe=cafe, litter=litter, hanglamp=hanglamp, statue=statue, woodpole=woodpole, ac=ac, fuel=fuel, totem=totem, wind=wind, lighthouse=lighthouse,
              toll_booth=toll_booth, toll_arm=toll_arm, toll_cushion=toll_cushion, toll_light=toll_light,
              rio1=rio(0), rio2=rio(1), rio3=rio(2), rio4=rio(3))
 VERTEX = np.dtype([('p', '<f4', 3), ('n', '<i2', 2), ('c', 'u1', 4), ('uv', '<f4', 2), ('uv2', '<f4', 2)])

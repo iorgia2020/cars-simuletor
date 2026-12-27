@@ -172,7 +172,8 @@ GBuffer ps(WorldVertex i) {
         l.roughness = 0.42;
     } else if (kind == kCable) { // 16 mm thick, never thinner than what can be seen
         float away_ = abs(at.y - 0.5) * 0.1; // at least as wide as a pixel, and gone far away
-        cut = away_ > 0.5 * max(0.016, min(q.pixel * 1.1, 0.09)) || noise < smoothstep(0.05, 0.16, q.pixel);
+        float wide = length(vEye - i.world) * vLodScale; // of a pixel there; the slope of a ribbon seen from below says nothing about it
+        cut = away_ > 0.5 * max(0.016, min(wide * 1.15, 0.09)) || noise < 0.85 * smoothstep(0.08, 0.35, wide);
         l.colour = paint;
         l.roughness = 0.5;
     } else if (kind == kTag) { // a name on a wall, see tools/build_tags.py

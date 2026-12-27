@@ -1810,6 +1810,33 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
             tri(a, f, e);
             tri(a, d, f);
         }
+    if (!lod) { // roads of the country below a slope: a flat ditch of concrete takes the water
+        static const uint8_t DITCH[4] = {150, 148, 142, 255};
+        for (const Edge& e : E) {
+            if (e.p.size() < 2 || e.cls > TERTIARY || e.cls == MOTORWAY || e.fl & (F_URBAN | F_BRIDGE | F_TUNNEL | F_UNPAVED | F_ROUND | F_LINK) || e.len_ < 20) continue;
+            if (e.x1 < -10 || e.z1 < -10 || e.x0 > c.size + 10 || e.z0 > c.size + 10) continue;
+            const Line l = resample(e, 3);
+            for (float side : {-1.f, 1.f}) {
+                std::vector<char> free(l.p.size(), 0), steep(l.p.size(), 0);
+                auto border = [&](size_t q, float more) { return l.p[q] + l.n[q] * (side * (e.half(l.s[q]) + .06f + more)); };
+                for (size_t q = 0; q < l.p.size(); q++) {
+                    const V3 in = border(q, 0), out = border(q, .95f), far = border(q, 6);
+                    if (far.x < -13 || far.z < -13 || far.x > c.size + 13 || far.z > c.size + 13) continue;
+                    free[q] = L.bil(L.jn, in.x, in.z) < .05f && L.bil(L.sd, out.x, out.z) > .5f && L.houses.distance(out.x, out.z, 1) > .8f && !L.under(in.x, in.z, l.p[q].y, 3);
+                    steep[q] = L.bil(L.z, far.x, far.z) - L.bil(L.z, in.x, in.z) > 1.1f;
+                }
+                for (size_t q = 1; q < l.p.size(); q++) {
+                    if (!free[q] || !free[q - 1]) continue;
+                    int sum = 0, all = 0; // it does not stop for a small gap in the slope
+                    for (int d = -4; d <= 4; d++)
+                        if ((int)q + d >= 0 && (int)q + d < (int)l.p.size()) all++, sum += steep[(size_t)((int)q + d)];
+                    if (sum * 2 < all) continue;
+                    const V3 a = border(q - 1, 0), b = border(q - 1, .95f), o = border(q, .95f), i = border(q, 0);
+                    if (own(c, (a + o) * .5f)) lay(c.mark, L, a, b, o, i, DITCH, 0, l.s[q - 1], 1, l.s[q], .012f, 2);
+                }
+            }
+        }
+    }
     { // kerbs and gutters: strips of one width along the border, round every bend
         std::unordered_map<int, int> from, to;
         for (int i = 0; i < (int)kerbs.size(); i++) from[kerbs[i].x] = i, to[kerbs[i].y] = i;
@@ -2144,6 +2171,7 @@ std::shared_ptr<Cell> Core::build(int lod, int ci, int cj, int flags) const {
         if (flags & 4) points(c, this, L, E, lod);
         if (flags & 4) lines(c, this, L, E, lod);
         if (!lod && (flags & 4)) street_life(c, this, L, E);
+        if (!lod && (flags & 4)) country_roads(c, this, L, E);
         landmarks(c);
         if (lod <= 1) clear_venues(c, L);
         clear_sites(c, this);

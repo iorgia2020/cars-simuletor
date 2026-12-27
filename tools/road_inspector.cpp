@@ -920,6 +920,10 @@ int main(int count, char** a) {
                 const auto c = p.core.build(0, i, j, 7);
                 for (const auto& [kind, group] : c->inst)
                     for (size_t t = 0; t + 15 < group.t.size(); t += 16) printf("%d %.1f %.1f %.1f\n", kind, c->ox + (double)group.t[t + 3], c->oz + (double)group.t[t + 11], group.t[t + 7]);
+                for (size_t v = 0; v < c->rail.nv(); v += 24)
+                    if (int(c->rail.uv2[v * 2] + .5f) == 18) printf("cable %.1f %.1f %.1f\n", c->ox + (double)c->rail.v[v * 3], c->oz + (double)c->rail.v[v * 3 + 2], c->rail.v[v * 3 + 1]);
+                for (size_t v = 0; v < c->mark.nv(); v += 40)
+                    if (c->mark.uv2[v * 2] > 1.5f) printf("ditch %.1f %.1f %.1f\n", c->ox + (double)c->mark.v[v * 3], c->oz + (double)c->mark.v[v * 3 + 2], c->mark.v[v * 3 + 1]);
                 for (const Cell::Lab& l : c->labs) printf("label %d %.1f %.1f %.1f %s\n", l.kind, c->ox + (double)l.p.x, c->oz + (double)l.p.z, l.p.y, l.name < p.names.size() ? p.names[l.name].c_str() : "");
             }
         return 0;

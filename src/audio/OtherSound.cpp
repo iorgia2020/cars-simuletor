@@ -32,9 +32,13 @@ void OtherSound::take(const AudioScene::Other& c) {
     m_hornVoice.stop();
 }
 
-void OtherSound::render(float* out, int n, const AudioScene& s, const AudioScene::Other& c) {
+void OtherSound::render(float* out, int n, const AudioScene& s, const AudioScene::Other& car) {
     std::memset(out, 0, sizeof(float) * size_t(n));
     if (!m_clips) return;
+    AudioScene::Other c = car; // a number that is none would stay in every sound after it, and lead out of the recordings
+    auto sane = [](float v, float lo, float hi, float instead) { return std::isfinite(v) ? clamp(v, lo, hi) : instead; };
+    c.speed = sane(c.speed, 0, 150, 0), c.closing = sane(c.closing, -150, 150, 0), c.top = sane(c.top, 10, 150, 50);
+    if (!std::isfinite(c.place.x + c.place.y + c.place.z)) c.number = 0;
     const float seconds = float(n) / kSoundRate;
     const bool same = c.number == m_number;
     const float wanted = same && c.number && s.drives ? 1.0f : 0.0f, from = m_gain;

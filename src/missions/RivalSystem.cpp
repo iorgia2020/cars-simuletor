@@ -318,6 +318,16 @@ void RivalSystem::update(const VehicleSystem& player, bool night, bool wet, floa
             }
             settle(r, dt);
         }
+        if (!std::isfinite(r.position.x + r.position.y + r.position.z) || !std::isfinite(r.v + r.s + r.side + r.yaw + r.height + r.sideSpeed + dot(r.forward, r.forward) + dot(r.up, r.up))) { // never let such a number go on to the sound, the picture and the others
+            log::warn("race: %s was nowhere: v %.1f s %.1f side %.1f yaw %.2f height %.1f sideways %.2f, forward %.2f %.2f %.2f, free %d back %.1f stuck %.1f after %.1f s, dt %.4f", r.car.c_str(), double(r.v), double(r.s), double(r.side), double(r.yaw), double(r.height), double(r.sideSpeed), double(r.forward.x), double(r.forward.y), double(r.forward.z), int(r.free), double(r.back), double(r.stuck), double(m_clock), double(dt));
+            if (r.body != UINT32_MAX) m_physics->removeVehicle(r.body), r.body = UINT32_MAX;
+            r.free = r.placed = false;
+            r.v = r.a = r.sideSpeed = r.lean = r.dive = r.spin = r.steer = r.height = r.back = r.stuck = 0;
+            if (!std::isfinite(r.s)) r.s = std::max(m_player - 30, r.start);
+            r.side = 0;
+            r.forward = along(r.s), r.up = {0, 1, 0};
+            settle(r, 1);
+        }
         // Pressed against another car: nobody gets on like this
         if (m_running && !r.finished && !r.out && r.back <= 0 && m_clock > 4 && r.v < 0.7f) r.stuck += dt;
         else r.stuck = std::max(r.stuck - 2 * dt, 0.0f);

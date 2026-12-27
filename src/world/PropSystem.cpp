@@ -63,6 +63,7 @@ void PropSystem::addSolids(const InstanceGroup& g, std::vector<Vec3>& out) const
         {gr::I_CAFE, {{{0, 0.4f, 0}, {0.7f, 0.8f, 0.7f}}}},
         {gr::I_LITTER, {{{0, 0.45f, 0}, {0.40f, 0.9f, 0.40f}}}},
         {gr::I_STATUE, {{{0, 1.2f, 0}, {1.5f, 2.4f, 1.5f}}}},
+        {gr::I_WOODPOLE, {{{0, 1.5f, 0}, {0.26f, 3.4f, 0.26f}}}},
         {gr::I_LANTERN, {{{0, 1.8f, 0}, {0.36f, 3.6f, 0.36f}}}},
         {gr::I_TROLLEY, {{{0, 3, 0}, {0.28f, 6, 0.28f}}}},
         {gr::I_SIGNAL, {{{0, 1.6f, 0}, {0.12f, 3.2f, 0.12f}}}},

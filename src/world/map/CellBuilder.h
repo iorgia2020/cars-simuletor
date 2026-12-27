@@ -64,7 +64,8 @@ enum {
     I_CAFE,
     I_LITTER,
     I_HANGLAMP,
-    I_STATUE
+    I_STATUE,
+    I_WOODPOLE
 };
 
 struct Cell2 : Cell {
@@ -237,6 +238,7 @@ void clear_sites(Cell2& c, const Core* core);
 void median_kerbs(Cell2& c, const Lat& L, const std::vector<Edge>& E); // between two carriageways that are close to each other
 void sports(Cell2& c, const Lat& L); // lines, goals and baskets
 void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E); // railings, trolley wires, harbours
+void country_roads(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E); // poles with wires
 void street_life(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E);
 bool old_lamps(const Cell2& c, const Edge& e);
 bool hanging_lamps(const Cell2& c, const Core* core, const Edge& e); // they hang from cables across the street

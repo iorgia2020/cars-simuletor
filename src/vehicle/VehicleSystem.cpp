@@ -293,6 +293,13 @@ void VehicleSystem::update(const DriverInput& input, const DrivingSettings& sett
         m_old = m_new;
         drive(input, settings, h);
         m_physics.step();
+        if (const DVec3 p = m_physics.position(); !std::isfinite(p.x + p.y + p.z) || !std::isfinite(dot(m_physics.velocity(), m_physics.velocity()))) { // back to the last place that was one
+            const Vec3 f = rotate(m_old.rotation, {0, 0, -1});
+            log::warn("physics: the car was nowhere, last at %.1f %.1f %.1f", m_old.position.x, m_old.position.y, m_old.position.z);
+            reset(m_old.position, std::atan2(f.x, -f.z));
+            m_rest = 0;
+            break;
+        }
         const Collision& hit = m_world->collision();
         if (hit.speed > m_hit.speed) m_hit = hit;
         else m_hit.slide = std::max(m_hit.slide, hit.slide);

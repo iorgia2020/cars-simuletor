@@ -125,7 +125,18 @@ Surface roadSurface(WorldVertex i) {
             }
         }
         // Dust and small stones at the edge
-        float dust = smoothstep(-0.65, 0.02, toEdge + (fine.r - 0.5) * 0.5);
+        if (along < 0) { // outside of the towns the asphalt ends in a ragged edge: pieces have broken off, gravel lies on it
+            float4 tiny = pattern(p, 5851);
+            float rough_ = smoothstep(0.20, 0.36, old); // not on motorways and national roads
+            float ragged = toEdge - 0.12 * (1 - rough_) + rough_ * ((fine.r - 0.42) * 0.55 + (tiny.g - 0.5) * 0.16) + (tiny.a - 0.5) * lerp(0.03, 0.10, rough_), soft = max(fwidth(toEdge), 0.02);
+            float gone = smoothstep(-0.10 - soft, -0.10 + soft, ragged), film = smoothstep(-0.95, -0.10, ragged) * smoothstep(0.40, 0.72, middle.g * 0.6 + fine.b * 0.5);
+            Layer x = lay(T_GRAVEL, T_GRAVEL_N, p, 5461, bumps);
+            x.colour *= float3(0.72, 0.80, 0.98);
+            l.colour = lerp(l.colour, x.colour * 0.92, film * lerp(0.12, 0.45, rough_) * smoothstep(0.3, 0.6, lum(x.colour) / 0.21)); // single stones and sand on the asphalt
+            l.colour *= 1 - 0.55 * smoothstep(-0.20, -0.11, ragged) * (1 - gone) * close; // the broken edge, seen from its side
+            l = blend(l, x, gone);
+        }
+        float dust = along < 0 ? 0 : smoothstep(-0.65, 0.02, toEdge + (fine.r - 0.5) * 0.5);
         if (dust > 0.01) {
             float3 g = look(T_GRAVEL, p, 5461).rgb * float3(0.70, 0.78, 0.95);
             l.colour = lerp(l.colour, g, dust * 0.65 * smoothstep(0.35, 0.65, lum(g) / 0.21 * 0.5 + dust * 0.3));
