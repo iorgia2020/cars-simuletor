@@ -7,6 +7,26 @@ GBuffer psMark(WorldVertex i) { // white and yellow lines, worn by tyres; the st
     float distance = length(i.world - fCamera), near = 1 - smoothstep(30, 90, distance);
     float4 fine = pattern(p, 1171), tiny = pattern(p, 5851);
     float stones = lum(look(T_OLD_ASPHALT, p, 3413).rgb) / lum(mean_asphalt_old_a);
+    if (i.uv.z > 0.5) { // the gutter: concrete, a joint every three metres, drains. uv: 0 at the kerb, metres along it
+        float3 concrete = look(T_CONCRETE, p, 2731).rgb / mean_concrete_a;
+        float pixel = max(fwidth(i.uv.y), 1e-4), joint = saturate((0.006 + pixel * 0.5 - abs(frac(i.uv.y / 3) - 0.5) * 3) / pixel) * saturate(0.012 / pixel);
+        float low = smoothstep(0.75, 0.05, i.uv.x), dirt = saturate(low * 0.45 + 0.45 * smoothstep(0.35, 0.75, pattern(p, 163).g * 0.6 + fine.r * 0.4));
+        Surface g = defaultSurface();
+        g.albedo = float3(0.285, 0.275, 0.255) * concrete * (0.82 + 0.3 * tiny.r) * (1 - 0.45 * dirt) * (1 - 0.5 * joint);
+        g.albedo *= 1 - 0.45 * smoothstep(0.93, 1.0, i.uv.x) * near; // the seam to the asphalt
+        g.roughness = 0.85;
+        g.normal = normalize(i.normal);
+        float drain = fmod(i.uv.y, 26) - 13;
+        if (abs(drain) < 0.27 && i.uv.x > 0.06 && i.uv.x < 0.94) { // a grille of iron
+            float bar = abs(frac(drain * 18) - 0.5), rim = step(0.245, abs(drain)) + step(i.uv.x, 0.12) + step(0.88, i.uv.x);
+            g.albedo = lerp(0.008, float3(0.085, 0.078, 0.070), saturate(smoothstep(0.20, 0.26, bar) + rim) * lerp(0.6, 1, near)) * (0.8 + 0.4 * fine.g);
+            g.roughness = 0.5;
+        }
+        float w = fWeather.x, pool = w > 0.001 ? max(puddleAt(p), low * fWeather.z * 0.8) : 0;
+        g.albedo *= lerp(1, 0.55, w);
+        g.roughness = lerp(lerp(g.roughness, 0.25, w), 0.04, pool);
+        return pack(g, i.now, i.before);
+    }
     float worn = lerp(0.03, 0.26, smoothstep(0.48, 0.78, pattern(p, 163).b * 0.6 + pattern(p, 27).r * 0.4)); // how much of the paint has gone here
     worn += 0.14 * smoothstep(0.45, 0.50, abs(i.uv.x - 0.5) + 0.06 * (fine.a - 0.5)); // the edges go first
     float grain = saturate(tiny.a * 0.45 + fine.a * 0.25 + (1.35 - stones) * 0.45); // high stones lose their paint first

@@ -239,7 +239,7 @@ Surface groundSurface(WorldVertex i) {
                         c0 = lerp(c0, lerp(float3(0.50, 0.385, 0.17), float3(0.40, 0.32, 0.18), hash21(plate_)) * (0.6 + 0.4 * concrete) * (1 - 0.5 * gap) * (1 - 0.3 * ribs) * (1 - 0.4 * grime), strip);
                     } else c0 = lerp(c0, float3(0.52, 0.40, 0.12) * (0.6 + 0.4 * concrete), strip * 0.85);
                 }
-                float kerb = 1 - smoothstep(0.15, 0.17, toRoad);
+                float kerb = (1 - smoothstep(0.15, 0.17, toRoad)) * smoothstep(60, 110, distance); // near the eye it is a strip of its own
                 float3 stone = float3(0.47, 0.455, 0.42) * (0.5 + 0.5 * concrete);
                 if (athens) {
                     float stretch = hash21(float2(floor(tiled.x / 24), 7));
@@ -271,7 +271,7 @@ Surface groundSurface(WorldVertex i) {
             }
         }
         if (i.colour.b > 0.01) { // squares, pedestrian streets, courts: the kind is in the width of the pavement
-            float seen = smoothstep(0.42, 0.58, i.colour.b), kerb = 1 - smoothstep(0.15, 0.17, toRoad), grime = middle.r * fine.g;
+            float seen = smoothstep(0.42, 0.58, i.colour.b), kerb = (1 - smoothstep(0.15, 0.17, toRoad)) * smoothstep(60, 110, distance), grime = middle.r * fine.g;
             float3 concrete = look(T_CONCRETE, p, 2731).rgb / mean_concrete_a, c0, plate = float3(0, 0, 1);
             float smoothness = 0.78;
             float2 slab;
@@ -312,7 +312,7 @@ Surface groundSurface(WorldVertex i) {
         }
         if (pavement < -0.5) { // between two carriageways: a kerb, then earth with weeds and bushes
             float3 concrete = look(T_CONCRETE, p, 2731).rgb / mean_concrete_a;
-            float kerb = 1 - smoothstep(0.17, 0.20, toRoad);
+            float kerb = (1 - smoothstep(0.17, 0.20, toRoad)) * smoothstep(60, 110, distance);
             colour = lerp(lerp(l.colour, l.colour * float3(0.9, 0.95, 0.8), 0.5), athens ? lerp(0.36, stripes(tiled.x, middle.g * 0.6 + fine.r * 0.4).rgb, 0.9) * (0.5 + 0.5 * concrete) : float3(0.47, 0.455, 0.42) * (0.5 + 0.5 * concrete), kerb);
             roughness = lerp(0.95, 0.8, kerb);
         }

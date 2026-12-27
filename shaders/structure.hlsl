@@ -118,7 +118,7 @@ GBuffer ps(WorldVertex i) {
         o.metal = 0.6;
     } else if (kind == kKerb) {
         l = lay(T_CONCRETE, T_CONCRETE_N, q, 1.6, bumps);
-        float x = abs(frac(at.x) - 0.5);
+        float x = abs(frac(i.uv.x) - 0.5);
         float joint = smoothstep(0.5 - 0.006 - q.pixel, 0.5 - 0.004, x) * saturate(0.012 / q.pixel);
         l.colour = lerp(lum(l.colour / mean_concrete_a), l.colour / mean_concrete_a, 0.5) * lerp(paint * 0.62, 0.40, 0.4) * (0.75 + 0.4 * middle.r) * (1 - 0.5 * joint);
         if (paint.b < paint.r * 0.4) { // see bearing() in RoadSurface.cpp

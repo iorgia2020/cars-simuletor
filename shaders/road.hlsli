@@ -92,14 +92,14 @@ Surface roadSurface(WorldVertex i) {
         float metres = along >= 0 ? along : -1 - along;
         [loop] for (int kind = 0; kind < 2; kind++) {
             float cell = kind ? 61 : 27, number = floor(metres / cell);
-            float4 h = float4(hash22(float2(number + kind * 517, floor(old * 255) + 3)), hash22(float2(number + kind * 91, floor(old * 255) + 71)));
+            float4 h = float4(hash22(float2(number + kind * 517, floor(old * 255 + 0.5) + 3)), hash22(float2(number + kind * 91, floor(old * 255 + 0.5) + 71)));
             float2 middle_ = float2((number + 0.5) * cell, 0), half_ = float2(0.28 + 0.25 * h.z, 99);
             if (kind == 0) {
                 half_ = float2(lerp(0.7, 11, h.y * h.y), lerp(0.35, max(halfWidth * 0.48, 0.6), h.z));
                 middle_.y = (h.w < 0.5 ? -1 : 1) * (halfWidth - half_.y - 0.25 * h.w);
             }
             float2 d2 = abs(float2(metres, side) - middle_) - half_ + (fine.rg - 0.5) * 0.05;
-            float d = max(d2.x, d2.y), here = step(h.x, kind ? (along >= 0 ? 0.30 : 0.04) : 0.05 + 0.30 * age) * smoothstep(0.90, 1.0, away);
+            float d = max(d2.x, d2.y), here = step(h.x, kind ? (along >= 0 ? 0.30 : 0.04) : 0.05 + 0.30 * age) * smoothstep(0.905, 0.985, away);
             float inside = here * smoothstep(0.03, -0.03, d);
             if (inside > 0.01) {
                 Layer x = lay(T_ASPHALT, T_ASPHALT_N, p, 4096, bumps);
@@ -131,18 +131,13 @@ Surface roadSurface(WorldVertex i) {
             l.colour = lerp(l.colour, g, dust * 0.65 * smoothstep(0.35, 0.65, lum(g) / 0.21 * 0.5 + dust * 0.3));
         }
         if (along >= 0) { // town street: concrete gutter with drains, manhole covers
-            float gutter = smoothstep(-0.34, -0.32, toEdge);
+            float gutter = smoothstep(-0.34, -0.32, toEdge) * smoothstep(60, 110, distance); // near the eye there are strips, see kerbs in RoadSurface.cpp
             float3 concrete = look(T_CONCRETE, p, 2731).rgb / mean_concrete_a;
             l.colour = lerp(l.colour, float3(0.31, 0.30, 0.275) * concrete * (1 - 0.35 * fine.g), gutter);
-            l.colour *= 1 - 0.5 * smoothstep(0.02, 0, abs(toEdge + 0.33)) * close;
-            float g = along + step(0, side) * 11, drain = abs(fmod(g, 26) - 13);
-            if (drain < 0.30 && toEdge > -0.52) {
-                l.colour = lerp(float3(0.10, 0.10, 0.11), 0.012, step(0.45, frac(along * 14)) * close);
-                l.roughness = 0.5;
-            }
+            l.colour *= 1 - 0.18 * smoothstep(-0.75, -0.33, toEdge) * (0.5 + fine.g); // water runs there and leaves its dirt
             float2 m = float2(fmod(along, 47) - 23.5, side - (hash21(float2(floor(along / 47), halfWidth * 7)) - 0.5) * halfWidth);
             float d = length(m);
-            if (d < 0.36 && away > 0.6) {
+            if (d < 0.36 && away > 0.93) {
                 l.colour = lerp(float3(0.085, 0.08, 0.075), 0.05, step(0.5, frac(m.x * 9)) * step(0.5, frac(m.y * 9)) * close);
                 l.colour *= 1 - 0.7 * smoothstep(0.31, 0.33, d) * (1 - smoothstep(0.34, 0.36, d));
                 l.roughness = 0.45;

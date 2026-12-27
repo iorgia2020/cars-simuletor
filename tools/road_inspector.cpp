@@ -1030,7 +1030,7 @@ int main(int count, char** a) {
                 for (int i = i0 - n; i <= i0 + n; i++) {
                     if (i < 0 || j < 0 || i >= L.N || j >= L.N) continue;
                     const size_t k = size_t(j * L.N + i);
-                    printf("%5.1f/%4.1f/%3.0f/%d+%d ", double(L.z[k]), double(L.dem[k]), std::min(double(L.wsd[k]), 99.0), L.cover.empty() ? 0 : L.cover[k], L.hole[k]);
+                    printf("%5.1f/%4.1f/%3.0f/%d+%d ", double(L.z[k]), double(L.dem[k]), std::min(double(L.sd[k]), 99.0), L.cover.empty() ? 0 : L.cover[k], L.hole[k]);
                 }
                 printf("\n");
             }
