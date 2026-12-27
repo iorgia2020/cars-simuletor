@@ -13,7 +13,7 @@ public:
     void clear() { m_data = nullptr, m_way.clear(); }
 
     void go(std::deque<DVec3> way, float heading, const std::string& then); // along the points, then turns and does this
-    bool arrived() const { return m_way.empty() && m_turned; }
+    bool arrived() const { return !m_data || (m_way.empty() && m_turned); }
     void act(const std::string& move); // now, at this place
     void face(const DVec3* somebody) { m_to = somebody ? *somebody : DVec3{}, m_faces = somebody != nullptr; } // turns to the player and talks
     void carry(bool on, const DVec3* target = nullptr) { m_carries = on, m_reaches = target != nullptr, m_hand = target ? *target : DVec3{}; }

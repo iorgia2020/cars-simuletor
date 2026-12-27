@@ -12,6 +12,9 @@ std::vector<StartPlace>& startPlaces() {
     static std::vector<StartPlace> list = {
         {"Ανάβυσσος – Σούνιο", "Anavyssos – Sounio", "Ο παραλιακός δρόμος Αθηνών – Σουνίου, με στροφές πάνω από τη θάλασσα", "The coast road from Athens to Sounio, bends above the sea", -7990, 75042, 140},
         {"Αθήνα – κέντρο", "Athens – centre", "Οδός Ακαδημίας, στο κέντρο της πόλης", "Akadimias Street in the middle of the city", -23643, 45725, 330},
+        {"Αθήνα – Σύνταγμα", "Athens – Syntagma", "Λεωφόρος Αμαλίας, μπροστά στη Βουλή", "Amalias Avenue before the Parliament", -23211, 46867, 9},
+        {"Αθήνα – Στύλοι του Ολυμπίου Διός", "Athens – Temple of Zeus", "Λεωφόρος Αμαλίας, κάτω από την Ακρόπολη", "Amalias Avenue below the Acropolis", -23454, 47389, 35},
+        {"Αθήνα – ΟΑΚΑ", "Athens – Olympic stadium", "Μπροστά στο Ολυμπιακό Στάδιο του Μαρουσιού", "Before the Olympic stadium of Marousi", -18678, 40368, 272},
         {"Αθήνα – Λεωφόρος Συγγρού", "Athens – Syngrou Avenue", "Η μεγάλη λεωφόρος από το κέντρο προς τη θάλασσα", "The great avenue from the centre to the sea", -24186, 48271, 215},
         {"Πειραιάς", "Piraeus", "Στους δρόμους του μεγαλύτερου λιμανιού", "The streets of the largest port", -31011, 50433, 200},
         {"Ναός του Ποσειδώνα", "Temple of Poseidon", "Το ακρωτήριο Σούνιο, στο νότιο άκρο της Αττικής", "Cape Sounio, the southern end of Attica", 1673, 81976, 200},
@@ -23,6 +26,7 @@ std::vector<StartPlace>& startPlaces() {
         {"Ιωάννινα", "Ioannina", "Ακτή Μιαούλη, δίπλα στη λίμνη Παμβώτιδα", "Akti Miaouli beside Lake Pamvotida", -269350, -145180, 345},
         {"Καλαμάτα", "Kalamata", "Οδός Ναυαρίνου, στην παραλία", "Navarinou Street at the beach", -167919, 150699, 90},
         {"Μύκονος", "Mykonos", "Ο δρόμος πάνω από τη Χώρα", "The road above the town", 117689, 103525, 140},
+        {"Μύκονος – Παλιό λιμάνι", "Mykonos – old port", "Δίπλα στη Χώρα και στους μύλους", "Beside the town and the windmills", 117622, 104586, 202},
         {"Σαντορίνη", "Santorini", "Φηρά, πάνω από την καλντέρα", "Fira, above the caldera", 128573, 218202, 310},
         {"Ηράκλειο", "Heraklion", "Στους δρόμους της πρωτεύουσας της Κρήτης", "The streets of the capital of Crete", 102110, 338512, 90},
         {"Χανιά", "Chania", "Κοντά στην παλιά πόλη", "Near the old town", 1567, 319986, 270},

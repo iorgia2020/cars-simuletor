@@ -25,13 +25,16 @@ void Bystander::change(int move) {
 }
 
 void Bystander::go(std::deque<DVec3> way, float heading, const std::string& then) {
+    if (!m_data) return; // nobody is there: has arrived already
     m_way = std::move(way);
     m_goal = m_home = heading;
     m_habit = m_data->move(then);
     m_turned = false;
 }
 
-void Bystander::act(const std::string& move) { m_habit = m_data->move(move); }
+void Bystander::act(const std::string& move) {
+    if (m_data) m_habit = m_data->move(move);
+}
 
 void Bystander::update(float dt, const std::function<double(DVec3)>& ground) {
     if (!m_data) return;

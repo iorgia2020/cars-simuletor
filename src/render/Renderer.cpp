@@ -259,7 +259,7 @@ void Renderer::render(const FrameInput& in, const SceneCallbacks& scene) {
         float light = std::exp2(average); // kcd/m2
         float dark = lerp(0.62f, 1.0f, smoothstep(-9.0f, 1.0f, average)); // a night picture stays dark
         // The bright parts keep their drawing: a sunny road between dark trees must not turn white
-        float wanted = std::min(0.33f * dark / std::max(light, 1e-6f), 0.62f / std::max(std::exp2(measured[1]), 1e-6f));
+        float wanted = std::min(0.37f * dark / std::max(light, 1e-6f), 0.86f / std::max(std::exp2(measured[1]), 1e-6f));
         wanted = clamp(wanted, 0.004f, 260.0f) * m_settings.brightness;
         float seconds = wanted < m_exposure ? 0.25f : 0.55f;
         m_prevExposure = m_exposure;

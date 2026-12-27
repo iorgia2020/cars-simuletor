@@ -1159,7 +1159,7 @@ void Game::registerCommands() {
         log::info("%s at %.0f %.0f %.1f, ground %.2f at the building", v->name.c_str(), v->x, v->z, double(v->y), m_world.surface(v->x, v->z).height);
     });
     m_script.add("shop", [this](const Script::Arguments& a) { // after "venue": the page of the dealer or of the workshop, as with the key at the counter [car]
-        if (m_testVenue) m_venue = m_testVenue;
+        if (m_testVenue) setVenue(m_testVenue);
         openShop(a.empty() ? "" : a[0]);
         m_showUi = true;
         m_ui.black(0);

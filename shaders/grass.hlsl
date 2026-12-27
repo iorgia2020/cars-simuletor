@@ -120,7 +120,7 @@ GBuffer ps(BladeVertex i) {
     float3 v = normalize(vEye - i.world), n = normalize(i.normal);
     if (dot(n, v) < 0) n = -n;
     float distance = length(vEye - i.world);
-    s.normal = normalize(lerp(n, i.ground, lerp(0.55, 0.92, saturate(distance / 40)))); // a meadow is lit like the ground it grows on
+    s.normal = normalize(lerp(n, i.ground, lerp(0.55, 0.96, saturate(distance / 14)))); // a meadow is lit like the ground it grows on
     float straw = saturate((i.colour.r - i.colour.g) / max(i.colour.r, 0.01) * 6), deep = lerp(lerp(0.42, 0.66, straw), 1, smoothstep(0, 0.65, i.up.x)); // light falls through dry grass down to the ground
     s.albedo = i.colour * lerp(deep, 1, saturate(distance / 24)) * (1 - 0.12 * (1 - abs(i.up.y)) * step(distance, 6)) * lerp(1, 0.70, fWeather.x);
     s.occlusion = lerp(lerp(lerp(0.35, 0.62, straw), 1, saturate((distance - 6) / 30)), 1, smoothstep(0, 0.8, i.up.x));
