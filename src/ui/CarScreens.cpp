@@ -447,7 +447,7 @@ void CarScreens::stereo(UiDraw& d, const ScreenInfo& info, float w, float dt) {
     const bool plays = !info.song.empty();
     d.text(Font::Strong, 34, 34, 26, plays ? format("CD  %02d / 06", info.number + 1) : "CD", low);
     d.text(Font::Strong, 34, w - 34, 26, clockText(info.hour), white, Align::Right);
-    const std::string name = plays ? info.song : tr("Πάτα M για μουσική", "Press M for music");
+    const std::string name = plays ? info.song : tr("Πάτα N για μουσική", "Press N for music");
     float size = 74;
     while (size > 40 && d.width(Font::Head, size, name) > w - 68) size -= 2;
     d.text(Font::Head, size, w / 2, 92, name, white, Align::Centre);

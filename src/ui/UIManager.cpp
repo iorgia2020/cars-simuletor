@@ -62,7 +62,7 @@ std::string actionName(Action a) {
         {"Κοίτα πίσω", "Look back"}, {"Φώτα", "Lights"}, {"Μεγάλα φώτα", "High beam"}, {"Φλας αριστερά", "Indicator left"}, {"Φλας δεξιά", "Indicator right"},
         {"Αλάρμ", "Hazard lights"}, {"Κόρνα", "Horn"}, {"Υαλοκαθαριστήρες", "Wipers"}, {"Μηχανή εμπρός / σβηστή", "Engine start / stop"}, {"Αυτόματο / χειροκίνητο", "Automatic / manual"},
         {"Πρόγραμμα οδήγησης", "Driving programme"}, {"Ευστάθεια DSC", "Stability control DSC"}, {"Κιβώτιο P", "Selector P"}, {"Κιβώτιο R", "Selector R"}, {"Κιβώτιο N", "Selector N"}, {"Κιβώτιο D", "Selector D"},
-        {"Επιστροφή στον δρόμο", "Back to the road"}, {"Οθόνη αυτοκινήτου", "Screen in the car"}, {"Μουσική στο αυτοκίνητο", "Music in the car"}, {"Ανάλυση φυσικής", "Physics analysis"}, {"Μήνυμα (online)", "Message (online)"}, {"Συμμετοχή σε αγώνα (online)", "Join a race (online)"}, {"Φωτογραφία", "Photo"}, {"Χρήση, γέμισμα στο πρατήριο", "Use, fill up at the station"}, {"Επιλογές, έξοδος από το αυτοκίνητο", "Options, get out of the car"}, {"Τρέξιμο", "Run"}, {"Μενού", "Menu"}};
+        {"Επιστροφή στον δρόμο", "Back to the road"}, {"Οθόνη αυτοκινήτου", "Screen in the car"}, {"Μουσική στο αυτοκίνητο", "Music in the car"}, {"Χάρτης", "Map"}, {"Ανάλυση φυσικής", "Physics analysis"}, {"Μήνυμα (online)", "Message (online)"}, {"Συμμετοχή σε αγώνα (online)", "Join a race (online)"}, {"Φωτογραφία", "Photo"}, {"Χρήση, γέμισμα στο πρατήριο", "Use, fill up at the station"}, {"Επιλογές, έξοδος από το αυτοκίνητο", "Options, get out of the car"}, {"Τρέξιμο", "Run"}, {"Μενού", "Menu"}};
     static_assert(std::size(names) == size_t(kActions));
     return names[int(a)][Language::now];
 }
@@ -77,6 +77,7 @@ void UIManager::open(Page p) {
     m_path.clear();
     m_page = m_next = p;
     m_open = 0;
+    m_fresh = true;
 }
 
 void UIManager::message(const std::string& text, float seconds) {
@@ -536,6 +537,7 @@ void UIManager::instruments(UiContext& c, float dt) {
                     {k(Action::Camera), tr("Κάμερα", "Camera")},
                     {k(Action::Use), tr("Βγες / μπες στο αυτοκίνητο", "Get out / in")},
                     {k(Action::Interact), tr("Πόρτες, καπό, επιλογές", "Doors, hood, options")},
+                    {k(Action::Map), tr("Χάρτης και GPS", "Map and GPS")},
                     {k(Action::Music), tr("Μουσική", "Music")},
                     {k(Action::Reset), tr("Πίσω στον δρόμο", "Back to the road")},
                     {"Esc", tr("Μενού", "Menu")}};
@@ -564,6 +566,9 @@ void UIManager::frame(UiContext& c, float dt) {
     m_black = approach(m_black, 0, dt * 1.6f);
     if (hidden) return;
     float s = m_s;
+    const bool fresh = m_fresh;
+    m_fresh = false;
+    if (fresh) c.input.menu = InputManager::Navigation();
 
     if (m_page == Page::None) {
         if (!c.foot.outside) instruments(c, dt), analysis(c, dt);
@@ -599,9 +604,9 @@ void UIManager::frame(UiContext& c, float dt) {
         balance(c);
         if (m_menu.moved) send(Event::Moved);
         if (m_menu.accepted) send(Event::Accepted);
-        if (m_menu.back() && c.input.setup() == InputManager::Setup::Off) { // one page back
+        if ((m_menu.back() || (m_page == Page::Map && !fresh && c.input.pressed(Action::Map))) && c.input.setup() == InputManager::Setup::Off) { // one page back
             if (m_page == Page::Tune && tuneBack()) {
-            } else if (m_page == Page::Pause || (c.shop && m_path.empty())) send(Event::Resume);
+            } else if (m_page == Page::Pause || (m_page == Page::Map && m_path.empty()) || (c.shop && m_path.empty())) send(Event::Resume);
             else if (m_page == Page::Main || m_page == Page::Mode) to(Page::Quit);
             else m_next = Page::None;
             send(Event::Back);

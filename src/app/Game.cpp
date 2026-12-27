@@ -216,6 +216,7 @@ void Game::save() {
 void Game::enter(State s) {
     if (s == State::Menu && m_vehicle.ready()) m_vehicle.physics().engine().reset(false); // the car stands still, only the surroundings are heard
     if (s == State::Driving && m_state == State::Menu) m_vehicle.startEngine();
+    m_controls.stopTyping(InputManager::Typed::Cancelled); // a name that was being written: the keys drive again
     m_state = s;
     m_running = s == State::Driving;
     m_cameraOnCar = s == State::Driving || s == State::Paused || s == State::Shop;
@@ -774,8 +775,8 @@ void Game::monkey() {
     if (!dice(90)) m_controls.hold(Action::Run, dice(2) == 0);
     if (!dice(18)) {
         const Action a = Action(dice(kActions));
-        const bool rare = a == Action::Menu || a == Action::Interact || a == Action::Use || a == Action::Engine || a == Action::Park || a == Action::Neutral || a == Action::Reverse;
-        if (a != Action::Photo && (!rare || !dice(m_foot.outside() ? 2 : 9))) m_controls.press(a);
+        const bool rare = a == Action::Menu || a == Action::Map || a == Action::Interact || a == Action::Use || a == Action::Engine || a == Action::Park || a == Action::Neutral || a == Action::Reverse;
+        if (a != Action::Photo && (!rare || !dice(m_foot.outside() ? 2 : 9))) m_controls.press(a), m_controls.menu.back = a == Action::Menu || a == Action::Reset; // Esc and Backspace mean both
         if (!dice(30)) m_controls.press(Action::Drive);
         if (!dice(400)) { // somewhere else, in another car
             const CarOffer& o = m_catalogue.all()[size_t(dice(int(m_catalogue.all().size())))];
@@ -815,11 +816,16 @@ void Game::frame() {
     updateGarage(dt);
     if (m_state == State::Driving) {
         actions();
-        if (m_controls.pressed(Action::Menu) && m_controls.typedNow == InputManager::Typed::Nothing) enter(State::Paused);
+        if (m_controls.typedNow == InputManager::Typed::Nothing) {
+            if (m_controls.pressed(Action::Menu) && !m_footMenu) enter(State::Paused); // Esc closes the small menu first
+            else if (m_controls.pressed(Action::Map)) enter(State::Paused), m_ui.open(UIManager::Page::Map);
+        }
         m_saveTime += dt;
         if (m_saveTime > 60) save();
     } else if (m_state == State::Paused && m_controls.pressed(Action::Menu) && m_ui.page() == UIManager::Page::Pause && m_controls.device() == InputDevice::Gamepad) {
         enter(State::Driving); // the Start button of a gamepad; Esc is handled by the menu
+    } else if (m_state == State::Paused && m_ui.page() == UIManager::Page::Pause && m_controls.pressed(Action::Map)) {
+        m_ui.open(UIManager::Page::Map);
     } else if (m_state == State::Test && m_running) {
         actions();
     }
@@ -1402,13 +1408,14 @@ void Game::registerCommands() {
         e.text.text = t.c_str();
         m_controls.event(e);
     });
-    m_script.add("key", [](const Script::Arguments& a) { // enter esc backspace
+    m_script.add("key", [](const Script::Arguments& a) { // enter esc backspace, or the name of a key: as if it was pressed
         SDL_Event e{};
         e.type = SDL_EVENT_KEY_DOWN;
-        e.key.scancode = a.empty() || a[0] == "enter" ? SDL_SCANCODE_RETURN : (a[0] == "esc" ? SDL_SCANCODE_ESCAPE : SDL_SCANCODE_BACKSPACE);
+        e.key.scancode = a.empty() || a[0] == "enter" ? SDL_SCANCODE_RETURN : (a[0] == "esc" ? SDL_SCANCODE_ESCAPE : SDL_GetScancodeFromName(a[0].c_str()));
         e.key.down = true;
         SDL_PushEvent(&e);
     });
+    m_script.add("where", [this](const Script::Arguments& a) { log::info("where %s: state %d, page %d, small menu %d", a.empty() ? "" : a[0].c_str(), int(m_state), m_ui.isOpen() ? int(m_ui.page()) : 0, int(m_footMenu)); });
     m_script.add("analysis", [this](const Script::Arguments& a) { m_settings.view.analysis = Script::number(a, 0, 1) != 0; });
     m_script.add("wear", [this](const Script::Arguments& a) { // percent, of all tyres
         for (int i = 0; i < 4; i++) m_garage.active().tyres[size_t(i)] = float(Script::number(a, 0, 0)) / 100, m_vehicle.physics().setWear(i, float(Script::number(a, 0, 0)) / 100);

@@ -41,7 +41,8 @@ const ActionInfo kInfo[kActions] = {
     {"drive", SDL_SCANCODE_4, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"reset", SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_R, -1, ""},
     {"display", SDL_SCANCODE_TAB, SDL_SCANCODE_UNKNOWN, -1, ""},
-    {"music", SDL_SCANCODE_M, SDL_SCANCODE_UNKNOWN, -1, ""},
+    {"music", SDL_SCANCODE_N, SDL_SCANCODE_UNKNOWN, -1, ""},
+    {"map", SDL_SCANCODE_M, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"analysis", SDL_SCANCODE_F2, SDL_SCANCODE_UNKNOWN, -1, ""},
     {"chat", SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER, -1, ""},
     {"join", SDL_SCANCODE_F3, SDL_SCANCODE_UNKNOWN, -1, ""},
@@ -171,6 +172,10 @@ void InputManager::load(const Ini& ini) {
         std::vector<float> k = ini.numbers("controls", name);
         for (size_t s = 0; s < 2; s++) m_key[i][s] = s < k.size() && k[s] >= 0 && k[s] < float(SDL_SCANCODE_COUNT) ? SDL_Scancode(int(k[s])) : SDL_SCANCODE_UNKNOWN;
     }
+    if (!ini.has("controls", "key_map")) // saved before the map had a key: until then M was the music
+        for (int i = 0; i < kActions; i++)
+            for (SDL_Scancode& k : m_key[i])
+                if (Action(i) != Action::Map && k == SDL_SCANCODE_M) k = Action(i) == Action::Music ? SDL_SCANCODE_N : SDL_SCANCODE_UNKNOWN;
     m_key[int(Action::Menu)][0] = SDL_SCANCODE_ESCAPE; // always reachable
     settings.wheelDegrees = clamp(ini.number("controls", "wheel_degrees", settings.wheelDegrees), 180, 1440);
     settings.wheelForce = clamp(ini.number("controls", "wheel_force", settings.wheelForce), 0, 1);

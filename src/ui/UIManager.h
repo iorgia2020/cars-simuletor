@@ -125,6 +125,7 @@ private:
     float m_tabX = 0, m_tabW = 0, m_slide = 0; // the moving line below the tabs; the tiles come in
     Vec2 m_cursor;          // on the map, pixels from its middle
     bool m_mapOpen = false, m_drag = false;
+    bool m_fresh = false; // opened in this frame: the key that did it must not work in the page as well
     float m_dragged = 0;
     void page(UiContext& c, float dt);
     // CareerPages.cpp
