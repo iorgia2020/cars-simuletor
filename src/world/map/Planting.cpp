@@ -160,7 +160,9 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
         V3 n = L.normal(gi, gj);
         if (n.y < .55f && kind != I_ROCK && kind != I_SHRUB && kind != I_FIR) return;
         V3 p{x, L.bil(L.z, x, z) - .06f * sc, z};
-        add_inst(c, kind, p, yaw, sc, sc * (.92f + .16f * ((s >> 9 & 15) / 15.f)), sc, ((s >> 4) & 255) / 255.f, ((s >> 12) & 255) / 255.f, 0, 0);
+        const bool cushion = kind == I_SHRUB && (sty == 2 || sty == 3 || (sty == 5 && p.y < 500)); // thyme and thorny burnet: low, round, brown in summer (the 2 tells the shader)
+        const float wide = sc * (cushion ? .84f : 1.f), high = sc * (.92f + .16f * ((s >> 9 & 15) / 15.f)) * (cushion ? .44f : 1.f);
+        add_inst(c, kind, p, yaw, wide, high, wide, ((s >> 4) & 255) / 255.f, ((s >> 12) & 255) / 255.f + (cushion ? 2.f : 0.f), 0, 0);
     };
     // natural cover: one jittered lattice, thinned by class
     const float sp = 5.f;
@@ -177,7 +179,7 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
             static const float D[17] = {0, .22f, .42f, .10f, .82f, .80f, .80f, .012f, 0, 0, 0, .30f, .06f, .012f, .75f, .42f, .74f};
             float d = D[std::min(cl, 16)];
             if (sty == 1 && cl == 11) d = .17f;
-            if (sty == 2 || sty == 3) d = cl == 11 ? .045f : (cl == 15 ? .16f : (cl == 7 ? .02f : (cl == 5 || cl == 6 || cl == 16 ? .45f : (cl == 3 ? .26f : (cl == 2 ? .36f : d)))));
+            if (sty == 2 || sty == 3) d = cl == 11 ? .045f : (cl == 15 ? .16f : (cl == 7 ? .02f : (cl == 5 || cl == 6 || cl == 16 ? .45f : (cl == 3 ? .46f : (cl == 2 ? .60f : (cl == 4 ? .85f : d))))));
             if (const int on = L.covered(x, z); on >= 14) {
                 if (on != 17 && on != 19) continue; // squares and sports grounds
                 if (on == 17 && cl != 15) d *= .5f;
@@ -284,7 +286,7 @@ void scatter(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                     }
                     // into a narrow street one has to turn first
                     float room = e.hw * 2 - ((parking(e) == 3) ? 3.9f : 1.95f), away = room < 3.4f ? 18.f : 15.f;
-                    if (pk && (h >> 12 & 7) < 5 && s > away && s < e.len_ - away) {
+                    if (pk && room > 2.55f && (h >> 12 & 7) < 5 && s > away && s < e.len_ - away) {
                         V3 q = p + nn * (side * (e.hw - .98f));
                         if (q.x < 0 || q.z < 0 || q.x >= c.size || q.z >= c.size || L.bil(L.jn, q.x, q.z) > .02f) continue;
                         if (std::fabs(L.bil(L.sd, q.x, q.z) + 1.f) > .5f) continue;

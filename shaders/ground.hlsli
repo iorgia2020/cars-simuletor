@@ -4,18 +4,17 @@
 #include "world.hlsli"
 
 // Kinds of land (Corine and OpenStreetMap)
-static const int ROCK = 1, SCRUB = 3, CONIFER = 5, BROADLEAF = 6, OLIVE = 7, VINEYARD = 8, FIELD = 9, ORCHARD = 10, TOWN = 11, INDUSTRY = 12, BEACH = 13, MARSH = 14, LAWN = 15,
-                 MIXED = 16, SQUARE = 18;
+// 1 rock 2 bare 3 grass 4 bushes 5 high forest 6 pines 7 field 8 olives 9 vines 10 fruit 11 town 12 industry 13 beach 14 marsh 15 park 16 oaks 18 square
 // How much of the ground is covered by dry or green grass, loose stones, needles and leaves, concrete
 static const float4 kCoverA[19] = {
     float4(0.35, 0.25, 0.05, 0), float4(0.12, 0.55, 0, 0),    float4(0.35, 0.25, 0.05, 0), float4(0.42, 0.34, 0.06, 0), float4(0.42, 0.30, 0.06, 0),
-    float4(0.14, 0.08, 0.85, 0), float4(0.34, 0.05, 0.65, 0), float4(0.42, 0.14, 0.05, 0), float4(0.22, 0.12, 0, 0),    float4(0.74, 0.05, 0, 0),
+    float4(0.14, 0.08, 0.85, 0), float4(0.24, 0.10, 0.66, 0), float4(0.74, 0.05, 0, 0),    float4(0.42, 0.14, 0.05, 0), float4(0.22, 0.12, 0, 0),
     float4(0.52, 0.06, 0.05, 0), float4(0.40, 0.14, 0, 0.30), float4(0.20, 0.26, 0, 0.45), float4(0, 0.10, 0, 0),       float4(0.85, 0, 0.10, 0),
     float4(1, 0, 0, 0),          float4(0.22, 0.10, 0.70, 0), float4(0.35, 0.25, 0.05, 0), float4(0, 0, 0, 1)};
 // bare rock, sand, watered green, marble slabs
 static const float4 kCoverB[19] = {
-    float4(0.05, 0, 0, 0), float4(0.62, 0, 0, 0),    float4(0.05, 0, 0, 0),    float4(0.16, 0, 0, 0), float4(0.10, 0, 0, 0), float4(0.04, 0, 0.05, 0), float4(0, 0, 0.30, 0),
-    float4(0, 0, 0.12, 0), float4(0, 0, 0, 0),       float4(0, 0, 0.05, 0),    float4(0, 0, 0.40, 0), float4(0, 0, 0.15, 0), float4(0, 0, 0, 0),       float4(0, 1, 0, 0),
+    float4(0.05, 0, 0, 0), float4(0.62, 0, 0, 0),    float4(0.05, 0, 0, 0),    float4(0.16, 0, 0, 0), float4(0.10, 0, 0, 0), float4(0.04, 0, 0.05, 0), float4(0.05, 0, 0.08, 0),
+    float4(0, 0, 0.05, 0), float4(0, 0, 0.12, 0),    float4(0, 0, 0, 0),       float4(0, 0, 0.40, 0), float4(0, 0, 0.15, 0), float4(0, 0, 0, 0),       float4(0, 1, 0, 0),
     float4(0, 0, 0.70, 0), float4(0, 0, 1, 0),       float4(0.03, 0, 0.12, 0), float4(0, 0, 0, 0),    float4(0, 0, 0, 1)};
 
 int landAt(int2 c) { return min(int(gTexArrayUint[draw.texClass].Load(int4(clamp(c, 0, 127), draw.sliceClass, 0)).r), 18); }
@@ -66,6 +65,9 @@ Surface groundSurface(WorldVertex i) {
         float4 B = lerp(lerp(kCoverB[k00], kCoverB[k10], cf.x), lerp(kCoverB[k01], kCoverB[k11], cf.x), cf.y);
         float built = lerp(0.12, 1, saturate(max(town, bigCity))); // between the houses of a village there is soil and grass
         A = float4(A.x + A.w * (1 - built) * 0.45, A.y + A.w * (1 - built) * 0.25, A.z, A.w * built);
+        float island = smoothstep(0.27, 0.31, bigCity) * (1 - smoothstep(0.42, 0.48, bigCity)); // Cyclades and Dodecanese: thin dry grass, stones, granite
+        A.xyz = lerp(A.xyz, float3(A.x * 0.70, saturate(A.y + 0.16 * (1 - A.w)), A.z * 0.6), island);
+        B.xz = lerp(B.xz, float2(saturate(B.x + 0.10 * (1 - A.w)), B.z * 0.15), island);
         A.x = saturate(A.x + 0.30 * (1 - smoothstep(1, 9, toRoad)) * (1 - A.w)); // weeds along the road
         float beach = (1 - smoothstep(3, 9, toWater + middle.r * 4)) * step(height, 5) * (1 - A.w) * (1 - steep);
         B.y = max(B.y, beach);
@@ -87,7 +89,7 @@ Surface groundSurface(WorldVertex i) {
         // Colour of grass through the year; some spots stay green in summer
         float3 dry = fSeason.x * float3(0.115, 0.165, 0.052) + fSeason.y * float3(0.355, 0.275, 0.150) + fSeason.z * float3(0.275, 0.225, 0.125) + fSeason.w * float3(0.105, 0.142, 0.055);
         float3 lush = float3(0.072, 0.118, 0.036);
-        float3 grassColour = lerp(dry, lush, saturate(B.z + smoothstep(0.86, 0.97, wide.g) * 0.5)) * (0.85 + 0.3 * middle.g);
+        float3 grassColour = lerp(dry, lush, saturate(B.z + smoothstep(0.86, 0.97, wide.g) * 0.5 * (1 - island))) * (0.85 + 0.3 * middle.g);
         grassColour *= lerp(1, clamp(s * 1.10 / dry, 0.55, 1.5), 0.55 * (1 - B.z));
 
         // The satellite sees the same mixture from above: every material takes a part of its colour

@@ -36,6 +36,7 @@ public:
     bool moved = false, accepted = false; // for the sounds
     bool overRows() const { return m_over; }
     int focus() { return m_focus[m_page]; }
+    void choose(int number) { m_focus[m_page] = number; }
     void scroll(InputManager& input); // pages with text only: arrow keys move the text
 
 private:

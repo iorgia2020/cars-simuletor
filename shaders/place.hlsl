@@ -5,7 +5,7 @@
 struct PlaceDraw { // must match Places::Push
     float3 offset;
     float sine, cosine, lift, liftBefore, lamps; // lift: metres; lamps: share of their light
-    uint sign, mode, spare0, spare1; // mode: 0 building, 1 thing in a hand, 2 hose
+    uint sign, mode, murals, spare1; // mode: 0 building, 1 thing in a hand, 2 hose
     float4 turn; // 1: quaternion; 2: other end of the hose from the first one, how far it hangs down
 };
 ConstantBuffer<PlaceDraw> draw : register(b0);
@@ -162,8 +162,20 @@ GBuffer ps(PlacePixel i) {
         float row = floor(i.own.y / 0.2), along = at.x + (fmod(row, 2) == 0 ? 0 : 0.2);
         float line_ = max(joint(along, 0.4, 0.008, q.pixel), joint(i.own.y, 0.2, 0.008, q.pixel));
         s.albedo = (i.own.y < 1.4 ? float3(0.12, 0.19, 0.25) : s.albedo) * lerp(0.88, 1.08, hash21(float2(floor(along / 0.4), row))) * lerp(0.8, 1.05, pattern(q, 3).g);
-        s.albedo *= 1 - 0.35 * line_;
         s.roughness = i.own.y < 1.4 ? 0.45 : 0.85;
+        // Graffiti on three of the walls, see tools/build_murals.py: the wall opposite the doors, the left and the right one
+        float2 u = -1;
+        if (i.ownNormal.z > 0.9 && i.own.z < -6.2) u = float2((i.own.x + 8.375) / 16.75, 0);
+        else if (i.ownNormal.x > 0.9 && i.own.x < -8.2) u = float2((6.375 - i.own.z) / 12.75 * 0.5, 1);
+        else if (i.ownNormal.x < -0.9 && i.own.x > 8.2) u = float2((i.own.z + 6.375) / 12.75 * 0.5 + 0.5, 1);
+        if (u.x >= 0) {
+            float high = saturate((5.2 - i.own.y) / 5.17), top = u.y > 0.5 ? 1216.0 / 2048 : 0, tall = u.y > 0.5 ? 832.0 / 2048 : 1216.0 / 2048;
+            float4 paint = gTex[draw.murals].Sample(sAnisoClamp, float2(u.x, top + clamp(high, 0.004, 0.996) * tall));
+            float cover = paint.a * (1 - 0.16 * smoothstep(0.62, 0.85, pattern(q, 0.6).g));
+            s.albedo = lerp(s.albedo, paint.rgb * 0.92, cover);
+            s.roughness = lerp(s.roughness, 0.42, cover);
+        }
+        s.albedo *= 1 - 0.35 * line_;
     } else if (m == kPanel) {
         s.albedo *= 1 - 0.75 * joint(at.x + 0.3, 1.5, 0.006, q.pixel);
         s.albedo *= lerp(0.90, 1.0, smoothstep(0.2, 0.7, pattern(q, 6).r));

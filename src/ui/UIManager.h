@@ -138,6 +138,7 @@ private:
     int m_group = -1, m_place = kNoPlace; // the open group and the open place of the car; places: numbers of Tune, -1 paint, -2 leather
     float m_tuneShift = 0;
     bool m_tuneFresh = true;
+    int m_tuneAsk = -1; // the card that gets the focus on the page that opens
     const Texture* m_cards = nullptr;
     int m_cardColumns = 8;
     std::map<std::string, int> m_cardOf;

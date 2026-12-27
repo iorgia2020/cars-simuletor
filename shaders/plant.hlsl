@@ -17,6 +17,7 @@ static const float kLowEye = 8.0 * PI / 180, kHighEye = 45.0 * PI / 180;
 struct Object {
     float4 r0, r1, r2; // rows of the matrix
     float2 random;
+    float dry;    // 1: a cushion of the bare islands, brown in summer
     float3 place; // of its square
     float share, near;
 };
@@ -29,6 +30,8 @@ Object loadObject(uint number) {
     o.r1 = asfloat(all.Load4(at + 16));
     o.r2 = asfloat(all.Load4(at + 32));
     o.random = asfloat(all.Load2(at + 48));
+    o.dry = step(1.5, o.random.y);
+    o.random.y -= 2 * o.dry;
     o.place = asfloat(lists.Load3(plant.squares + (e.x >> 20) * 16));
     o.share = (e.y & 0xFFFF) / 65535.0 * 1.6;
     o.near = ((e.y >> 16) & 255) / 255.0;
@@ -64,6 +67,7 @@ struct PlantVertex {
     float3 normal : NORMAL;
     float2 uv : TEXCOORD0;
     float4 look : LOOK; // light, variation of the leaf, variation of the plant, share of the near model
+    nointerpolation float dry : DRY;
     float4 now : NOW;
     float4 before : BEFORE;
 };
@@ -74,6 +78,7 @@ PlantVertex finish(float3 p, float3 still, float3 past, Object o, VertexIn i) {
     v.normal = turned(o, octDecode(i.normal));
     v.uv = i.uv0;
     v.look = float4(i.colour.rg, o.random.y, o.near);
+    v.dry = o.dry;
     v.position = mul(vViewProj, float4(p, 1));
     v.now = mul(fViewProjPlain, float4(p, 1));
     v.before = mul(vPrevViewProj, float4(past, 1));
@@ -103,7 +108,8 @@ PlantVertex vsLeaf(VertexIn i, uint number : SV_InstanceID) {
 // ---------------------------------------------------------------- near
 static const float3 kAutumn = float3(2.1, 1.05, 0.35);
 
-float3 seasonal(float3 c, float variation) { // green of the leaves through the year
+float3 seasonal(float3 c, float variation, float dry) { // green of the leaves through the year
+    c = lerp(c, dot(c, float3(0.2126, 0.7152, 0.0722)) * float3(2.05, 1.62, 0.98), dry * (0.10 + 0.52 * fSeason.y + 0.42 * fSeason.z)); // thyme and spiny broom without rain
     if (plant.flags & 1) c *= lerp(1, kAutumn * (0.7 + 0.6 * variation), saturate(fSeason.z * 1.2 - 0.25 * variation));
     return c * lerp(1, float3(1.12, 1.0, 0.86), 0.5 * fSeason.y);
 }
@@ -146,7 +152,7 @@ GBuffer psLeaf(PlantVertex i) {
     if (dot(flat_, v) < 0) flat_ = -flat_;
     s.normal = normalize(lerp(flat_, normalize(i.normal), plant.soft));
     if (dot(s.normal, v) < 0.02) s.normal = normalize(s.normal + v * (0.02 - dot(s.normal, v) + 0.05));
-    s.albedo = seasonal(t.rgb, i.look.y) * (0.80 + 0.40 * i.look.y) * lerp(float3(0.92, 0.96, 0.9), float3(1.10, 1.04, 1.0), i.look.z) * lerp(0.62, 1.0, i.look.x) * lerp(1, 0.78, fWeather.x);
+    s.albedo = seasonal(t.rgb, i.look.y, i.dry) * (0.80 + 0.40 * i.look.y) * lerp(float3(0.92, 0.96, 0.9), float3(1.10, 1.04, 1.0), i.look.z) * lerp(0.62, 1.0, i.look.x) * lerp(1, 0.78, fWeather.x);
     s.occlusion = i.look.x;
     s.roughness = lerp(lerp(plant.roughness, 0.8, saturate(length(vEye - i.world) / 60)), 0.25, 0.7 * fWeather.x); // far leaves of all directions in one pixel
     s.specular = 0.35;
@@ -168,6 +174,7 @@ struct FarVertex {
     nointerpolation float4 eye : EYE;     // direction to the eye, size
     nointerpolation float4 right : RIGHT; // right hand side, number of the picture
     nointerpolation float4 look : LOOK;   // share of the high picture, two variations, share of the near model
+    nointerpolation float dry : DRY;
 };
 FarVertex vsFar(uint corner : SV_VertexID, uint number : SV_InstanceID) {
     static const float2 corners[6] = {float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, -1), float2(1, 1), float2(-1, 1)};
@@ -193,6 +200,7 @@ FarVertex vsFar(uint corner : SV_VertexID, uint number : SV_InstanceID) {
     v.eye = float4(eye, plant.half_ * size);
     v.right = float4(right, frac(atan2(local.x, local.y) / (2 * PI)) * kSides);
     v.look = float4(saturate((asin(clamp(eye.y, -1, 1)) - kLowEye) / (kHighEye - kLowEye)), o.random, o.near);
+    v.dry = o.dry;
     return v;
 }
 
@@ -210,7 +218,7 @@ FarPicture farPicture(FarVertex i, float2 noise) { // one of the four nearest pi
     return p;
 }
 float3 farColour(FarVertex i, FarPicture p) {
-    float3 c = seasonal(p.colour.rgb, i.look.z) * (0.84 + 0.32 * i.look.z) * lerp(float3(0.92, 0.96, 0.9), float3(1.10, 1.04, 1.0), i.look.y);
+    float3 c = seasonal(p.colour.rgb, i.look.z, i.dry) * (0.84 + 0.32 * i.look.z) * lerp(float3(0.92, 0.96, 0.9), float3(1.10, 1.04, 1.0), i.look.y);
     return c * lerp(0.62, 1.0, p.shape.a) * lerp(1, 0.78, fWeather.x);
 }
 float3 farNormal(FarVertex i, FarPicture p) {

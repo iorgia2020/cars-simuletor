@@ -22,6 +22,7 @@ void Places::init(Device& device, GraphicsPipeline& pipelines, AssetManager& ass
         std::erase_if(m_stations, [&](const Station& s) { return !map.covers(double(s.x), double(s.z)); });
     }
     m_sign = assets.texture("places_a");
+    m_murals = assets.texture("murals_a");
     for (int k = 0; k < 2; k++) {
         Kind& q = m_kinds[k];
         q.source = std::make_unique<Model>(AssetManager::model(k ? "places/workshop" : "places/dealer"));
@@ -129,7 +130,7 @@ void Places::each(DVec3 origin, const Frustum& frustum, bool glass, GeometryPool
         Push p;
         p.offset = at;
         p.sine = std::sin(v->yaw), p.cosine = std::cos(v->yaw);
-        p.sign = m_sign->srv;
+        p.sign = m_sign->srv, p.spare[0] = m_murals->srv;
         for (const Mesh* m : {&k.body, &k.lift}) {
             const MeshRange& r = glass ? m->glass : m->solid;
             if (!r) continue;
@@ -147,7 +148,7 @@ void Places::draw(Pass pass, const ViewConstants& view, DVec3 origin, GeometryPo
     for (const Tool& t : m_tools) {
         Push p;
         p.offset = t.place - origin;
-        p.sign = m_sign->srv;
+        p.sign = m_sign->srv, p.spare[0] = m_murals->srv;
         p.mode = t.hose ? 2 : 1;
         p.turn = t.turn;
         m_device->push(&p, sizeof p);

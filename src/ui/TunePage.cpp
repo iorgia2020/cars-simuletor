@@ -123,25 +123,29 @@ void UIManager::tunePage(UiContext& c, float dt) {
     m_tryPaint = std::clamp(m_tryPaint, 0, int(paints.size()) - 1);
 
     // ------------------------------------------------ frame of the picture
-    const float bottom = m_h - 58 * s, high = 300 * s, top = bottom - high, left = 56 * s, right = m_w - 56 * s;
+    const float bottom = m_h - 74 * s, high = 300 * s, top = bottom - high, left = 56 * s, right = m_w - 56 * s;
     const float cardW = 186 * s, gapX = 14 * s, basketW = 316 * s, basketX = right - basketW;
     const Colour dark = Colour::hex(0x070A0F, 0.93f * m_open), clear = Colour::hex(0x070A0F, 0);
     m_draw.fill(0, top - 330 * s, m_w, 330 * s, clear, clear, dark.fade(0.72f), dark.fade(0.72f));
     m_draw.fill(0, top, m_w, m_h - top, dark.fade(0.72f), dark.fade(0.72f), dark, dark);
     m_draw.fill(0, 0, m_w, 190 * s, dark.fade(0.62f), dark.fade(0.62f), clear, clear);
 
+    float from = 0, until = m_w; // cards outside of this are cut off
     auto card = [&](float x, float w, const std::string& name, const std::string& text, const std::string& below, const std::string& mark, Colour glowColour, bool chosen, const std::function<void(float, float, float, float)>& picture) {
         float glow;
         bool focus;
         const bool hit = m_menu.tile(x, top, w, high, glow, focus);
-        const float up = 8 * s * glow, y = top - up;
+        const float up = 8 * s * glow, y = top - up, x0 = std::max(x, from), x1 = std::min(x + w, until);
+        m_draw.clip(from, top - 40 * s, until - from, high + 80 * s);
         m_draw.shadow(x, y + 8 * s, w, high, Colour{0, 0, 0, 0.55f * m_open}, 10 * s, 22 * s);
         const Colour base = Colour::hex(0x10151D, 0.93f), lit = mix(base, Colour{glowColour.r, glowColour.g, glowColour.b, 0.95f}, 0.26f + 0.50f * glow);
         m_draw.box(x, y, w, high, lit, mix(lit, base, 0.25f), base, base, 10 * s);
         const float ph = high - 132 * s;
         picture(x + 10 * s, y + 74 * s, w - 20 * s, ph);
-        m_draw.clip(x, y, w, high);
-        m_draw.text(Font::Strong, 20 * s, x + 14 * s, y + 16 * s, name, kWhite);
+        m_draw.clip(x0, y, std::max(x1 - x0, 0.0f), high);
+        float letters = 20 * s;
+        while (letters > 13 * s && m_draw.width(Font::Strong, letters, name) > w - 26 * s) letters -= 0.5f * s;
+        m_draw.text(Font::Strong, letters, x + 14 * s, y + 16 * s + (20 * s - letters) * 0.4f, name, kWhite);
         m_draw.paragraph(Font::Text, 14 * s, x + 14 * s, y + 40 * s, w - 26 * s, text, kSoft, 1.25f);
         m_draw.box(x + 14 * s, y + high - 46 * s, w - 28 * s, 1 * s, Colour{1, 1, 1, 0.12f + 0.2f * glow});
         m_draw.text(Font::Strong, 16 * s, x + 14 * s, y + high - 32 * s, below, mix(kSoft, kWhite, glow));
@@ -150,9 +154,10 @@ void UIManager::tunePage(UiContext& c, float dt) {
             m_draw.line(ax - 16 * s, ay, ax, ay, 1.6f * s, mix(kFaint, kWhite, glow));
             m_draw.line(ax - k, ay - k, ax, ay, 1.6f * s, mix(kFaint, kWhite, glow)), m_draw.line(ax - k, ay + k, ax, ay, 1.6f * s, mix(kFaint, kWhite, glow));
         } else m_draw.text(Font::Strong, 14 * s, x + w - 14 * s, y + high - 31 * s, mark, kAccent, Align::Right);
-        m_draw.noClip();
+        m_draw.clip(from, top - 40 * s, until - from, high + 80 * s);
         if (chosen) m_draw.frame(x, y, w, high, kAccent, 10 * s, 2.5f * s);
         else if (glow > 0.02f) m_draw.frame(x, y, w, high, kWhite.fade(0.75f * glow), 10 * s, 1.5f * s);
+        m_draw.noClip();
         return std::pair<bool, bool>(hit, focus);
     };
     auto swatch = [&](Colour k) {
@@ -173,19 +178,20 @@ void UIManager::tunePage(UiContext& c, float dt) {
     const std::string shop = c.shop == 2 && !c.shopName.empty() ? upper(c.shopName) : (c.shop == 2 ? tr("ΣΥΝΕΡΓΕΙΟ", "WORKSHOP") : tr("ΤΟ ΓΚΑΡΑΖ ΣΟΥ", "YOUR GARAGE"));
     float size = 30 * s;
     while (size > 15 * s && m_draw.width(Font::Title, size, shop) > shopW - 186 * s) size -= 1 * s;
-    m_draw.text(Font::Text, 14 * s, left + 166 * s, shopY + 34 * s, tr("ΜΕΤΑΤΡΟΠΕΣ  ·  ΒΑΦΗ  ·  SERVICE", "TUNING  ·  PAINT  ·  SERVICE"), kAccent, Align::Left, 0.8f * s);
+    m_draw.text(Font::Text, 13 * s, left + 166 * s, shopY + 34 * s, tr("ΜΕΤΑΤΡΟΠΕΣ · ΒΑΦΗ · SERVICE", "TUNING · PAINT · SERVICE"), kAccent);
     m_draw.text(Font::Title, size, left + 166 * s, shopY + 60 * s, shop, kWhite);
     m_draw.text(Font::Text, 16 * s, left + 166 * s, shopY + 104 * s, o.title, kSoft);
     m_draw.noClip();
-    m_draw.text(Font::Strong, 15 * s, left, shopY + 168 * s, tr("Διάλεξε, δες το πάνω στο αυτοκίνητο, πλήρωσε στο τέλος.", "Choose, see it on the car, pay at the end."), kWhite);
+    m_draw.paragraph(Font::Text, 15 * s, left, shopY + 160 * s, shopW, tr("Διάλεξε κομμάτια, δες τα πάνω στο αυτοκίνητο και πλήρωσε στο τέλος.", "Choose parts, see them on the car and pay at the end."), kWhite, 1.3f);
 
+    if (m_tuneAsk >= 0) m_menu.choose(m_tuneAsk), m_tuneAsk = -1; // a page that has just been opened: its first card, or what is mounted
     int wish = m_group; // changed by the cards
     m_side = m_group >= 0 ? (m_place != kNoPlace ? sideOf(m_place) : groups()[size_t(m_group)].side) : Side::Free;
     CarTuning seen = m_try;
     int seenPaint = m_tryPaint, seenLeather = m_tryLeather;
     {
         const bool broken = q.condition < 0.995f || q.damage.any() || q.tyreWear() > 0.08f;
-        auto r = card(left, cardW, tr("Service", "Service"), tr("επισκευή, καινούρια λάστιχα", "repairs, new tyres"), broken ? format("%.0f %%", double(q.condition * 100)) : tr("σε καλή κατάσταση", "in good shape"), "", Colour::hex(0x3E6A4C), false,
+        auto r = card(left, cardW, tr("Service", "Service"), tr("επισκευή, καινούρια λάστιχα", "repairs, new tyres"), broken ? format("%.0f %%", double(q.condition * 100)) : tr("όλα καλά", "all is well"), "", Colour::hex(0x3E6A4C), false,
                       [&](float x, float y, float w, float h) { cardPicture("service", x, y, w, h); });
         if (r.first) {
             if (c.shop == 2) to(Page::Workshop);
@@ -277,6 +283,7 @@ void UIManager::tunePage(UiContext& c, float dt) {
     m_draw.box(midX + pw + 18 * s, lineY - 0.5f * s, std::max(midW - pw - 18 * s - mw, 0.0f), 1 * s, Colour{1, 1, 1, 0.28f});
     if (!much.empty()) m_draw.text(Font::Text, 16 * s, midX + midW, lineY - 6 * s, much, kSoft, Align::Right);
     std::function<void()> accepted;
+    from = midX - 6 * s, until = midX + midW + 6 * s;
     for (int k = 0; k < count; k++) {
         const float x = startX + float(k) * (cardW + gapX);
         const Entry& e = list[size_t(k)];
@@ -291,6 +298,8 @@ void UIManager::tunePage(UiContext& c, float dt) {
         if (r.second) e.focus();
         if (r.first) accepted = e.accept;
     }
+
+    from = 0, until = m_w;
 
     // ------------------------------------------------ right: the basket
     struct Item {
@@ -399,7 +408,10 @@ void UIManager::tunePage(UiContext& c, float dt) {
     const int groupBefore = m_group, placeBefore = m_place;
     if (accepted) accepted();
     if (wish != m_group) m_group = wish, m_place = kNoPlace;
-    if (m_group != groupBefore || m_place != placeBefore) m_tuneFresh = true;
+    if (m_group != groupBefore || m_place != placeBefore) {
+        m_tuneFresh = true;
+        m_tuneAsk = m_group < 0 ? -1 : 2 + (m_place == kNoPlace ? 0 : (m_place == kPaint ? m_tryPaint : (m_place == kLeather ? m_tryLeather : m_try[Tune(m_place)])));
+    }
 }
 
 bool UIManager::tuneBack() { // one step back inside of this page; false: leave it

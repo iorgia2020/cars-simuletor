@@ -760,3 +760,288 @@ def columns(shapes, at, name, height, order, col=HONEY, base=None):
             lp.shaft(s, c, min(r, 1.1) * 0.95, -0.5, height, col, 'marble', order, d)
             box(s, (c[0], height, c[1]), (r * 2.5, r * 0.4, r * 2.5), col, 'marble')
     return m.each(f).done()
+
+
+# ---------------------------------------------------------------- large buildings of Athens
+def radii(poly, c, w):
+    """Distance from c to the outline in every direction w"""
+    far = 1000.0
+    out = []
+    for a in w:
+        q = shapely.LineString([c, (c[0] + np.cos(a) * far, c[1] + np.sin(a) * far)]).intersection(poly.boundary)
+        d = [np.hypot(p.x - c[0], p.y - c[1]) for g in shapely.get_parts(q) for p in ([g] if g.geom_type == 'Point' else [shapely.Point(v) for v in g.coords])]
+        out.append(max(d) if d else 1.0)
+    return np.array(out)
+
+
+def quads(s, P, Q, col, mat, closed=True):
+    """A band between two rings of points; col: one colour or one for every piece"""
+    n = len(P) if closed else len(P) - 1
+    j = np.arange(n)
+    k = (j + 1) % len(P)
+    if isinstance(col, list):
+        for c in set(col):
+            q = j[[v == c for v in (col * (n // len(col) + 1))[:n]]]
+            s.add(np.concatenate([np.stack([P[q], Q[q], Q[k[q]]], 1), np.stack([P[q], Q[k[q]], P[k[q]]], 1)]), c, mat)
+    else:
+        s.add(np.concatenate([np.stack([P[j], Q[j], Q[k]], 1), np.stack([P[j], Q[k], P[k]], 1)]), col, mat)
+
+
+def arena(shape, at, name, high, seats, wall, roof=(236, 238, 240), masts=0, mast=(196, 40, 36), stand=0.80, over=0.62, pitch=None, open_=()):
+    """A football ground from its outline with the hole of the pitch: rows of seats, outer wall, a roof around, masts"""
+    outer = shapely.Polygon(max((g for g in shapely.get_parts(shape)), key=lambda g: g.area).exterior)
+    holes = [shapely.Polygon(r) for g in shapely.get_parts(shape) for r in g.interiors]
+    hole = max(holes, key=lambda g: g.area) if holes else (pitch if pitch is not None else shapely.affinity.scale(outer, 0.6, 0.6))
+    c = np.asarray(hole.centroid.coords)[0]
+    m = Model(name, at, outer, percentile=30, lift=0.1)
+
+    def f(s, d):
+        n, seg = (5, 12, 30)[d], (28, 56, 112)[d]
+        w = np.linspace(0, 2 * np.pi, seg, False) + 0.02
+        r0, r1 = radii(hole, c, w) + 0.6, radii(outer, c, w)
+        r0 = np.minimum(r0, r1 - 6)
+        ring = lambda r, y: np.stack([c[0] + np.cos(w) * r, np.broadcast_to(y, seg).astype(float), c[1] + np.sin(w) * r], -1)
+        top = high * stand
+        quads(s, ring(r0, -0.5), ring(r0, 1.3), (200, 200, 198), 'concrete')
+        colours = [seats[(i // max(seg // 16, 1)) % len(seats)] for i in range(seg)]
+        for k in range(n):
+            a, b = k / n, (k + 1) / n
+            gap = 0.46 < a < 0.46 + 1.01 / n  # the walk between the lower and the upper rows
+            ra, rb = r0 + (r1 * 0.985 - r0) * a, r0 + (r1 * 0.985 - r0) * b
+            ya, yb = 1.3 + (top - 1.3) * a ** 1.25, 1.3 + (top - 1.3) * b ** 1.25
+            quads(s, ring(ra, ya), ring(ra, yb), (150, 150, 150) if gap else colours, 'concrete' if gap else 'plaster')
+            quads(s, ring(ra, yb), ring(rb, yb), (176, 176, 174) if gap else colours, 'concrete' if gap else 'plaster')
+        for y0, y1, (col, mat), p in ((-3, 4.2, wall[0], 0), (4.2, high * 0.62, wall[1], 0), (high * 0.62, high, wall[2], 0.6)):
+            quads(s, ring(r1 + p, y1), ring(r1 + p, y0), col, mat)
+        if d:  # ribs of the front
+            for a in w[:: (4, 2, 2)[d]]:
+                r = radii(outer, c, [a])[0]
+                box(s, (c[0] + np.cos(a) * (r + 0.45), -1, c[1] + np.sin(a) * (r + 0.45)), (0.9, high * 0.98, 0.55), wall[0][0], wall[0][1], a)
+        inner = r0 + (r1 - r0) * (1 - over)
+        for y, flip in ((0.0, False), (-0.45, True)):
+            A, B = ring(inner, high + 2.6 + y), ring(r1 + 1.6, high + y)
+            quads(s, *((A, B) if not flip else (B, A)), roof, 'metal')
+        quads(s, ring(inner, high + 2.15), ring(inner, high + 2.6), roof, 'metal')
+        quads(s, ring(r1 + 1.6, high), ring(r1 + 1.6, high - 0.45), roof, 'metal')
+        for k in range(masts):
+            a = (k + 0.5) / masts * 2 * np.pi
+            r = radii(outer, c, [a])[0]
+            e = np.array([np.cos(a), np.sin(a)])
+            p, q = c + e * (r + 0.8), c + e * (r * 0.5 + radii(hole, c, [a])[0] * 0.5)
+            beam(s, (p[0], -1, p[1]), (p[0] + e[0] * 1.5, high * 1.34, p[1] + e[1] * 1.5), 0.55, mast, 'metal', (4, 6, 8)[d])
+            if d:
+                beam(s, (p[0] + e[0] * 1.5, high * 1.33, p[1] + e[1] * 1.5), (q[0], high + 2.4, q[1]), 0.12, (225, 226, 228), 'metal', 5)
+                beam(s, (p[0] + e[0] * 1.5, high * 1.33, p[1] + e[1] * 1.5), (p[0] + e[0] * 9, 0, p[1] + e[1] * 9), 0.12, (225, 226, 228), 'metal', 5)
+    return m.each(f).done()
+
+
+def leaf_roof(s, poly, c, u, hu, v, hv, high, d):
+    """One of the two curved roofs of the Olympic stadium with its two arches and the ropes between them"""
+    span = 1.10
+    mid = lambda a: high * (1 - np.abs(a / span) ** 2.4)
+    y = lambda p: mid((p - c) @ u / hu) - 9.5 * ((p - c) @ v / hv) ** 2
+    folds = [(c + u * hu * k, v) for k in np.linspace(-0.9, 0.9, (5, 9, 19)[d])] + [(c + v * hv * k, u) for k in ((0,), (-0.5, 0, 0.5), (-0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75))[d]]
+    for piece in lp.split(poly, folds):
+        t = lp.triangles(piece)
+        if len(t):
+            h = y(t.reshape(-1, 2)).reshape(-1, 3)
+            p = np.stack([t[..., 0], h, t[..., 1]], -1)
+            s.add(p, (240, 242, 243), 'metal')
+            s.add(p[:, ::-1] - np.array([0, 0.5, 0]), (214, 220, 224), 'metal')
+    n = (10, 20, 36)[d]
+    a = np.linspace(-span, span, n + 1)
+    at = lambda k, h: (c[0] + u[0] * hu * k, h, c[1] + u[1] * hu * k)
+    upper = lambda k: high * 1.72 * (1 - (k / span) ** 2)
+    for p, q in zip(a[:-1], a[1:]):
+        beam(s, at(p, upper(p)), at(q, upper(q)), 1.65, (246, 247, 248), 'white', (6, 8, 12)[d])
+        beam(s, at(p, mid(p) + 1.4), at(q, mid(q) + 1.4), 1.8, (246, 247, 248), 'white', (6, 8, 12)[d])
+    if d:
+        for k in np.linspace(-0.9, 0.9, (0, 16, 32)[d]):
+            for t in (-1, 1):
+                e = np.array(at(k, 0)) + np.array([v[0], 0, v[1]]) * t * hv * 0.55
+                e[1] = max(mid(k) - 9.5 * 0.55 ** 2, 1)
+                beam(s, at(k, upper(k)), e, 0.11, (232, 234, 236), 'metal', 4)
+
+
+def olympic_stadium(S, bowl, leaves, at):
+    """The stadium of the Olympic Games of 2004"""
+    outer = shapely.Polygon(max(shapely.get_parts(bowl), key=lambda g: g.area).exterior).convex_hull
+    c, u, hu, hv = lp.box_of(outer)
+    v = np.array([-u[1], u[0]])
+    m = Model('Ολυμπιακό Στάδιο Αθηνών', at, outer, percentile=30, lift=0.1)
+
+    def f(s, d):
+        n, seg = (6, 14, 32)[d], (32, 64, 128)[d]
+        w = np.linspace(0, 2 * np.pi, seg, False)
+        # the track: two straights and two half circles
+        ring = lambda r, y: np.stack([c[0] + u[0] * (np.sign(np.cos(w)) * 42.2 * (np.abs(np.cos(w)) > 1e-6) + np.cos(w) * r) + v[0] * np.sin(w) * r, np.full(seg, float(y)), c[1] + u[1] * (np.sign(np.cos(w)) * 42.2 * (np.abs(np.cos(w)) > 1e-6) + np.cos(w) * r) + v[1] * np.sin(w) * r], -1)
+        R0, R1 = 50.0, min(hv, hu - 42.2) - 1.0
+        lp.cap(s, shapely.Polygon([tuple(p) for p in ring(R0, 0)[:, [0, 2]]]), 0.10, (158, 66, 44), 'concrete')
+        for g in shapely.get_parts(shapely.Polygon([tuple(p) for p in ring(36.0, 0)[:, [0, 2]]])):
+            lp.cap(s, g, 0.14, (74, 112, 44), 'earth')
+        quads(s, ring(R0, 0), ring(R0, 1.6), (206, 206, 202), 'concrete')
+        for k in range(n):
+            a, b = k / n, (k + 1) / n
+            ra, rb = R0 + (R1 - R0) * a, R0 + (R1 - R0) * b
+            ya, yb = 1.6 + 22.0 * a ** 1.2, 1.6 + 22.0 * b ** 1.2
+            col = (170, 172, 172) if 0.42 < a < 0.42 + 1.01 / n else [(196, 204, 206), (164, 188, 196), (196, 204, 206), (206, 200, 176)]
+            quads(s, ring(ra, ya), ring(ra, yb), col, 'plaster')
+            quads(s, ring(ra, yb), ring(rb, yb), col, 'plaster')
+        quads(s, ring(R1, 24.6), ring(R1, 23.6), (206, 206, 202), 'concrete')
+        quads(s, ring(R1 + 1.2, 24.6), ring(R1 - 3.5, -3), (196, 194, 188), 'concrete')
+        quads(s, ring(R1, 24.6), ring(R1 + 1.2, 24.6), (206, 206, 202), 'concrete')
+        if d:
+            for k in range(0, seg, (1, 2, 2)[d]):  # the frames of concrete outside
+                p, q = ring(R1 + 1.4, 22)[k], ring(R1 + 6.0, -1)[k]
+                beam(s, tuple(p), tuple(q), 0.55, (210, 208, 200), 'concrete', 4)
+        for g in leaves:
+            cc, uu, h1, h2 = lp.box_of(g)
+            leaf_roof(s, shapely.simplify(g, 0.3), cc, uu, h1, np.array([-uu[1], uu[0]]), h2, 46.0, d)
+    return m.each(f).done()
+
+
+def peace_stadium(S, round_, platform, at):
+    """The Peace and Friendship Stadium: a bowl of concrete that is wider at its top, on a wide terrace"""
+    m = Model('Στάδιο Ειρήνης και Φιλίας', at, shapely.unary_union([round_, platform]).buffer(0), percentile=50, lift=0.1)
+    c = np.asarray(round_.centroid.coords)[0]
+    R = np.sqrt(round_.area / np.pi)
+
+    def f(s, d):
+        for g in shapely.get_parts(platform):
+            if g.geom_type == 'Polygon' and g.area > 200:
+                lp.part(s, shapely.simplify(g, 0.4), -2.5, 4.4, ((188, 184, 174), 'concrete'), ((176, 172, 162), 'paving'), detail=d)
+        seg = (24, 48, 96)[d]
+        lp.lathe(s, c, [(R * 0.80, 4.0), (R * 0.83, 9.0), (R * 1.0, 24.0), (R * 1.0, 29.5), (R * 0.985, 30.2), (R * 0.93, 30.2), (R * 0.90, 31.2), (R * 0.45, 34.6), (0.0, 35.6)], (196, 192, 184), 'concrete', seg)
+        lp.lathe(s, c, [(R * 0.835, 4.4), (R * 0.835, 8.8)], (62, 74, 84), 'glass', seg)
+        if d:
+            for k in range(40):
+                a = k * 2 * np.pi / 40
+                e = np.array([np.cos(a), np.sin(a)])
+                pts = [(R * 0.86, 3.6), (R * 0.90, 10.0), (R * 1.035, 24.0), (R * 1.035, 30.6)]
+                for (r0, y0), (r1, y1) in zip(pts[:-1], pts[1:]):
+                    beam(s, (c[0] + e[0] * r0, y0, c[1] + e[1] * r0), (c[0] + e[0] * r1, y1, c[1] + e[1] * r1), 0.75, (206, 202, 192), 'concrete', 4)
+    return m.each(f).done()
+
+
+def niarchos(S, poly, at):
+    """The Stavros Niarchos cultural centre: the park rises over the opera and the library, above them the white canopy"""
+    g = shapely.simplify(max(shapely.get_parts(poly), key=lambda q: q.area), 0.5)
+    m = Model('Κέντρο Πολιτισμού Ίδρυμα Σταύρος Νιάρχος', at, g, percentile=40, lift=0.1)
+    c, u, hu, hv = lp.box_of(g)
+    v = np.array([-u[1], u[0]])
+    down = u if abs(u[1]) > abs(v[1]) else v  # the axis from north to south
+    down = down if down[1] > 0 else -down
+    over = np.array([-down[1], down[0]])
+    xy = np.asarray(g.exterior.coords)
+    lo, hi = (xy @ down).min(), (xy @ down).max()
+
+    def f(s, d):
+        north = np.degrees(np.arctan2(-down[0], down[1])) % 360  # the slope looks to the north
+        lp.part(s, g, -2.0, 29.0, ((214, 218, 218), 'glass'), ((104, 118, 66), 'earth'), 'skillion', 28.5, north, detail=d)
+        front = c + down * ((hi - lo) / 2 - 1.0)
+        n = (6, 12, 24)[d]
+        half = min(hu, hv) * 0.92
+        for k in range(n + 1):  # tall slim columns before the glass
+            p = front + over * half * (2 * k / n - 1) + down * 3.0
+            beam(s, (p[0], -1, p[1]), (p[0], 28.5, p[1]), 0.38, (240, 241, 240), 'white', (4, 6, 10)[d])
+        for y in (8.0, 15.0, 22.0, 29.0):
+            lp.part(s, rect(front, over, down, -half, half, -0.8, 4.2), y - 0.45, y, ((236, 237, 236), 'white'), ((214, 214, 210), 'marble'), detail=d)
+        mid = front - down * 52 + over * half * 0.10  # the canopy with solar cells, 100 x 100 m
+        lp.part(s, rect(mid, over, down, -50, 50, -50, 50), 45.0, 46.1, ((246, 247, 248), 'white'), ((52, 60, 74), 'glass'), detail=d)
+        for i in range(6):
+            for j in range(5):
+                p = mid + over * (i * 18 - 45) + down * (j * 20 - 40)
+                beam(s, (p[0], 8.0, p[1]), (p[0], 45.0, p[1]), 0.34, (244, 245, 246), 'white', (4, 6, 8)[d])
+        lp.part(s, rect(mid, over, down, -26, 26, -18, 18), 24.0, 36.0, ((214, 220, 222), 'glass'), ((226, 226, 224), 'white'), detail=d)
+    return m.each(f).done()
+
+
+def lycabettus(S, church, at):
+    """Saint George on the top of the Lycabettus: a white church with a dome and its bell tower"""
+    m = Model('Άγιος Γεώργιος Λυκαβηττού', at, church.buffer(3.0), percentile=70, lift=0.0)
+    c, u, hu, hv = lp.box_of(church)
+    v = np.array([-u[1], u[0]])
+    if abs(u[0]) < abs(v[0]):
+        u, v, hu, hv = v, -u, hv, hu  # u runs from west to east
+
+    def f(s, d):
+        W = ((250, 249, 246), 'white')
+        lp.part(s, church.buffer(3.0, join_style='mitre'), -4.0, 0.25, ((214, 208, 196), 'ashlar'), ((206, 200, 188), 'paving'), detail=d)
+        lp.part(s, rect(c, u, v, -hu, hu, -hv, hv), 0, 7.0, W, ((184, 104, 70), 'tiles'), 'gabled', 1.8, detail=d)
+        lp.lathe(s, c, [(2.0, 5.6), (2.0, 8.6), (2.25, 8.7), (2.25, 8.95), (2.0, 9.0), (1.85, 9.8), (1.35, 10.6), (0.6, 11.05), (0.0, 11.15)], W[0], 'white', (8, 14, 24)[d])
+        beam(s, (c[0], 11.1, c[1]), (c[0], 12.2, c[1]), 0.05, (212, 168, 60), 'gold', 4)
+        b = c - u * (hu + 3.6) + v * hv * 0.4
+        lp.part(s, rect(b, u, v, -1.6, 1.6, -1.6, 1.6), -2, 7.0, W, W, detail=d)
+        for a in (-1, 1):
+            for e in (-1, 1):
+                q = b + u * a * 1.2 + v * e * 1.2
+                lp.part(s, rect(q, u, v, -0.35, 0.35, -0.35, 0.35), 7.0, 10.0, W, W, detail=d)
+        lp.part(s, rect(b, u, v, -1.75, 1.75, -1.75, 1.75), 10.0, 12.1, W, W, 'pyramidal', 1.7, detail=d)
+        lp.lathe(s, b, [(0.0, 9.4), (0.42, 9.0), (0.5, 8.3), (0.66, 7.9)], (150, 116, 60), 'bronze', (6, 10, 16)[d])
+        for t in (-1, 1):
+            for k in (-0.5, 0.3):
+                p = c + u * hu * k + v * t * hv
+                opening(s, (p[0], 1.7, p[1]), (v[0] * t, 0, v[1] * t), 0.8, 1.7, (60, 74, 92), arch=True, frame=(226, 214, 190))
+        p = c - u * hu
+        opening(s, (p[0], 0.3, p[1]), (-u[0], 0, -u[1]), 1.5, 2.8, (112, 80, 52), arch=True, door=True, frame=(226, 214, 190))
+    return m.each(f).done()
+
+
+def olympieion(S, poly, at):
+    """The temple of Olympian Zeus: 13 columns with their beams at the south-east corner, two alone and the one that fell in 1852"""
+    c, u, hu, hv = lp.box_of(poly)
+    if u[0] < 0:
+        u = -u  # to the east
+    v = np.array([-u[1], u[0]])
+    if v[1] < 0:
+        v = -v  # to the south
+    m = Model('Ναός του Ολυμπίου Διός', at, None, rings=[], percentile=40, y=None)
+    m.more = dict(percentile=40)
+    gap, L, B = 5.49, 107.8 / 2 - 1.6, 41.1 / 2 - 1.6
+    spot = lambda i, j: c + u * (L - gap * i) + v * (B - gap * j)  # i from the east, j from the south
+    group = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (0, 2), (1, 2)]
+    H, R = 17.25, 0.95
+
+    def f(s, d):
+        steps(s, c, u, v, hu, hv, 2, -1.0, 0.35, HONEY, 'marble', 0.8)
+        for i, j in group + [(11, 0), (13, 0)]:
+            p = spot(i, j)
+            box(s, (p[0], 0.3, p[1]), (2.7, 0.5, 2.7), HONEY, 'marble', np.arctan2(u[1], u[0]))
+            lp.shaft(s, p, R, 0.8, 0.3 + H, HONEY, 'marble', 'corinthian', d)
+            box(s, (p[0], 0.3 + H, p[1]), (2.5, 0.35, 2.5), HONEY, 'marble', np.arctan2(u[1], u[0]))
+        top = 0.65 + H
+        for (i0, j0), (i1, j1) in (((0, 0), (5, 0)), ((0, 1), (4, 1)), ((0, 0), (0, 2)), ((1, 1), (1, 2))):
+            a, b = spot(i0, j0), spot(i1, j1)
+            e = (b - a) / np.hypot(*(b - a))
+            n = np.array([-e[1], e[0]])
+            lp.part(s, rect((a + b) / 2, e, n, -np.hypot(*(b - a)) / 2 - 1.0, np.hypot(*(b - a)) / 2 + 1.0, -0.95, 0.95), top, top + 1.75, (HONEY, 'marble'), (HONEY, 'marble'), detail=d)
+        p = spot(12, 0) - v * 1.0
+        e = (-u * 0.55 - v * 0.835)
+        for k in range(14):  # the drums lie in a row
+            q = p + e * (1.4 + k * 1.22)
+            lp.drum(s, (q[0], 0.35, q[1]), R * (1 - 0.01 * k), 0.92, HONEY, 'marble', (8, 12, 20)[d], (e[0], 0.10, e[1]))
+    return m.each(f).done()
+
+
+def academy_columns(S, poly, at):
+    """Athena and Apollo on their tall Ionic columns before the Academy"""
+    c, u, hu, hv = lp.box_of(poly)
+    v = np.array([-u[1], u[0]])
+    front = max((u, -u, v, -v), key=lambda q: q @ np.array([-0.72, 0.69]))  # Panepistimiou lies to the south-west
+    side = np.array([-front[1], front[0]])
+    deep = hu if abs(front @ u) > 0.7 else hv
+    m = Model('Αθηνά και Απόλλων', at, None, rings=[])
+    m.more = dict(percentile=40)
+
+    def f(s, d):
+        for t in (-1, 1):
+            p = c + front * (deep - 6.0) + side * t * 17.5
+            lp.part(s, rect(p, side, front, -2.1, 2.1, -2.1, 2.1), -1, 1.0, (MARBLE, 'marble'), (MARBLE, 'marble'), detail=d)
+            lp.part(s, rect(p, side, front, -1.5, 1.5, -1.5, 1.5), 1.0, 3.2, (MARBLE, 'marble'), (MARBLE, 'marble'), detail=d)
+            lp.shaft(s, p, 0.92, 3.2, 19.0, MARBLE, 'marble', 'ionic', d)
+            lp.part(s, rect(p, side, front, -1.0, 1.0, -1.0, 1.0), 19.0, 19.7, (MARBLE, 'marble'), (MARBLE, 'marble'), detail=d)
+            statue(s, p, 19.7, 4.1, MARBLE, 'marble', d)
+            if t < 0:  # the spear and the shield of Athena
+                q = p + side * 0.95
+                beam(s, (q[0], 19.7, q[1]), (q[0], 24.9, q[1]), 0.05, (212, 168, 60), 'gold', 5)
+    return m.each(f).done()

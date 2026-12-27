@@ -120,6 +120,14 @@ void Game::openShop(const std::string& id) {
     if (!m_venue) return;
     m_footMenu = false;
     m_shopKind = m_venue->kind;
+    if (m_shopKind == 2) { // the mechanic brings the car into the middle of the hall, its nose to the gate
+        const VenueSpot bay = m_world.places().spot(*m_venue, "bay");
+        if (m_vehicle.physics().engine().running()) m_vehicle.toggleEngine();
+        m_vehicle.reset(m_world.places().world(*m_venue, {-0.1f, 0.03f, -1.2f}), wrapAngle(bay.heading + kPi));
+        m_vehicle.physics().engine().reset(false);
+        m_vehicle.select(Selector::Park);
+        m_foot.want = CarOpen();
+    }
     enter(State::Shop);
     m_ui.open(m_shopKind == 1 ? UIManager::Page::Dealer : UIManager::Page::Tune);
     m_ui.showOpen = false;

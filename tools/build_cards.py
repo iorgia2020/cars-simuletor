@@ -51,7 +51,7 @@ class Scene:
         self.t.append(np.asarray(tri, np.float32)), self.n.append(np.asarray(nor, np.float32)), self.m.append(np.asarray(mat, np.int64))
         return self
 
-    def part(self, car, file, *names, only=None, swap=None, where=None, at=(0, 0, 0)):
+    def part(self, car, file, *names, only=None, swap=None, where=None, at=(0, 0, 0), placed=False):
         """Pieces of a car's model; only: materials that are kept, swap: {material: other}, where: function of the middles"""
         b = open(os.path.join(CARS, car, file), 'rb').read()
         _, _, n, nv, ni = struct.unpack('<5I', b[:20])
@@ -72,7 +72,8 @@ class Scene:
             for a, c in (swap or {}).items():
                 m = np.where(m == OF[a], OF[c], m)
             t, m = t[keep], m[keep]
-            self.add(v['p'][t] + np.asarray(at, np.float32), undo_octahedral(v['n'][t.ravel()]).reshape(-1, 3, 3), m)
+            hub = np.array(struct.unpack('<3f', r[136:148]), np.float32) if placed else 0  # the wheels are drawn around their hubs
+            self.add(v['p'][t] + np.asarray(at, np.float32) + hub, undo_octahedral(v['n'][t.ravel()]).reshape(-1, 3, 3), m)
         return self
 
     def kit(self, k, kind, at=(0, 0, 0), rot=None):
@@ -85,21 +86,27 @@ class Scene:
         return np.concatenate(self.t), np.concatenate(self.n), np.concatenate(self.m)
 
 
+# the lamps around the thing: direction, cosine of the edge, strength, colour
+LAMPS = np.array([(0.1, 0.96, 0.25, 0.74, 3.4, 1.0, 0.99, 0.97), (-0.80, 0.36, 0.48, 0.90, 7.0, 1.0, 0.96, 0.90), (0.86, 0.22, -0.46, 0.93, 9.0, 0.72, 0.86, 1.0), (0.55, 0.18, 0.81, 0.965, 3.2, 1.0, 0.98, 0.95), (-0.5, 0.1, -0.86, 0.95, 5.0, 1.0, 0.70, 0.55)], np.float32)
+LAMPS[:, :3] /= np.linalg.norm(LAMPS[:, :3], axis=1, keepdims=True)
+
+
 @nb.njit(fastmath=True)
-def studio(d0, d1, d2):  # the lamps around the thing
+def studio(d0, d1, d2, lamps, shining):
     g = 0.5 * (d1 + 1)
     r = 0.035 + 0.16 * g * g
     c0, c1, c2 = r, r * 1.03, r * 1.10
-    for x, y, z, edge, power, a, b, c in ((0.1, 0.96, 0.25, 0.74, 3.4, 1.0, 0.99, 0.97), (-0.80, 0.36, 0.48, 0.90, 7.0, 1.0, 0.96, 0.90), (0.86, 0.22, -0.46, 0.93, 9.0, 0.72, 0.86, 1.0), (0.55, 0.18, 0.81, 0.965, 3.2, 1.0, 0.98, 0.95), (-0.5, 0.1, -0.86, 0.95, 5.0, 1.0, 0.70, 0.55)):
-        t = d0 * x + d1 * y + d2 * z
-        if t > edge:
-            s = min((t - edge) / 0.02, 1.0) * power
-            c0, c1, c2 = c0 + a * s, c1 + b * s, c2 + c * s
+    if shining:
+        for i in range(len(lamps)):
+            t = d0 * lamps[i, 0] + d1 * lamps[i, 1] + d2 * lamps[i, 2]
+            if t > lamps[i, 3]:
+                s = min((t - lamps[i, 3]) / 0.02, 1.0) * lamps[i, 4]
+                c0, c1, c2 = c0 + lamps[i, 5] * s, c1 + lamps[i, 6] * s, c2 + lamps[i, 7] * s
     return c0, c1, c2
 
 
 @nb.njit(parallel=True, fastmath=True)
-def render(box, link, tri, nor, mat, table, eye, right, up, forward, size, spp, floor_, seed):
+def render(box, link, tri, nor, mat, table, lamps, eye, right, up, forward, size, spp, floor_, seed):
     out = np.zeros((size, size, 4), np.float32)
     for j in nb.prange(size):
         np.random.seed(seed + j * 7919)
@@ -118,6 +125,7 @@ def render(box, link, tri, nor, mat, table, eye, right, up, forward, size, spp, 
                     d[k] /= l
                 t0, t1, t2, a = 1.0, 1.0, 1.0, 0.0
                 r, g, b = 0.0, 0.0, 0.0
+                shining = True
                 for bounce in range(5):
                     t, w = rt.nearest(box, link, tri, o, d)
                     if w < 0:
@@ -133,7 +141,7 @@ def render(box, link, tri, nor, mat, table, eye, right, up, forward, size, spp, 
                                 if w >= 0:
                                     a = 0.62
                             break
-                        e0, e1, e2 = studio(d[0], d[1], d[2])
+                        e0, e1, e2 = studio(d[0], d[1], d[2], lamps, shining)
                         r, g, b = r + t0 * e0, g + t1 * e1, b + t2 * e2
                         break
                     a = 1.0
@@ -165,11 +173,17 @@ def render(box, link, tri, nor, mat, table, eye, right, up, forward, size, spp, 
                     coat = (0.04 + 0.96 * f5) * M[5]
                     z = np.random.random()
                     rough, spec = M[4], False
-                    if z < coat:
+                    often = max(coat, 0.35) if coat > 0 and bounce == 0 else coat  # the shine of the lacquer is looked at more often than it counts
+                    if z < often:
                         rough, spec = 0.03, True
+                        t0, t1, t2 = t0 * coat / often, t1 * coat / often, t2 * coat / often
                     else:
-                        z = (z - coat) / max(1 - coat, 1e-6)
+                        z = (z - often) / max(1 - often, 1e-6)
+                        k = (1 - coat) / max(1 - often, 1e-6)
+                        t0, t1, t2 = t0 * k, t1 * k, t2 * k
                         pm = M[3] if M[3] > 0.99 else M[3] + (1 - M[3]) * (0.04 + 0.96 * f5) * (1 - 0.7 * M[4])
+                        if M[3] < 0.05 and M[4] > 0.45:
+                            pm = 0.0  # rubber and dull plastic: only scattered light
                         if z < pm:
                             spec = True
                             if M[3] > 0.05:
@@ -177,6 +191,28 @@ def render(box, link, tri, nor, mat, table, eye, right, up, forward, size, spp, 
                                 t0, t1, t2 = t0 * (M[0] + (1 - M[0]) * k), t1 * (M[1] + (1 - M[1]) * k), t2 * (M[2] + (1 - M[2]) * k)
                         else:
                             t0, t1, t2 = t0 * M[0], t1 * M[1], t2 * M[2]
+                    shining = spec
+                    l = max((g0 * g0 + g1 * g1 + g2 * g2) ** 0.5, 1e-12)
+                    o[0], o[1], o[2] = p0 + g0 / l * 2e-4, p1 + g1 / l * 2e-4, p2 + g2 / l * 2e-4
+                    if not spec:  # one of the lamps directly
+                        i_ = int(np.random.random() * len(lamps))
+                        q0, q1 = np.random.random(), np.random.random() * 6.2831853
+                        ct = 1 - q0 * (1 - lamps[i_, 3])
+                        st = max(1 - ct * ct, 0.0) ** 0.5
+                        w0, w1, w2 = lamps[i_, 0], lamps[i_, 1], lamps[i_, 2]
+                        sg = 1.0 if w2 >= 0 else -1.0
+                        aa = -1.0 / (sg + w2)
+                        bb = w0 * w1 * aa
+                        hx, hy = st * np.cos(q1), st * np.sin(q1)
+                        d[0] = (1 + sg * w0 * w0 * aa) * hx + bb * hy + w0 * ct
+                        d[1] = sg * bb * hx + (sg + w1 * w1 * aa) * hy + w1 * ct
+                        d[2] = -sg * w0 * hx - w1 * hy + w2 * ct
+                        cn = n0 * d[0] + n1 * d[1] + n2 * d[2]
+                        if cn > 0 and g0 * d[0] + g1 * d[1] + g2 * d[2] > 0:
+                            _, w = rt.nearest(box, link, tri, o, d)
+                            if w < 0:
+                                k = min((ct - lamps[i_, 3]) / 0.02, 1.0) * lamps[i_, 4] * cn * 2 * (1 - lamps[i_, 3]) * len(lamps)
+                                r, g, b = r + t0 * lamps[i_, 5] * k, g + t1 * lamps[i_, 6] * k, b + t2 * lamps[i_, 7] * k
                     q0, q1 = np.random.random(), np.random.random() * 6.2831853
                     if spec:  # a mirror whose direction is a little uncertain
                         al = rough * rough
@@ -199,8 +235,6 @@ def render(box, link, tri, nor, mat, table, eye, right, up, forward, size, spp, 
                             h0, h1, h2 = h0 - k * n0, h1 - k * n1, h2 - k * n2
                     l = max((h0 * h0 + h1 * h1 + h2 * h2) ** 0.5, 1e-9)
                     d[0], d[1], d[2] = h0 / l, h1 / l, h2 / l
-                    l = max((g0 * g0 + g1 * g1 + g2 * g2) ** 0.5, 1e-12)
-                    o[0], o[1], o[2] = p0 + g0 / l * 2e-4, p1 + g1 / l * 2e-4, p2 + g2 / l * 2e-4
                     if t0 + t1 + t2 < 0.01:
                         break
                 m = max(r, max(g, b))  # single very bright paths would leave dots
@@ -211,7 +245,23 @@ def render(box, link, tri, nor, mat, table, eye, right, up, forward, size, spp, 
     return out
 
 
-def picture(scene, turn, pitch, fov=26, fill=0.90, spp=140, floor_=True, size=CELL, shift=(0, 0), focus=None):
+def calm(c):  # takes the grain of the few rays out, edges stay
+    n = np.log1p(np.clip(c, 0, 8) * 4)
+    pad = np.pad(n, ((3, 3), (3, 3), (0, 0)), 'edge')
+    mean = lambda q: sum(np.roll(np.roll(q, y, 0), x, 1) for y in (-1, 0, 1) for x in (-1, 0, 1)) / 9
+    soft = mean(pad)
+    total, weight = np.zeros_like(n), np.zeros(n.shape[:2] + (1,))
+    h, w = n.shape[:2]
+    for y in range(-3, 4):
+        for x in range(-3, 4):
+            q, m = pad[3 + y:3 + y + h, 3 + x:3 + x + w], soft[3 + y:3 + y + h, 3 + x:3 + x + w]
+            d = ((m - soft[3:3 + h, 3:3 + w]) ** 2).sum(-1, keepdims=True)
+            k = np.exp(-d / 0.012 - (x * x + y * y) / 7.0)
+            total, weight = total + q * k, weight + k
+    return np.expm1(total / weight) / 4
+
+
+def picture(scene, turn, pitch, fov=26, fill=0.90, spp=240, floor_=True, size=CELL, shift=(0, 0), focus=None):
     """turn: degrees, 0 looks at the front (-z side), 90 at the right side; the whole thing fills the picture"""
     t, n, m = scene.done()
     if focus is not None:
@@ -237,8 +287,9 @@ def picture(scene, turn, pitch, fov=26, fill=0.90, spp=140, floor_=True, size=CE
     eye = c + back * dist
     box, link, order = rt.build_bvh(t)
     lift = float(t[..., 1].min()) if floor_ else -1e9
-    im = render(box, link, t[order], n[order], m[order], TABLE, eye.astype(np.float32), (r * k).astype(np.float32), (u * k).astype(np.float32), f.astype(np.float32), size, spp, lift, 11)
+    im = render(box, link, t[order], n[order], m[order], TABLE, LAMPS, eye.astype(np.float32), (r * k).astype(np.float32), (u * k).astype(np.float32), f.astype(np.float32), size, spp, lift, 11)
     c, a = im[..., :3] / np.maximum(im[..., 3:], 1e-3), im[..., 3:]
+    c = calm(c)
     c = c * 1.15
     c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14)  # like the picture of the game
     c = np.where(c < 0.0031308, c * 12.92, 1.055 * np.clip(c, 0, 1) ** (1 / 2.4) - 0.055)
@@ -394,7 +445,7 @@ WHOLE = ('body', 'body_glass', 'door_l', 'door_l_glass', 'door_r', 'door_r_glass
 
 def car(paint=(0.50, 0.012, 0.012), rough=0.32, coat=1.0, extra=()):
     TABLE[OF['PAINT']] = (*paint, 0.25, rough, coat, 0)
-    s = Scene().part(E46, 'car.gcm', *WHOLE)
+    s = Scene().part(E46, 'car.gcm', *WHOLE, placed=True)
     if extra:
         s.part(E46, 'tuning.gcm', *extra)
     return s
@@ -423,7 +474,7 @@ def jobs():
     J['diffuser'] = lambda: picture(S().part(M4, 'tuning.gcm', 'diffuser'), 156, -6)
     J['hood_0'] = J['hood_3'] = lambda: picture(S().part(E46, 'car.gcm', 'hood'), 30, 30)
     J['hood'] = J['hood_1'] = J['hood_2'] = lambda: picture(S().part(E46, 'car.gcm', 'hood', swap=dict(PAINT='CARBON')), 30, 30)
-    J['fenders'] = lambda: picture(S().part(E46, 'car.gcm', *WHOLE), 58, 8, 30, focus=((0.2, 0.05, -2.05), (0.95, 0.95, -0.65)), fill=0.86)
+    J['fenders'] = lambda: picture(S().part(E46, 'car.gcm', *WHOLE, placed=True), 58, 8, 30, focus=((0.2, 0.05, -2.05), (0.95, 0.95, -0.65)), fill=0.86)
     J['tint'] = lambda: picture(S().part(E46, 'car.gcm', 'door_r', 'door_r_glass', 'mirror_r'), 76, 8)
     J['tips'] = lambda: picture(exhaust(S()), 24, 8, focus=((-0.30, -0.05, -0.32), (-0.05, 0.07, -0.12)), fill=0.74)
     J['tips_1'] = lambda: picture(exhaust(S(), 'BLACK'), 24, 8, focus=((-0.30, -0.05, -0.32), (-0.05, 0.07, -0.12)), fill=0.74)
@@ -494,8 +545,13 @@ if __name__ == '__main__':
         im.save(os.path.join(out, k + '.png'))
         done[k] = im
         print(k, flush=True)
-    if sys.argv[1:]:
-        sys.exit()
+    if sys.argv[1:]:  # the others as they were
+        for k in J:
+            if k not in done:
+                same = next((q for q in J if J[q] is J[k] and os.path.exists(os.path.join(out, q + '.png'))), None)
+                if same is None:
+                    sys.exit('no picture of ' + k)
+                done[k] = done[same] if same in done else Image.open(os.path.join(out, same + '.png'))
     for k in ('mechanic',):  # photographed in the game
         p = os.path.join(ROOT, 'assets', 'textures', 'card_%s.png' % k)
         if os.path.exists(p):

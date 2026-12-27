@@ -20,7 +20,7 @@ float smooth(float p0, float p1, float p2, float p3, float t) { // a round line 
 Ground fromLand(int kind) { // see the list of kinds in shaders/ground.hlsli
     switch (kind) {
         case 1: return Ground::Soil;
-        case 8:
+        case 7:
         case 9: return Ground::Soil;
         case 11:
         case 12:
@@ -143,6 +143,10 @@ GroundPoint WorldGround::at(int wheel, double x, double z, double below) const {
     if (edge < 0) {
         int m = c.mat[size_t(b + (fv > 0.5f)) * size_t(n) + size_t(a + (fu > 0.5f))];
         p.ground = m == 2 ? Ground::Dirt : (m == 1 ? Ground::Stones : Ground::Asphalt);
+    } else if (const int laid = c.cover.empty() ? 0 : c.cover[size_t(b + (fv > 0.5f)) * size_t(n) + size_t(a + (fu > 0.5f))]; laid == 17 || laid == 19 || laid == 21) {
+        p.ground = Ground::Grass;
+    } else if (laid == 18) {
+        p.ground = Ground::Soil;
     } else if (raise > 0.05f) {
         p.ground = Ground::Pavement;
     } else {

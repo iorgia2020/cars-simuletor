@@ -73,6 +73,8 @@ struct Cell2 : Cell {
     std::vector<float> tolls; // every station: x, y, z, direction of the traffic x z, half width, 1 main station
     std::vector<uint8_t> solid, mat;
     std::vector<float> raise, sd;
+    std::vector<uint8_t> cover; // kinds of squares, lawns, parks on the same points (see BldTile::Area); empty: none here
+    int region = 0;             // of the country: 1 Attica, 2 Cyclades, 3 Dodecanese ...
     std::vector<float> z; // heights with a border of latm points around the cell, NAN where the ground is open
     int latm = 0, latn = 0;
     float st = 2;

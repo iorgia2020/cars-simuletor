@@ -1,5 +1,5 @@
-"""Cuts one region out of the map of all of Greece, in the same file format.
-usage: cut_region.py <greece.map> <out.map> <first column> <last column> <first row> <last row>
+"""Cuts regions out of the map of all of Greece, in the same file format, and the sights inside of them.
+usage: cut_region.py <greece.map> <out.map> <first column> <last column> <first row> <last row> [the next rectangle ...] [-landmarks <landmarks.bin> <out.bin>]
 Columns and rows are map squares of 2048 m. Square i,j starts at x = (i - 200) * 2048, z = (j - 192) * 2048 metres; x = E - 500000 and
 z = 4250000 - N in the Greek Grid (EPSG:2100). The road graph is renumbered so that it only holds the roads of the region."""
 import struct
@@ -52,16 +52,62 @@ def graph_arrays(g):
     return out
 
 
+def inside(x, z, areas):
+    return any((i0 - 200) * 2048 <= x < (i1 - 199) * 2048 and (j0 - 192) * 2048 <= z < (j1 - 191) * 2048 for i0, i1, j0, j1 in areas)
+
+
+def landmarks(source, target, areas):
+    """The same file as tools/build_landmarks.py writes, with what stands in the regions"""
+    b = open(source, 'rb').read()
+    magic, version, count, packed, size = struct.unpack('<4sIIII', b[:20])
+    h = zstandard.ZstdDecompressor().decompress(b[20:20 + packed], max_output_size=size)
+    body, at, out, blocks, where, n = b[20 + packed:], 0, bytearray(), [], {}, 0
+    total = 0
+    for _ in range(count):
+        first = at
+        at += 1 + h[at]
+        x, z = struct.unpack_from('<dd', h, at)
+        at += 48
+        rings = h[at]
+        at += 1
+        for _ in range(rings):
+            at += 11 + struct.unpack_from('<BffH', h, at)[3] * 8
+        parts = struct.unpack_from('<12I', h, at)
+        if inside(x, z, areas):
+            out += h[first:at]
+            for k in range(0, 12, 3):
+                key = parts[k:k + 3]
+                if key not in where:
+                    where[key] = total
+                    blocks.append(body[key[0]:key[0] + key[1]])
+                    total += key[1]
+                out += struct.pack('<III', where[key], key[1], key[2])
+            n += 1
+        at += 48
+    head = zstandard.ZstdCompressor(level=19).compress(bytes(out))
+    with open(target, 'wb') as f:
+        f.write(struct.pack('<4sIIII', magic, version, n, len(head), len(out)) + head + b''.join(blocks))
+    print('%d of %d sights, %.1f MB' % (n, count, (20 + len(head) + total) / 1e6))
+
+
 def main():
-    source, target = sys.argv[1:3]
-    i0, i1, j0, j1 = map(int, sys.argv[3:7])
+    args = sys.argv[1:]
+    sights = None
+    if '-landmarks' in args:
+        k = args.index('-landmarks')
+        sights = args[k + 1:k + 3]
+        del args[k:k + 3]
+    source, target = args[:2]
+    areas = [tuple(map(int, args[k:k + 4])) for k in range(2, len(args), 4)]  # columns from, to, rows from, to
+    if sights:
+        landmarks(*sights, areas)
     m = Map(source)
     pack = zstandard.ZstdCompressor(level=19)
 
     index = m.section('INDEX')
     tiles = np.frombuffer(index, INDEX, struct.unpack('<I', index[:4])[0], 4)
     column, row = tiles['id'] % COLUMNS, tiles['id'] // COLUMNS
-    keep = tiles[(column >= i0) & (column <= i1) & (row >= j0) & (row <= j1)].copy()
+    keep = tiles[np.any([(column >= i0) & (column <= i1) & (row >= j0) & (row <= j1) for i0, i1, j0, j1 in areas], axis=0)].copy()
 
     g = graph_arrays(m.section('GRAPH'))
     wanted = np.zeros(COLUMNS * ROWS, bool)
@@ -80,19 +126,18 @@ def main():
     w, h = struct.unpack('<II', far[:8])
     low, high = np.frombuffer(far, 'u1', w * h, 8).reshape(h, w), np.frombuffer(far, 'u1', w * h, 8 + w * h).reshape(h, w)
     height = np.cumsum((low.astype(np.uint16) | high.astype(np.uint16) << 8).view(np.int16).astype(np.int32), axis=1).astype(np.int16)
-    x0, x1 = max(0, (i0 - FAR_MARGIN) * FAR_CELLS), min(w, (i1 + 1 + FAR_MARGIN) * FAR_CELLS)
-    y0, y1 = max(0, (j0 - FAR_MARGIN) * FAR_CELLS), min(h, (j1 + 1 + FAR_MARGIN) * FAR_CELLS)
     window = np.full_like(height, -40)
-    window[y0:y1, x0:x1] = height[y0:y1, x0:x1]
+    for i0, i1, j0, j1 in areas:
+        x0, x1 = max(0, (i0 - FAR_MARGIN) * FAR_CELLS), min(w, (i1 + 1 + FAR_MARGIN) * FAR_CELLS)
+        y0, y1 = max(0, (j0 - FAR_MARGIN) * FAR_CELLS), min(h, (j1 + 1 + FAR_MARGIN) * FAR_CELLS)
+        window[y0:y1, x0:x1] = height[y0:y1, x0:x1]
     d = np.diff(window.astype(np.int32), axis=1, prepend=0)
     far = struct.pack('<II', w, h) + (d & 255).astype('u1').tobytes() + ((d >> 8) & 255).astype('u1').tobytes()
 
-    left, right = (i0 - 200) * 2048, (i1 - 199) * 2048
-    top, bottom = (j0 - 192) * 2048, (j1 - 191) * 2048
     places = []
     for r in m.section('SEARCH').decode().split('\x01'):
         q = r.split('\x02')
-        if len(q) >= 6 and left <= float(q[3]) < right and top <= float(q[4]) < bottom:
+        if len(q) >= 6 and inside(float(q[3]), float(q[4]), areas):
             places.append(r)
 
     with open(target, 'wb') as f:

@@ -47,7 +47,8 @@ xy, nv, gone = b['xy'], b['nv'], b['gone']
 bo = np.concatenate([[0], np.cumsum(nv)])
 cen = (np.minimum.reduceat(xy, bo[:-1], axis=0) + np.maximum.reduceat(xy, bo[:-1], axis=0)) / 2  # as in src/world/map/Houses.cpp
 d, _ = T.query(cen, distance_upper_bound=460, workers=4)
-house = np.nonzero(np.isfinite(d) & ~gone)[0]
+src = np.concatenate([np.arange(len(nv) - len(b['src'])), b['src']])  # the pieces of divided houses come after all others
+house = np.nonzero(np.isfinite(d) & ~gone & ~np.load(G + '/bld_x.npy')[src])[0]
 ring = np.repeat(np.arange(len(house)), nv[house])
 idx = np.arange(len(ring)) + np.repeat(bo[house] - np.concatenate([[0], np.cumsum(nv[house])[:-1]]), nv[house])
 polys = shapely.polygons(shapely.linearrings(xy[idx], indices=ring))
@@ -55,6 +56,16 @@ polys = np.where(shapely.is_valid(polys), polys, shapely.buffer(polys, 0))
 HT = shapely.STRtree(polys)
 area = shapely.area(polys)
 log('houses', len(house))
+# squares, lawns, parks, sports grounds and the sights: nobody builds there
+def rings(q, take, grow):
+    o = np.concatenate([[0], np.cumsum(q['nv'].astype(int))])
+    r = [shapely.Polygon(q['xy'][o[j]:o[j + 1]]) for j in take]
+    return shapely.buffer(shapely.make_valid(np.array(r, object)), grow)
+q = np.load(G + '/park.npz')
+s_ = np.load(G + '/sites.npz')
+free = np.concatenate([rings(q, np.nonzero((q['use'] >= 14) & (T.query(q['cen'], distance_upper_bound=900)[0] < 1e9))[0], 1.0), rings(s_, range(len(s_['nv'])), 25.0)])
+FT = shapely.STRtree(free)
+log('places that stay free', len(free))
 
 
 def height(x, z):
@@ -118,6 +129,8 @@ for pi in order:
                         wide = shapely.buffer(lot, 5, join_style='mitre')
                         if not shapely.contains_xy(wide, cen[house[g], 0], cen[house[g], 1]).all():
                             continue
+                    if len(FT.query(lot, predicate='intersects')):
+                        continue
                     corner = shapely.get_coordinates(lot)[:4]
                     hh = [height(*v) for v in corner]
                     ry = road_height(e, CS[i0[s]] - CS[ea[e]] + l * t)

@@ -78,7 +78,7 @@ private:
     Device* m_device = nullptr;
     GraphicsPipeline* m_pipelines = nullptr;
     MapFile* m_map = nullptr;
-    const Texture* m_sign = nullptr;
+    const Texture *m_sign = nullptr, *m_murals = nullptr;
     Kind m_kinds[2];
     std::vector<const gr::Venue*> m_near;
     std::vector<Station> m_stations; // of all Greece: tools/road_inspector.cpp -p

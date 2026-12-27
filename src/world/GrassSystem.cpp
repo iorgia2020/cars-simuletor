@@ -38,8 +38,8 @@ float patches(double x, double z, float size, uint32_t seed) { // smooth noise, 
 struct Meadow { // by kind of land, see kCoverA and kCoverB in shaders/ground.hlsli
     float cover, height, green;
 };
-const Meadow kMeadow[19] = {{0.45f, 0.20f, 0},    {0.14f, 0.14f, 0},    {0.45f, 0.20f, 0},    {0.55f, 0.24f, 0},    {0.55f, 0.22f, 0},    {0.16f, 0.14f, 0.1f}, {0.42f, 0.20f, 0.35f},
-                            {0.60f, 0.20f, 0.12f}, {0.30f, 0.14f, 0},   {0.85f, 0.30f, 0.05f}, {0.65f, 0.16f, 0.4f}, {0.42f, 0.13f, 0.15f}, {0.22f, 0.16f, 0},    {0, 0, 0},
+const Meadow kMeadow[19] = {{0.45f, 0.20f, 0},    {0.14f, 0.14f, 0},    {0.45f, 0.20f, 0},    {0.55f, 0.24f, 0},    {0.55f, 0.22f, 0},    {0.16f, 0.14f, 0.1f}, {0.28f, 0.17f, 0.12f},
+                            {0.85f, 0.30f, 0.05f}, {0.60f, 0.20f, 0.12f}, {0.30f, 0.14f, 0}, {0.65f, 0.16f, 0.4f}, {0.42f, 0.13f, 0.15f}, {0.22f, 0.16f, 0},    {0, 0, 0},
                             {0.95f, 0.45f, 0.7f}, {1.15f, 0.065f, 1},   {0.30f, 0.18f, 0.15f}, {0.45f, 0.20f, 0},   {0, 0, 0}};
 } // namespace
 
@@ -79,24 +79,30 @@ void GrassSystem::plant(Tile& t, const WorldCell& cell, std::vector<Tuft>& out) 
         const double wx = x0 + double(x), wz = z0 + double(z);
         const float lx = float(wx - cell.x), lz = float(wz - cell.z);
         const int la = std::clamp(int(lx / 8 + (other - 0.5f) * 0.7f), 0, 31), lb = std::clamp(int(lz / 8 + (size - 0.5f) * 0.7f), 0, 31);
-        const Meadow& m = kMeadow[cell.land.empty() ? 0 : std::min<int>(cell.land[size_t(lb) * 32 + size_t(la)], 18)];
-        if (m.cover <= 0) continue;
+        Meadow m = kMeadow[cell.land.empty() ? 0 : std::min<int>(cell.land[size_t(lb) * 32 + size_t(la)], 18)];
+        if (c.region == 2 || c.region == 3) m.cover *= 0.72f, m.height *= 0.72f, m.green *= 0.4f; // wind, goats and no rain
         // Roads, pavements and houses
         const float u = lx / c.st + float(c.latm), v = lz / c.st + float(c.latm);
         const int a = std::clamp(int(u), 0, c.latn - 2), b = std::clamp(int(v), 0, c.latn - 2);
         const float fu = saturate(u - float(a)), fv = saturate(v - float(b));
         const size_t at = size_t(b) * size_t(c.latn) + size_t(a), n = size_t(c.latn);
+        const int laid = c.cover.empty() ? 0 : c.cover[at + (fu > 0.5f ? 1 : 0) + (fv > 0.5f ? n : 0)]; // a lawn, a park, a football pitch with its real outline
+        const bool lawn = laid == 17 || laid == 19 || laid == 21;
+        if (laid >= 14 && !lawn) continue;
+        if (lawn) m = laid == 17 ? kMeadow[15] : (laid == 21 ? Meadow{1.15f, 0.045f, 1} : Meadow{0.55f, 0.13f, 0.40f});
+        if (m.cover <= 0) continue;
         auto mix = [&](const std::vector<float>& f) { return lerp(lerp(f[at], f[at + 1], fu), lerp(f[at + n], f[at + n + 1], fu), fv); };
         if (!c.z.empty() && (c.z[at] != c.z[at] || c.z[at + 1] != c.z[at + 1] || c.z[at + n] != c.z[at + n] || c.z[at + n + 1] != c.z[at + n + 1])) continue; // a tunnel
         const float edge = c.sd.empty() ? 50.0f : mix(c.sd);
         if (edge < 0.30f) continue;
-        if (!c.raise.empty() && std::max({c.raise[at], c.raise[at + 1], c.raise[at + n], c.raise[at + n + 1]}) > 0.02f) continue;
+        const float raised = c.raise.empty() ? 0 : mix(c.raise);
+        if (!lawn && !c.raise.empty() && std::max({c.raise[at], c.raise[at + 1], c.raise[at + n], c.raise[at + n + 1]}) > 0.02f) continue;
         if (c.built({lx, 0, lz})) continue;
         // The triangles that are drawn
         const float hu = lx / float(c.step), hv = lz / float(c.step);
         const int ha = std::clamp(int(hu), 0, c.n - 2), hb = std::clamp(int(hv), 0, c.n - 2);
         const float gu = hu - float(ha), gv = hv - float(hb), *q = &c.h[size_t(hb) * size_t(c.n) + size_t(ha)];
-        const float dx = gu >= gv ? q[1] - q[0] : q[c.n + 1] - q[c.n], dz = gu >= gv ? q[c.n + 1] - q[1] : q[c.n] - q[0], y = q[0] + dx * gu + dz * gv;
+        const float dx = gu >= gv ? q[1] - q[0] : q[c.n + 1] - q[c.n], dz = gu >= gv ? q[c.n + 1] - q[1] : q[c.n] - q[0], y = q[0] + dx * gu + dz * gv + raised;
         if (y != y || y < 0.6f) continue; // the beach
         const Vec3 normal = normalize(Vec3{-dx / float(c.step), 1, -dz / float(c.step)});
         const float slope = 1 - normal.y;

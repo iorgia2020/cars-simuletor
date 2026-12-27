@@ -105,8 +105,10 @@ Surface roadSurface(WorldVertex i) {
         }
         // Tyres polish and darken two paths in every lane, oil drips between them
         if (away > 0.01) {
-            float lane = halfWidth > 2.6 ? halfWidth * 0.5 : 0, x = abs(side), centre = halfWidth > 6.9 ? floor(x / 3.6) * 3.6 + 1.8 : lane;
-            float path = smoothstep(0.46, 0.08, abs(abs(x - centre) - 0.78)), oil = smoothstep(0.45, 0.05, abs(x - centre));
+            uint code = uint(i.colour.a * 255 + 0.5); // see rcol in RoadSurface.cpp
+            float laneWidth = 2.4 + 0.1 * (code >> 4), from = -halfWidth + 0.27 * (code & 15), to = halfWidth - 0.27 * fmod(floor(i.colour.r * 255 + 0.5), 85);
+            float x = side - from, centre = (floor(x / laneWidth) + 0.5) * laneWidth, used = (code >> 4) < 15 && side > from && side < to ? 1 : 0;
+            float path = used * smoothstep(0.46, 0.08, abs(abs(x - centre) - 0.78)), oil = used * smoothstep(0.45, 0.05, abs(x - centre));
             l.colour *= 1 - 0.15 * path * away * (0.7 + 0.6 * middle.r);
             l.colour *= 1 - 0.10 * oil * away * (0.5 + 0.9 * fine.r);
             l.roughness -= 0.10 * path * away;

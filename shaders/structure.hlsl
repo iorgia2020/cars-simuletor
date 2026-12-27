@@ -40,7 +40,7 @@ GBuffer ps(WorldVertex i) {
     if (dot(n, eye) < 0) n = -n; // thin things are seen from both sides
     float2 at = kind == kTunnel || kind == kBars || kind == kPanes || kind == kAwning || kind == kBeam || kind == kFarBeam || kind == kWire ? i.uv.xy : wallPlace(place, n);
     Spot q = spotOn(at, 0);
-    bool bumps = q.pixel < 0.02;
+    bool bumps = q.pixel < 0.045;
     float4 wide = pattern(q, 13), middle = pattern(q, 3.1);
     float noise = ditherNoise(i.position.xy), wet = fWeather.x;
 
@@ -49,7 +49,7 @@ GBuffer ps(WorldVertex i) {
     l.colour = paint;
     l.roughness = 0.6;
     l.normal = float3(0, 0, 1);
-    float strength = 1;
+    float strength = 1, fine_ = 1 - smoothstep(0.016, 0.045, q.pixel); // the bumps vanish slowly with the distance
     bool cut = false;
     if (kind == kConcrete) {
         l = lay(T_CONCRETE, T_CONCRETE_N, q, 3.2, bumps);
@@ -66,7 +66,7 @@ GBuffer ps(WorldVertex i) {
         bool dry = kind == kDryStone;
         l = lay(dry ? T_DRYSTONE : T_STONE, dry ? T_DRYSTONE_N : T_STONE_N, q, dry ? 2.3 : 2.6, bumps);
         float3 mean = dry ? mean_drystone_a : mean_stone_a;
-        l.colour = lerp(lum(l.colour) / lum(mean), l.colour / mean, 0.45) * paint * (dry ? 0.62 : 0.70) * (0.78 + 0.42 * wide.g);
+        l.colour = lerp(lum(l.colour) / lum(mean), l.colour / mean, 0.45) * paint * (dry ? 0.86 : 0.80) * (0.78 + 0.42 * wide.g);
         l.colour = lerp(l.colour, float3(0.34, 0.31, 0.20) * (0.6 + 0.6 * middle.a), covers(0.18, middle.g * 0.6 + wide.b * 0.4, 0.3) * 0.5); // lichen
         l.roughness = 0.93;
         strength = 1.7;
@@ -168,7 +168,7 @@ GBuffer ps(WorldVertex i) {
         l.roughness = lerp(l.roughness, 0.3, wet * 0.6);
     }
     o.albedo = min(l.colour, 0.85);
-    l.normal = normalize(float3(l.normal.xy * strength, l.normal.z));
+    l.normal = normalize(float3(l.normal.xy * strength * fine_, l.normal.z));
     float3 along = abs(n.y) > 0.95 ? float3(1, 0, 0) : normalize(float3(-n.z, 0, n.x)), rise = cross(along, n);
     if (rise.y < 0) rise = -rise;
     o.normal = normalize(along * l.normal.x + rise * l.normal.y + n * l.normal.z);

@@ -701,7 +701,7 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
                 V3 p = a + (b - a) * (t / l);
                 if (along < 3 || along > g.len_ - 3 || p.x < 0 || p.z < 0 || p.x >= 256 || p.z >= 256) continue;
                 int k = (int(p.z / 2 + 0.5f) + m) * L.N + int(p.x / 2 + 0.5f) + m;
-                if (L.bil(L.sd, p.x, p.z) > -0.03f && !(L.hole[size_t(k)] & 2)) tell(INTERRUPTED, int(e), p.x, p.z, L.bil(L.sd, p.x, p.z));
+                if (L.bil(L.sd, p.x, p.z) > -0.03f && !(L.hole[size_t(k)] & 2)) tell(INTERRUPTED, int(e), p.x, p.z, L.bil(L.sd, p.x, p.z), int(g.hw * 100));
             }
         }
     }
@@ -779,7 +779,8 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
     for (size_t e = 0; e < E.size(); e++) {
         const Edge& g = E[e];
         if (g.cls > TERTIARY || !paved(g) || g.hw < 2.7f || g.fl & (F_ROUND | F_STONES)) continue;
-        if (g.fl & F_ONEWAY && (2 * g.hw - 0.4f) / 3.1f < 2 && !(g.cls <= PRIMARY && !(g.fl & F_URBAN))) continue; // one lane needs no line
+        const LanePlan lanes = lane_plan(g);
+        if (lanes.n[0] + lanes.n[1] < 2 && !(g.cls <= PRIMARY && !(g.fl & F_URBAN))) continue; // one lane needs no line
         V3 last{};
         bool have = false;
         for (size_t s = 0; s < g.p.size(); s++) {

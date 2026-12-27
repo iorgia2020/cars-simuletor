@@ -424,7 +424,15 @@ void Game::menuCamera(float dt) { // slowly around the car; into the car while t
         return;
     }
     m_menuAngle += dt * 0.055f;
-    if (m_menuLook -= dt; m_ui.side() == UIManager::Side::Free && (m_cut || m_menuLook <= 0)) { // a free view of the car: trees, posts and parked cars may stand around it
+    // In the workshop the camera stays between the walls, on the side without the lift, and sees more of the room instead
+    const Vec3 ahead = rotate(p.rotation, {0, 0, -1}), aheadFlat = normalize(Vec3{ahead.x, 0, ahead.z}), toRight{-aheadFlat.z, 0, aheadFlat.x};
+    const bool shop = m_state == State::Shop && m_shopKind == 2 && m_venue;
+    const float sine = shop ? std::sin(m_venue->yaw) : 0, cosine = shop ? std::cos(m_venue->yaw) : 1;
+    auto own = [&](Vec3 v) { return Vec3{v.x * cosine - v.z * sine, 0, v.x * sine + v.z * cosine}; }; // direction in the building
+    const Vec3 stands = shop ? own(p.position - DVec3{m_venue->x, p.position.y, m_venue->z}) : Vec3{99, 0, 99};
+    const bool hall = std::fabs(stands.x) < 7 && std::fabs(stands.z) < 5;
+    if (hall) m_menuSide = own(toRight).x > 0 ? 0.66f : -0.66f;
+    if (m_menuLook -= dt; !hall && m_ui.side() == UIManager::Side::Free && (m_cut || m_menuLook <= 0)) { // a free view of the car: trees, posts and parked cars may stand around it
         m_menuLook = 1.5f;
         if (int now = hidden(m_menuSide); now > 0) {
             float best = m_menuSide;
@@ -440,7 +448,7 @@ void Game::menuCamera(float dt) { // slowly around the car; into the car while t
     };
     static const View views[] = {{0, 7.4f, 1.05f, 0.62f, -1.75f}, {0.42f, 6.0f, 0.75f, 0.45f, -1.35f}, {1.45f, 6.6f, 0.95f, 0.58f, -1.45f}, {1.02f, 4.5f, 0.62f, 0.42f, -1.75f}, {2.62f, 6.2f, 1.35f, 0.72f, -1.40f}, {0, 7.4f, 1.05f, 0.62f, -1.75f}};
     static const View centre{0, 8.6f, 1.15f, 0.70f, 0}; // between the tabs and the tiles of the main page
-    static const View above[] = {{0, 8.8f, 1.25f, 0.66f, 0}, {0.42f, 7.2f, 0.95f, 0.50f, 0}, {1.40f, 7.8f, 1.05f, 0.58f, 0}, {1.02f, 5.6f, 0.72f, 0.42f, 0}, {2.62f, 7.4f, 1.45f, 0.62f, 0}, {0, 8.8f, 1.2f, 0.66f, 0}}; // the workshop: above the cards
+    static const View above[] = {{0, 7.2f, 1.20f, 0.66f, 0}, {0.42f, 6.2f, 0.95f, 0.50f, 0}, {1.40f, 6.6f, 1.05f, 0.58f, 0}, {1.02f, 4.9f, 0.72f, 0.42f, 0}, {2.62f, 6.4f, 1.40f, 0.62f, 0}, {0, 7.2f, 1.2f, 0.66f, 0}}; // the workshop: above the cards
     const bool main = m_ui.page() == UIManager::Page::Main, cards = m_ui.page() == UIManager::Page::Tune;
     const View& view = main ? centre : (cards ? above : views)[int(m_ui.side())];
     const bool part = view.angle > 0;
@@ -451,6 +459,15 @@ void Game::menuCamera(float dt) { // slowly around the car; into the car while t
     const float free = m_menuSide + 0.3f * std::sin(m_menuAngle), sign = m_menuSide < 0 ? -1.0f : 1.0f;
     float swing = lerp(free, sign * m_menuTurn + 0.08f * std::sin(m_menuAngle), m_menuPart), distance = m_menuDistance + seat().longer * 1.2f;
     Vec3 f = rotate(p.rotation, {0, 0, -1}), flat = normalize(Vec3{f.x, 0, f.z}), right{-flat.z, 0, flat.x};
+    float nearer = 1;
+    if (hall) {
+        const Vec3 way = own(flat * std::cos(swing) + right * std::sin(swing));
+        float most = distance;
+        if (std::fabs(way.x) > 1e-3f) most = std::min(most, ((way.x > 0 ? 7.7f : -7.7f) - stands.x) / way.x);
+        if (std::fabs(way.z) > 1e-3f) most = std::min(most, ((way.z > 0 ? 5.9f : -5.3f) - stands.z) / way.z);
+        most = std::max(most, 3.6f);
+        nearer = clamp(distance / most, 1.0f, 2.4f), distance = most;
+    }
     DVec3 eye = p.position + (flat * std::cos(swing) + right * std::sin(swing)) * distance + Vec3{0, m_menuEye, 0};
     eye.y = std::max(eye.y, m_world.surface(eye.x, eye.z).height + 0.55);
     Vec3 d = (p.position + Vec3{0, m_menuTarget + seat().higher * 0.5f, 0}) - eye, side = normalize(cross(d, Vec3{0, 1, 0}));
@@ -459,8 +476,8 @@ void Game::menuCamera(float dt) { // slowly around the car; into the car while t
     c.forward = normalize(d);
     m_menuLift = damp(m_menuLift, main ? 0.45f : (m_ui.look.id.empty() ? 0.0f : 1.0f), m_cut ? 0.001f : 0.12f, dt); // with a table below the car
     m_menuCards = damp(m_menuCards, cards ? 1.0f : 0.0f, m_cut ? 0.001f : 0.14f, dt);
-    c.forward = normalize(c.forward + Vec3{0, -lerp(0.105f * m_menuLift, 0.135f, m_menuCards), 0});
-    c.fovY = radians(33 + 3 * m_menuLift + 3 * m_menuCards);
+    c.forward = normalize(c.forward + Vec3{0, -lerp(0.105f * m_menuLift, 0.135f * std::pow(nearer, 0.8f), m_menuCards), 0});
+    c.fovY = 2 * std::atan(std::tan(radians(33 + 3 * m_menuLift + 3 * m_menuCards) * 0.5f) * std::pow(nearer, 0.8f));
     c.zNear = 0.1f;
 }
 
@@ -1140,6 +1157,12 @@ void Game::registerCommands() {
         m_testVenue = v;
         m_cut = true;
         log::info("%s at %.0f %.0f %.1f, ground %.2f at the building", v->name.c_str(), v->x, v->z, double(v->y), m_world.surface(v->x, v->z).height);
+    });
+    m_script.add("shop", [this](const Script::Arguments& a) { // after "venue": the page of the dealer or of the workshop, as with the key at the counter [car]
+        if (m_testVenue) m_venue = m_testVenue;
+        openShop(a.empty() ? "" : a[0]);
+        m_showUi = true;
+        m_ui.black(0);
     });
     m_script.add("tap", [this](const Script::Arguments& a) { // up down left right ok back: a key of the menu, in this picture
         const std::string k = a.empty() ? "" : a[0];

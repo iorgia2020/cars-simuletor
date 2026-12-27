@@ -132,6 +132,20 @@ int testEconomy() {
     check("the same day gives nothing new", g.money() == now);
     g.newDay(20261226);
     check("a new day brings new challenges", !g.challenges()[0].paid && g.challenges()[0].done == 0);
+    // The card of the workshop: a third at once, the rest from the next earnings
+    {
+        g.earn(2000, "x");
+        double had = g.money();
+        check("a third of the price is paid at once", g.canCard(900) && g.payCard(900, "x") && std::fabs(had - g.money() - 300) < 0.01 && std::fabs(g.owed() - 600) < 0.01);
+        had = g.money();
+        g.earn(500, "x");
+        check("40 % of what is earned goes into the instalments", std::fabs(g.money() - had - 300) < 0.01 && std::fabs(g.owed() - 400) < 0.01);
+        check("the card has a limit", !g.canCard(GarageSystem::kCardLimit * 2) && !g.payCard(GarageSystem::kCardLimit * 2, "x") && std::fabs(g.owed() - 400) < 0.01);
+        had = g.money();
+        g.settle();
+        check("paid off", g.owed() == 0 && std::fabs(had - g.money() - 400) < 0.01);
+        g.payCard(300, "x");
+    }
     // Saving
     Ini f;
     g.save(f);
@@ -142,7 +156,7 @@ int testEconomy() {
     GarageSystem h;
     h.init(cars);
     h.load(r);
-    check("the saved game is the same", std::fabs(h.money() - g.money()) < 0.011 && h.cars().size() == g.cars().size() && h.active().id == g.active().id && h.active().paint == g.active().paint &&
+    check("the saved game is the same", std::fabs(h.money() - g.money()) < 0.011 && std::fabs(h.owed() - g.owed()) < 0.011 && g.owed() > 100 && h.cars().size() == g.cars().size() && h.active().id == g.active().id && h.active().paint == g.active().paint &&
                                               std::fabs(h.active().condition - g.active().condition) < 1e-3 && h.bookings().size() == g.bookings().size() && h.bookings().front().text == g.bookings().front().text &&
                                               h.challenges().size() == 3 && h.challenges()[2].goal == g.challenges()[2].goal);
     // Free driving

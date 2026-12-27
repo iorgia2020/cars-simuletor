@@ -1,3 +1,4 @@
+#include <array>
 #include "world/map/CellBuilder.h"
 
 namespace gr {
@@ -280,6 +281,17 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
             for (auto& p : q.second)
                 if (ground_edge(E[p.first])) flat[p.first] |= 1 << p.second;
     }
+    // A wide road that ends at a narrow cross street does not reach beyond its far kerb
+    std::vector<std::array<float, 2>> beyond(E.size(), {99.f, 99.f});
+    for (auto& q : nodes) {
+        if (q.second.size() < 3) continue;
+        for (auto& p : q.second) {
+            float w = 0;
+            for (auto& o : q.second)
+                if (o.first != p.first && ground_edge(E[o.first])) w = std::max(w, E[o.first].hw);
+            if (w > 0) beyond[p.first][p.second] = w;
+        }
+    }
     for (int e = 0; e < (int)E.size(); e++) {
         const Edge& g = E[e];
         bool gnd = ground_edge(g);
@@ -346,6 +358,7 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
                     q.z = mixf(plane, q.z, sstep(o.full, o.full + o.fade, way));
                 }
             float s = q.d - half;
+            if (const float reach = beyond[e][q.s > g.len_ * .5f]; q.past && q.s >= 0 && q.s <= g.len_ && reach < half) s = std::max(s, std::sqrt(std::max(q.d * q.d - q.lat * q.lat, 0.f)) - reach);
             float a = s;
             if (q.past && (q.s < 0 || q.s > g.len_)) {
                 float al = q.s < 0 ? -q.s : q.s - g.len_;
@@ -1293,6 +1306,7 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
     c.raise = rz;
     c.sd = L.sd;
     if (!lod) {
+        c.cover = L.cover;
         c.z = L.z;
         for (int k = 0; k < N * N; k++)
             if (L.hole[k] & 1) c.z[k] = NAN;
@@ -1310,6 +1324,16 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
     c.latn = N;
     c.st = st;
     auto pos = [&](int k) { return V3{(k % N - m) * st, L.z[k], (k / N - m) * st}; };
+    // Where the lanes lie, for the paths of the tyres: strips without traffic on the left and on the right in steps of 27 cm, width of a lane in steps of 10 cm above 2.4 m
+    std::vector<std::array<uint8_t, 2>> lanes(E.size());
+    for (size_t k = 0; k < E.size(); k++) {
+        const LanePlan p = lane_plan(E[k]);
+        const int n = p.n[0] + p.n[1];
+        float a = p.edge[0], b = p.edge[1], w = p.width;
+        if (n <= 1) w = std::min(b - a, 3.6f), a = (a + b) * .5f - w * .5f, b = a + w;
+        auto steps = [](float metres, float step, int most) { return std::min(std::max((int)std::lround(metres / step), 0), most); };
+        lanes[k] = {(uint8_t)steps(E[k].hw - b, .27f, 15), (uint8_t)(steps(w - 2.4f, .1f, 14) << 4 | steps(a + E[k].hw, .27f, 15))};
+    }
     auto rcol = [&](int k, uint8_t* q) {
         int e = L.ne[k];
         q[0] = 0;
@@ -1322,9 +1346,11 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                                             : (g.cls <= SECONDARY ? 50 + (hash(g.id >> 1) & 127) : 100 + hash(g.id) % 156));
         }
         q[2] = e >= 0 && E[e].p.empty() ? 0 : (uint8_t)(255 * (1 - clampf(L.jn[k], 0, 1))); // no wheel tracks on parking areas
-        q[3] = 255;
+        q[0] += e >= 0 ? lanes[(size_t)e][0] : 0;
+        q[3] = e >= 0 ? lanes[(size_t)e][1] : 255;
     };
     const int region = core->style[std::min(std::max((int)std::floor((double)c.oz / T) - J0, 0), NJ - 1) * NI + std::min(std::max((int)std::floor((double)c.ox / T) - I0, 0), NI - 1)];
+    c.region = region;
     const uint8_t city = region == 1 || region == 8 ? 255 : (region == 2 ? 100 : (region == 3 ? 85 : 0)); // for the shader of the ground: blocks of flats, bare islands
     auto gval = [&](int k, float* o) {
         int e = L.ne[k];

@@ -314,6 +314,26 @@ def finished(S, m):
 ACROPOLIS = 150.6  # height of the ground on the rock
 
 
+def large_ones(S, lm, add):
+    """Stadiums, the Niarchos centre, the Lycabettus, the temple of Zeus ... from their outlines on OpenStreetMap"""
+    one = lambda i: shapely.unary_union(S.shape(i)[0])
+    both = lambda i, at: shapely.transform(one(i), lambda p: p + np.array(S.shape(i)[1]) - np.array(at))
+    at = S.shape(1404718)[1]
+    add(lm.arena, one(1404718), at, 'Στάδιο Γεώργιος Καραϊσκάκης', 27.0, [(178, 30, 28), (178, 30, 28), (178, 30, 28), (226, 224, 220)], (((190, 186, 178), 'concrete'), ((64, 78, 88), 'glass'), ((176, 34, 30), 'metal')), masts=14)
+    at = S.shape(13103279)[1]
+    add(lm.arena, one(13103279), at, 'Αγιά Σοφιά - OPAP Arena', 29.0, [(222, 178, 30), (222, 178, 30), (34, 34, 36), (222, 178, 30)], (((196, 170, 126), 'ashlar'), ((168, 104, 70), 'brick'), ((52, 60, 66), 'glass')), roof=(226, 226, 220), masts=0)
+    at = S.shape(2991844)[1]
+    add(lm.olympic_stadium, S, one(2991844), [both(2990743, at), both(2990744, at)], at)
+    at = S.shape(268204000)[1]
+    add(lm.peace_stadium, S, one(268204000), both(3596004, at), at)
+    add(lm.niarchos, S, one(376880079), S.shape(376880079)[1])
+    add(lm.lycabettus, S, one(391814751), S.shape(391814751)[1])
+    add(lm.olympieion, S, one(63765671), S.shape(63765671)[1])
+    q = [a for a in S.load('bld') if a[2].get('name') == 'Ακαδημία Αθηνών' and 'building' in a[2]]
+    if q:
+        add(lm.academy_columns, S, one(q[0][1]), S.shape(q[0][1])[1])
+
+
 def own_models(S):
     """Everything from tools/landmark_models.py at its place"""
     import landmark_models as lm
@@ -388,6 +408,8 @@ def own_models(S):
                 q += near
             at = tuple(round(float(v)) for v in xy[group].mean(0))
             lon, lat = S.c.inv(*at)
+            if abs(lon - 23.7331) < 0.001 and abs(lat - 37.9693) < 0.001:
+                continue  # see olympieion()
             zeus = abs(lon - 23.7331) < 0.001 and abs(lat - 37.9693) < 0.001
             add(lm.columns, [shapely.transform(c[i], lambda p: p - np.array(at)) for i in group], at, 'Ναός του Ολυμπίου Διός' if zeus else 'Κίονες', 17.2 if zeus else 6.5, 'corinthian' if zeus else 'ionic')
             print('  columns', len(group), '%.5f %.5f' % (lon, lat))
@@ -413,6 +435,7 @@ def own_models(S):
         g, at = S.shape(max(u, key=lambda a: shapely.from_wkb(a[3]).area)[1])
         add(lm.panathenaic, S, max(g, key=lambda q: q.area), at)
     add(lm.unknown_soldier, S)
+    large_ones(S, lm, add)
     add(lm.paraportiani, S)
     b = np.load(os.path.join(S.folder, 'bld_a.npz'))
     x, z = S.c.fwd(25.3259, 37.4459)

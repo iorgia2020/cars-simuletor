@@ -1,6 +1,7 @@
 #include "core/Files.h"
 #include <windows.h>
 #include <shlobj.h>
+#include <zstd.h>
 
 namespace gcs {
 
@@ -55,9 +56,10 @@ const std::string& gameFolder() { return g_game; }
 const std::string& saveFolder() { return g_save; }
 std::string data(const std::string& name) { return g_game + "data/" + name; }
 
-bool exists(const std::string& path) { return GetFileAttributesW(widen(path).c_str()) != INVALID_FILE_ATTRIBUTES; }
+static bool there(const std::string& path) { return GetFileAttributesW(widen(path).c_str()) != INVALID_FILE_ATTRIBUTES; }
+bool exists(const std::string& path) { return there(path) || there(path + ".zst"); }
 
-bool read(const std::string& path, Bytes& out) {
+static bool readPlain(const std::string& path, Bytes& out) {
     HANDLE f = CreateFileW(widen(path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return false;
     LARGE_INTEGER size{};
@@ -71,6 +73,15 @@ bool read(const std::string& path, Bytes& out) {
     }
     CloseHandle(f);
     return done == out.size();
+}
+bool read(const std::string& path, Bytes& out) { // or the same file packed with zstd, as in the download: name.gcm.zst
+    if (readPlain(path, out)) return true;
+    Bytes packed;
+    if (!readPlain(path + ".zst", packed)) return false;
+    const unsigned long long size = ZSTD_getFrameContentSize(packed.data(), packed.size());
+    if (size == ZSTD_CONTENTSIZE_ERROR || size == ZSTD_CONTENTSIZE_UNKNOWN || size > (1ull << 31)) return false;
+    out.resize(size_t(size));
+    return ZSTD_decompress(out.data(), out.size(), packed.data(), packed.size()) == size;
 }
 
 std::string readText(const std::string& path) {
