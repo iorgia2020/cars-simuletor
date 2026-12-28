@@ -87,7 +87,7 @@ BARNS = [
     ('Παιανία', 'Paiania', 37.950, 23.870, 'citroen_c3_2005', 6, .22, 'Κάτω από μια συκιά στην Παιανία σαπίζει ένα γαλάζιο C3.', 'A light blue C3 rots below a fig tree near Paiania.'),
     ('Πάρνηθα', 'Parnitha', 38.110, 23.745, 'mercedes_c200_coupe_2017', 1, .12, 'Λένε ότι στους πρόποδες της Πάρνηθας είναι παρατημένη μια Mercedes.', 'They say that a Mercedes was left at the foot of Parnitha.'),
     ('Πόρος', 'Poros', 37.523, 23.475, 'nissan_micra_2014', 8, .25, 'Στον Πόρο κάποιος άφησε ένα κίτρινο Micra και δεν γύρισε ποτέ.', 'On Poros somebody left a yellow Micra and never came back.'),
-    ('Άνω Μερά, Μύκονος', 'Ano Mera, Mykonos', 37.450, 25.400, 'audi_a2_2002', 0, .20, 'Στην Άνω Μερά, πίσω από μια μάντρα, είναι ένα άσπρο Audi.', 'In Ano Mera, behind a stone wall, stands a white Audi.'),
+    ('Καλαφάτης, Μύκονος', 'Kalafatis, Mykonos', 37.447, 25.420, 'audi_a2_2002', 0, .20, 'Στη Μύκονο, στον δρόμο για τον Καλαφάτη, σκουριάζει ένα άσπρο Audi.', 'On Mykonos, on the way to Kalafatis, a white Audi is rusting.'),
     ('Άρια Ναυπλίου', 'Aria near Nafplio', 37.560, 22.840, 'mini_cooper_s_2015', 4, .20, 'Ανάμεσα στις πορτοκαλιές του Ναυπλίου κρύβεται ένα Mini.', 'A Mini hides between the orange trees of Nafplio.'),
     ('Αράχοβα', 'Arachova', 38.485, 22.600, 'jeep_wrangler_rubicon_2003', 9, .16, 'Ο χιονιάς βρήκε ένα Jeep στην Αράχοβα, και έμεινε εκεί.', 'The snow caught a Jeep near Arachova, and there it stayed.'),
     ('Πορταριά Πηλίου', 'Portaria, Pelion', 39.388, 23.000, 'audi_tt_2008', 5, .16, 'Στο Πήλιο, κάτω από καστανιές, ένα TT περιμένει.', 'On Pelion, below the chestnut trees, a TT is waiting.'),
