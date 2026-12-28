@@ -27,39 +27,87 @@ def compact(p, n, uv, t):
     return p[used], n[used], uv[used], back.reshape(-1, 3)
 
 
+def crumpled(p, t):
+    """BMW 2 Series Gran Tourer: pieces of the old roof that hang in the cabin"""
+    f, c, e = p[t], p[t].mean(1), edges(p, t)
+    q = np.concatenate([f * 0.75 + np.roll(f, 1, 1) * 0.25, (f + np.roll(f, 1, 1)) / 2, f * 0.25 + np.roll(f, 1, 1) * 0.75, c[:, None]], 1)
+    return (((np.abs(f[:, :, 0]) < 0.66) & (f[:, :, 1] > 0.6) & (f[:, :, 1] < 1.38) & (f[:, :, 2] > 0.0) & (f[:, :, 2] < 1.70)).any(1)
+            | (e > 0.14) & ((np.abs(q[:, :, 0]) < 0.76) & (q[:, :, 1] > 0.6) & (q[:, :, 1] < 1.35) & (q[:, :, 2] > 0.0) & (q[:, :, 2] < 1.70)).any(1)
+            | (np.abs(c[:, 0]) < 0.67) & (c[:, 1] > 0.55) & (c[:, 1] < 1.44) & (c[:, 2] > -0.75) & (c[:, 2] < 1.72) & ((c[:, 2] > -0.05) | (np.abs(c[:, 0]) < 0.45)))
+
+
 def roof(p, n, uv, t):
-    """BMW 2 Series Gran Tourer: the triangles of the roof join the wrong corners, the corners themselves are right. A new skin through them"""
-    c, e = p[t].mean(1), edges(p, t)
-    inside = (np.abs(c[:, 0]) < 0.80) & (e > 0.30) & (c[:, 2] > -0.75) & (c[:, 1] > 0.45)
-    top = (np.abs(p[t][:, :, 0]).max(1) < 0.63) & (c[:, 1] > 1.40) & (c[:, 2] > -0.12) & (c[:, 2] < 1.99)
-    t = t[~(inside | top)]
-    k = (np.abs(p[:, 0]) < 0.70) & (p[:, 1] > 1.42) & (n[:, 1] > 0.5) & (p[:, 2] > -0.15) & (p[:, 2] < 2.0)
-    q = p[k]
-    q = np.r_[q, q * [-1, 1, 1]]
+    """BMW 2 Series Gran Tourer: the triangles of the roof join the wrong corners, the corners themselves are right. A new skin through them, from the
+    chrome above the windows of one side to that of the other, and the lip above the rear window"""
+    from scipy.interpolate import RBFInterpolator
+    ramp = lambda a, b, x: (lambda k: k * k * (3 - 2 * k))(np.clip((x - a) / (b - a), 0, 1))
+    used = np.unique(t)
+    q, up = p[used], n[used, 1]
+    q = q[(q[:, 1] > 1.27) & (up > 0.35) & (q[:, 2] > -0.35) & (q[:, 2] < 2.05) & (np.abs(q[:, 0]) < 0.74)] * 1.0
+    q[:, 0] = np.abs(q[:, 0])
+    q = np.unique(q.round(3), axis=0)
+
+    def surface(q, soft):
+        a = np.unique(np.r_[q, q * [-1, 1, 1]].round(3), axis=0)
+        return RBFInterpolator(a[:, [0, 2]], a[:, 1], neighbors=60, smoothing=soft, kernel='thin_plate_spline', degree=1)
+    cell, high = [tuple(c) for c in np.round(q[:, [0, 2]] / [0.035, 0.10]).astype(int)], {}
+    for c, y in zip(cell, q[:, 1]):
+        high[c] = max(high.get(c, 0), y)
+    keep = np.array([y > high[c] - 0.02 for c, y in zip(cell, q[:, 1])])
+    for soft in (1e-2, 1e-3, 3e-4, 3e-4):  # the outer skin only
+        side = surface(q[keep], soft)
+        d = q[:, 1] - side(q[:, [0, 2]])
+        keep = (d > -0.004) & (d < 0.006)
 
     def terms(x, z):
         x2, z = x * x, z - 0.9
-        return np.stack([a * z ** b for a in (np.ones_like(x), x2, x2 * x2) for b in range(5)], -1)
-    keep = np.ones(len(q), bool)
-    for step in (0.03, 0.02, 0.012, 0.008, 0.006, 0.006):  # the outer skin only
-        f = np.linalg.lstsq(terms(q[keep, 0], q[keep, 2]), q[keep, 1], rcond=None)[0]
-        d = q[:, 1] - terms(q[:, 0], q[:, 2]) @ f
-        keep = (d > -step * 0.6) & (d < step)
-    a, b = np.meshgrid(np.linspace(-1, 1, 29), np.linspace(0, 1, 41))
-    front = -0.108 + 0.0 * a
-    x = a * 0.632
-    z = front - 0.030 - 0.02 * np.abs(a) ** 3 + b * (1.975 - front)
-    y = terms(x, z) @ f
-    h = 1e-3
-    nn = np.stack([-(terms(x + h, z) @ f - y) / h, np.ones_like(y), -(terms(x, z + h) @ f - y) / h], -1)
-    i = np.arange(40)[:, None] * 29 + np.arange(28)
-    i = i.reshape(-1)
-    tt = np.r_[np.c_[i, i + 29, i + 1], np.c_[i + 1, i + 29, i + 30]]
-    s = np.stack([x, y, z], -1).reshape(-1, 3)
-    if np.cross(s[tt[0, 1]] - s[tt[0, 0]], s[tt[0, 2]] - s[tt[0, 0]])[1] < 0:
-        tt = tt[:, ::-1]
-    m = len(p)
-    return np.r_[p, s], np.r_[n, nn.reshape(-1, 3)], np.r_[uv, np.zeros((len(s), 2))], np.r_[t, tt + m]
+        return np.stack([a * z ** b for a in (np.ones_like(x), x2, x2 * x2) for b in range(6)], -1)
+    k = keep & (q[:, 0] < 0.58)
+    f = np.linalg.lstsq(terms(q[k, 0], q[k, 2]), q[k, 1], rcond=None)[0]
+
+    def height(x, z):  # calm in the middle, close to the model at the sides
+        x = np.abs(x)
+        w = ramp(0.44, 0.57, x)
+        return (terms(x, z) @ f) * (1 - w) + side(np.c_[x.ravel(), z.ravel()]).reshape(x.shape) * w
+    along = [-0.16, -0.1, 0.3, 0.8, 1.2, 1.5, 1.6, 1.7, 1.8, 1.9, 1.97]
+    wide = lambda z: np.interp(z, along, [0.676, 0.672, 0.653, 0.659, 0.668, 0.673, 0.682, 0.687, 0.652, 0.597, 0.570])
+    chrome = lambda z: np.interp(z, along, [1.400, 1.413, 1.458, 1.458, 1.430, 1.392, 1.372, 1.350, 1.345, 1.340, 1.340])
+
+    c, e = p[t].mean(1), edges(p, t)
+    inside = (np.abs(c[:, 0]) < 0.80) & (e > 0.30) & (c[:, 2] > -0.75) & (c[:, 1] > 0.45)
+    top = (np.abs(p[t][:, :, 0]).max(1) < 0.63) & (c[:, 1] > np.where(c[:, 2] < 1.8, 1.36, 1.40)) & (c[:, 2] > -0.12) & (c[:, 2] < 1.99)
+    rail = (np.abs(c[:, 0]) < wide(c[:, 2]) + np.where(c[:, 2] < 1.25, 0.004, -0.030)) & (c[:, 1] > chrome(c[:, 2]) + 0.002) & (c[:, 2] > -0.10) & (c[:, 2] < 1.99)
+    t = t[~(inside | top | rail | crumpled(p, t))]
+
+    a, b = np.meshgrid(np.sin(np.linspace(-1, 1, 45) * np.pi / 2 * 0.94) / np.sin(np.pi / 2 * 0.94), np.linspace(0, 1, 57))
+    x = a * 0.66
+    for _ in range(6):
+        front, back = -0.138 - 0.02 * np.abs(a) ** 3, 1.965 - 0.100 * (np.abs(x) / 0.6) ** 4
+        z = front + b * (back - front)
+        x = a * wide(z)
+    y, h = height(x, z), 2e-3
+    nn = np.stack([-(height(x + h, z) - height(x - h, z)) / (2 * h), np.ones_like(y), -(height(x, z + h) - height(x, z - h)) / (2 * h)], -1)
+    s = np.stack([x, y, z], -1)
+    # down to the chrome at both sides
+    skirt = lambda c, d: np.stack([c[:, 0] + d * 0.001, np.minimum(chrome(c[:, 2]), c[:, 1] - 0.004), c[:, 2]], -1)[:, None]
+    out = lambda g, d: (np.array([d * 0.8, 0.6, 0]) * np.ones((len(g), 1)))[:, None]
+    s = np.concatenate([skirt(s[:, 0], -1), s, skirt(s[:, -1], 1)], 1)
+    nn = np.concatenate([out(nn, -1), nn, out(nn, 1)], 1)
+    grids = [(s, nn)]
+    # the lip above the rear window: its edge and the side that looks down
+    fade = 1 - ramp(0.50, 0.60, np.abs(s[-1][:, :1]))
+    lip = np.stack([s[-1], s[-1] - fade * [0, 0.017, 0.004], s[-1] - fade * [0, 0.030, 0.062]], 0)
+    grids += [(lip[:2], np.tile([0, 0.1, 0.99], (2, lip.shape[1], 1))), (lip[1:], np.tile([0, -0.93, 0.36], (2, lip.shape[1], 1)))]
+    for g, m in grids:
+        r, w = g.shape[:2]
+        i = (np.arange(r - 1)[:, None] * w + np.arange(w - 1)).reshape(-1)
+        tt = np.r_[np.c_[i, i + w, i + 1], np.c_[i + 1, i + w, i + w + 1]]
+        g, m = g.reshape(-1, 3), m.reshape(-1, 3)
+        v = np.cross(g[tt[:, 1]] - g[tt[:, 0]], g[tt[:, 2]] - g[tt[:, 0]])
+        tt = np.where((np.einsum('ij,ij->i', v, m[tt[:, 0]]) < 0)[:, None], tt[:, ::-1], tt)
+        t = np.r_[t, tt + len(p)]
+        p, n, uv = np.r_[p, g], np.r_[n, m / np.linalg.norm(m, axis=1, keepdims=True)], np.r_[uv, np.zeros((len(g), 2))]
+    return p, n, uv, t
 
 
 def stray(car, group, name, p, n, uv, t):
@@ -73,11 +121,11 @@ def stray(car, group, name, p, n, uv, t):
         q = p[t]
         q = np.concatenate([q * 0.75 + np.roll(q, 1, 1) * 0.25, (q + np.roll(q, 1, 1)) / 2, q * 0.25 + np.roll(q, 1, 1) * 0.75, c[:, None]], 1)
         bad = (e > 0.30) & ((np.abs(q[:, :, 0]) < 0.70) & (q[:, :, 1] > 0.55) & (q[:, :, 2] > -0.70) & (q[:, :, 2] < 1.70)).any(1)
-        if name == 'paint':  # crumpled pieces of the old roof
-            f = p[t]
-            bad |= ((np.abs(f[:, :, 0]) < 0.66) & (f[:, :, 1] > 0.6) & (f[:, :, 1] < 1.38) & (f[:, :, 2] > 0.0) & (f[:, :, 2] < 1.70)).any(1)
-            bad |= (e > 0.14) & ((np.abs(q[:, :, 0]) < 0.76) & (q[:, :, 1] > 0.6) & (q[:, :, 1] < 1.35) & (q[:, :, 2] > 0.0) & (q[:, :, 2] < 1.70)).any(1)
-            bad |= (np.abs(c[:, 0]) < 0.67) & (c[:, 1] > 0.55) & (c[:, 1] < 1.44) & (c[:, 2] > -0.75) & (c[:, 2] < 1.72) & ((c[:, 2] > -0.05) | (np.abs(c[:, 0]) < 0.45))
+        if name == 'paint':  # splinters in the windows beside the pillars
+            bad |= (np.abs(c[:, 0]) > 0.60) & (p[t][:, :, 1].max(1) > 1.09) & (c[:, 1] > 1.03) & (c[:, 1] < 1.40) & (c[:, 2] > 0.03) & (c[:, 2] < 0.45)
+            bad |= (np.abs(c[:, 0]) > 0.60) & (c[:, 1] > 0.92) & (c[:, 1] < 1.10) & (c[:, 2] > 0.04) & (c[:, 2] < 0.14) & (s[:, 2] < 0.03) & (s[:, 1] > 0.06) & (s[:, 0] > 0.05)
+        if name == 'paint' and group != 'body':  # crumpled pieces of the old roof, those of the body: roof()
+            bad |= crumpled(p, t)
     if car == 'mini21' and group == 'body':  # the cover of the boot was hung over the front seats
         bad = (s[:, 1] < 0.09) & (e > 0.45) & (c[:, 1] > 0.80) & (c[:, 1] < 1.02) & (c[:, 2] > -0.5) & (c[:, 2] < 1.0) & (np.abs(c[:, 0]) < 0.75)
     if car == 'mini21' and group == 'body':

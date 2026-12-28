@@ -136,7 +136,7 @@ void turnWheel(inout float3 p, inout float3 n, float number, float random, Thing
         spin = t.state.x;
         steer = w < 3 ? t.state.y : 0;
     }
-    float cs = cos(spin), sn = sin(spin), ct = cos(steer), st = sin(steer);
+    float cs = cos(spin), sn = sin(spin), ct = cos(steer), st = -sin(steer); // steer: positive to the right, the car looks to -z
     float3 q = p - c;
     q.yz = float2(q.y * cs - q.z * sn, q.y * sn + q.z * cs);
     n.yz = float2(n.y * cs - n.z * sn, n.y * sn + n.z * cs);

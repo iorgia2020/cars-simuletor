@@ -21,10 +21,10 @@ HOOD = {'c3': both([(.40, -1.632), (.505, -1.625), (.535, -1.57), (.603, -.985)]
         'beetle': both([(.37, -1.80), (.45, -1.68), (.575, -1.25), (.585, -1.10)])}
 # doors that are one piece with the body: outline from the side (length, height)
 DOOR = {'wrangler': [(-.24, .715), (.57, .715), (.60, .745), (.665, 1.10), (.695, 1.225), (.775, 1.692), (-.045, 1.692), (-.245, 1.235)],
-        'gran': [(-.885, .283), (.165, .283), (.165, .80), (.200, .93), (.262, 1.035), (.345, 1.462), (.0, 1.462), (-.42, 1.285), (-.90, .955)],
+        'gran': [(-.885, .283), (.165, .283), (.165, .80), (.200, .93), (.262, 1.035), (.340, 1.447), (.15, 1.436), (.0, 1.416), (-.42, 1.275), (-.90, .955)],
         'a2': [(-.66, 1.018), (.265, 1.032), (.345, 1.445), (.05, 1.447), (-.36, 1.347), (-.53, 1.06)],
         'etron': [(-.88, 1.115), (.235, 1.172), (.325, 1.55), (.0, 1.535), (-.35, 1.435), (-.62, 1.285)]}
-REAR = {'a2': [(.268, 1.035), (1.06, 1.047), (.985, 1.372), (.60, 1.435), (.347, 1.446)], 'gran': [(.168, .288), (.735, .292), (.93, .60), (1.05, .72), (1.25, .83), (1.322, .92), (1.315, 1.07), (1.245, 1.43), (.36, 1.462), (.265, 1.035), (.203, .93), (.168, .80)],
+REAR = {'a2': [(.268, 1.035), (1.06, 1.047), (.985, 1.372), (.60, 1.435), (.347, 1.446)], 'gran': [(.168, .288), (.735, .292), (.93, .60), (1.05, .72), (1.25, .83), (1.322, .92), (1.315, 1.07), (1.245, 1.416), (.36, 1.448), (.265, 1.035), (.203, .93), (.168, .80)],
         'c3': [(.197, .335), (.835, .335), (.845, .43), (.90, .60), (.99, .73), (1.115, .80), (1.115, .985), (1.04, 1.15), (.93, 1.385), (.60, 1.425), (.335, 1.42), (.25, 1.0), (.205, .72)],
         'etron': [(.197, .40), (.57, .402), (.99, .60), (1.12, .76), (1.29, .90), (1.345, 1.08), (1.31, 1.195), (1.09, 1.515), (.72, 1.535), (.335, 1.535), (.262, 1.185), (.205, 1.0)]}
 
@@ -195,6 +195,10 @@ def split(car, parts):
             c, s = p[t].mean(1), -1 if g.endswith('l') else 1
             out_ = np.array([skins[g].at(a, b, s) for a, b in c[:, [2, 1]]]) if g in skins else c[:, 0]
             t = t[(out_ - c[:, 0]) * s < 0.05]
+        if car == 'gran' and g == 'body' and m in ('paint', 'black', 'chrome') and len(t):  # threads of the model across the open doors
+            hole = shapely.union_all([shapely.Polygon(DOOR['gran']).buffer(-.02), shapely.Polygon(REAR['gran']).buffer(-.02)])
+            c = p[t].mean(1)
+            t = t[~(shapely.contains_xy(hole, c[:, 2], c[:, 1]) & (np.abs(c[:, 0]) > .58))]
         if g.startswith('door') and car == 'wrangler' and m == 'paint':  # the frame of the windscreen stays
             k = p[t].mean(1)[:, 1] > 1.25
             if k.any():
@@ -934,8 +938,12 @@ def boot(B, car, parts, solid, eye, wheels, wr):
             hy, hz = yh - .030, zh + .004
             wide = np.abs(roof[(np.abs(roof[:, 2] - zh) < .05) & (roof[:, 1] > yh - .12)][:, 0]).max()
             wide = min(wide, .62)
-            up = Skin([(g, 'paint', *x) for g, m, *x in parts if g in ('body', 'trunk') and m not in ('glass', 'lens')], 'body', [0, 2], 1) if False else None
-            tops = [np.array([[(a, yh - .010 - .05 * (abs(a) / wide) ** 4 - d, zh + dz) for a in np.linspace(-wide, wide, 21)] for d, dz in rows]) for rows in (((0, -.002), (.030, -.002), (.032, .035), (.060, .040)), ((.002, .003), (.024, .003), (.026, .10)))]
+            drop = lambda a: .05 * (abs(a) / wide) ** 4
+            if car == 'gran':  # as its roof
+                above = Skin([('x', 'paint', *x[2:]) for x in parts if x[0] in ('body', 'trunk') and x[1] == 'paint'], 'x', [0, 2], 1)
+                wide = .55
+                drop = lambda a: yh - (above.at(a, zh - .01) + above.at(a, zh + .01)) / 2
+            tops = [np.array([[(a, yh - .010 - drop(a) - d, zh + dz) for a in np.linspace(-wide, wide, 21)] for d, dz in rows]) for rows in (((0, -.002), (.030, -.002), (.032, .035), (.060, .040)), ((.002, .003), (.024, .003), (.026, .10)))]
             B.grid(tops[0], 'paint', (0, .3, 1, 0), 'keep')
             B.grid(tops[1], 'paint', (0, -.3, -1, 0), 'trunk')
         else:
