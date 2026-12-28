@@ -126,7 +126,10 @@ void Game::showCars() { // into the picture
         if (s.first || m_cut) o.before = o.position, o.beforeX = o.x, o.beforeY = o.y, o.beforeZ = o.z, s.first = false;
         o.paint = streetPaints()[size_t(std::clamp(s.paint, 0, int(streetPaints().size()) - 1))].colour;
         o.random = 0.13f;
-        (void)t;
+        if (&s == &m_stands[1]) {
+            m_standOpen = approach(m_standOpen, m_ui.showOpen && m_state == State::Shop && t.opens() ? 1.0f : 0.0f, m_step * 0.8f);
+            for (int k = 0; k < 5; k++) o.open[k] = k > 1 && k < 4 && !t.rearDoors() ? 0 : m_standOpen;
+        }
         m_moving.push_back(o);
     }
 }
@@ -154,11 +157,11 @@ void Game::openShop(const std::string& id) {
 void Game::shopCamera(float dt) {
     if (!m_venue) return;
     if (m_shopKind != 1) {
-        if (!other()) {
+        {
             const CarOpen want = m_ui.lookOpen();
             for (int k = 0; k < 2; k++) m_shown3D.door[k] = approach(m_shown3D.door[k], want.door[k], dt * 1.3f);
             m_shown3D.hood = approach(m_shown3D.hood, want.hood, dt * 1.1f), m_shown3D.trunk = approach(m_shown3D.trunk, want.trunk, dt * 1.1f);
-            carNow().setOpen(m_shown3D);
+            if (!other()) carNow().setOpen(m_shown3D);
         }
         return menuCamera(dt);
     }

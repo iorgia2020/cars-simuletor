@@ -148,7 +148,7 @@ void PropSystem::init(Device& device, GraphicsPipeline& pipelines, AssetManager&
     memcpy(&cars, &b[0], 4);
     memcpy(&materials, &b[4], 4);
     const size_t carBytes = 48 + 23 * 4, materialBytes = 8 + 3 * 64 + 20;
-    if (b.size() < 8 + cars * carBytes + materials * materialBytes) fatal("data/props/traffic.bin is damaged. Unpack the whole folder of the game again.");
+    if (b.size() < 8 + cars * carBytes + materials * materialBytes + cars * 24) fatal("data/props/traffic.bin is damaged. Unpack the whole folder of the game again.");
     auto name = [](const uint8_t* p, size_t n) { return std::string(reinterpret_cast<const char*>(p), strnlen(reinterpret_cast<const char*>(p), n)); };
     for (uint32_t i = 0; i < cars; i++) {
         const uint8_t* q = &b[8 + i * carBytes];
@@ -165,6 +165,7 @@ void PropSystem::init(Device& device, GraphicsPipeline& pipelines, AssetManager&
         c.eye = {v[14], v[15], v[16]};
         c.steer = {v[17], v[18], v[19]};
         c.axis = {v[20], v[21], v[22]};
+        memcpy(c.hinge, &b[8 + cars * carBytes + materials * materialBytes + i * 24], sizeof c.hinge);
         m_oftenAll += c.often;
         m_cars.push_back(c);
     }
@@ -285,6 +286,7 @@ void PropSystem::gather(Thing& t, const InstanceGroup& g, uint32_t square, Vec3 
         all = last;
         vanish = 90;
     }
+    if (m_nearest && pass != Pass::Environment) all = 0;
     auto add = [&](uint32_t i, float distance) {
         if (distance > vanish) return;
         int level = all;
@@ -388,9 +390,9 @@ void PropSystem::drawMoving(Pass pass, const ViewConstants& view, DVec3 origin, 
     if (m_moving)
         for (const MovingCar& c : *m_moving) cars.push_back(&c);
     if (cars.empty()) return;
-    if (m_movingAt == kNone || length(m_movingOrigin - origin) > 0.1f) { // 48 numbers per car, must match loadThing in shaders/prop.hlsl
+    if (m_movingAt == kNone || length(m_movingOrigin - origin) > 0.1f) { // 64 numbers per car, must match loadThing in shaders/prop.hlsl
         std::vector<float> all;
-        all.reserve(cars.size() * 48 + 16);
+        all.reserve(cars.size() * 64 + 16);
         const float zero[16] = {};
         uint32_t next = m_device->write(m_lists, zero, 16);
         if (next == kNone) return;
@@ -402,10 +404,12 @@ void PropSystem::drawMoving(Pass pass, const ViewConstants& view, DVec3 origin, 
             Vec3 p = c.position - origin, q = c.before - origin;
             float lamps = c.head > 0 ? 1.0f : 0.0f;
             lamps += (c.tail > 0 ? 2.0f : 0.0f) + (c.brake > 0 ? 4.0f : 0.0f) + (c.left > 0 ? 8.0f : 0.0f) + (c.right > 0 ? 16.0f : 0.0f);
-            const float m[48] = {c.x.x, c.y.x, c.z.x, p.x, c.x.y, c.y.y, c.z.y, p.y, c.x.z, c.y.z, c.z.z, p.z, c.paint.x, c.paint.y, c.paint.z, c.random,
+            const float* h = model.hinge;
+            const float m[64] = {c.x.x, c.y.x, c.z.x, p.x, c.x.y, c.y.y, c.z.y, p.y, c.x.z, c.y.z, c.z.z, p.z, c.paint.x, c.paint.y, c.paint.z, c.random,
                                  c.beforeX.x, c.beforeY.x, c.beforeZ.x, q.x, c.beforeX.y, c.beforeY.y, c.beforeZ.y, q.y, c.beforeX.z, c.beforeY.z, c.beforeZ.z, q.z, c.spin, c.steer, lamps, c.steering,
-                                 c.travel[0], c.travel[1], c.travel[2], c.travel[3], model.steer.x, model.steer.y, model.steer.z, 0, model.axis.x, model.axis.y, model.axis.z, 0, car == m_player ? 1.0f : 0.0f, 0, 0, 0};
-            all.insert(all.end(), m, m + 48);
+                                 c.travel[0], c.travel[1], c.travel[2], c.travel[3], model.steer.x, model.steer.y, model.steer.z, 0, model.axis.x, model.axis.y, model.axis.z, 0, car == m_player ? 1.0f : 0.0f, 0, 0, 0,
+                                 c.open[0], c.open[1], c.open[2], c.open[3], h[0], h[1], h[2], h[3], c.open[4], h[4], h[5], 0, 0, 0, 0, 0};
+            all.insert(all.end(), m, m + 64);
         }
         m_movingAt = m_device->write(m_lists, all.data(), all.size() * sizeof(float));
         m_movingOrigin = origin;
@@ -421,12 +425,14 @@ void PropSystem::drawMoving(Pass pass, const ViewConstants& view, DVec3 origin, 
         Thing* t = thing(gr::I_PARKED, cars[i]->model);
         if (!t || (cars[i]->onlyReflected && pass != Pass::Environment)) continue;
         InstanceGroup one; // the same choice of the level of detail as for a parked car
-        one.first = m_movingAt / 64 + uint32_t(i) * 3;
+        one.first = m_movingAt / 64 + uint32_t(i) * 4;
         one.count = 1;
         Vec3 p = cars[i]->position - origin;
         one.chunks.push_back({p, 0.1f, 0, 1});
         one.data = {cars[i]->x.x, 0, 0, p.x, 0, 0, 0, p.y, 0, 0, 0, p.z, 0, 0, 0, 0};
+        m_nearest = std::any_of(std::begin(cars[i]->open), std::end(cars[i]->open), [](float v) { return v > 0; });
         gather(*t, one, 0, Vec3{}, pass, view, frustum, hidden);
+        m_nearest = false;
     }
     geometry.bind();
     m_pipelines->use(pass == Pass::Main ? m_driving : m_solid[int(pass)]);

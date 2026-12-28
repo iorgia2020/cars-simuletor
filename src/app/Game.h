@@ -105,6 +105,7 @@ private:
     void crash(Vec3 place, Vec3 across, Vec3 way, float speed); // in the car: dents, parts that come off
     void career(float dt);                  // while driving
     bool other() const { return m_model >= 0; }
+    bool opens(CarPiece piece) const; // has the car such a door, hood or boot that opens
     CarSeat seat() const;
     CarLook activeLook() const;
     void writeSound(); // of a film
@@ -228,7 +229,7 @@ private:
     };
     std::vector<PumpPlace> m_pumps;
     float m_pumpWait = 0, m_poured = 0;
-    float m_lids[4] = {}; // for the sound
+    float m_lids[6] = {}; // for the sound
     // Music and light tubes: src/app/GameMusic.cpp
     void nextSong();
     void hear(AudioScene& s) const; // what the loudspeakers of the car do

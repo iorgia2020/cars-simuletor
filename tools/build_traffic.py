@@ -30,6 +30,7 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import raytrace  # noqa: E402
 import traffic_cabin  # noqa: E402
+import traffic_lids  # noqa: E402
 import traffic_repair  # noqa: E402
 from build_props import VERTEX, octahedral  # noqa: E402
 
@@ -165,6 +166,8 @@ def assemble(car, h, parts, materials, wanted, donor=None, fine=False):
             c = np.array(h['wheel'][e], float)
             put(p, n, uv, t, m, 2 + 2 * e, c)
             put(p, n, uv, t, m, 1 + 2 * e, c * [-1, 1, 1], True)
+        elif group in traffic_lids.LIDS or group == 'keep':
+            put(p, n, uv, t, m, traffic_lids.LIDS.get(group, traffic_lids.KEEP))
         elif group == 'steer':
             c = np.array(h['steer']['c'], float)
             put(p, n, uv, t, m, 5, c)
@@ -190,11 +193,13 @@ def shade(mesh, kinds, rays):
     return np.clip(vis[back.reshape(-1)], 0, 1)
 
 
-def pack(mesh, light, first_material):
+def pack(mesh, light, first_material, light_open):
     P, N, U, M, W, T = mesh
     v = np.zeros(len(P), VERTEX)
     v['p'], v['n'], v['uv'] = np.round(P * 4096) / 4096, octahedral(N), np.round(U * 4096) / 4096  # short numbers pack better
     v['c'][:, 0] = np.round(np.sqrt(light) * 255)
+    v['c'][:, 1] = np.round(np.sqrt(light_open) * 255)  # with everything open
+    v['c'][:, 1] = np.maximum(v['c'][:, 1], v['c'][:, 0] * 0.6)
     v['c'][:, 3] = W
     v['uv2'][:, 0] = first_material + M
     u, back = np.unique(v, return_inverse=True)
@@ -290,6 +295,7 @@ def coarser(v, t, wanted, kinds):
         tri, w = t[own[near]], weight[near]
         new['uv'][mine] = np.einsum('ij,ijk->ik', w, v['uv'][tri])
         new['c'][mine, 0] = np.einsum('ij,ij->i', w, v['c'][tri, 0].astype(float)).round()
+        new['c'][mine, 1] = new['c'][mine, 0]
         new['c'][mine, 3], new['uv2'][mine, 0] = c % 256, c // 256
         d = np.einsum('ij,ijk->ik', w, fine[tri])
         s_ = smooth[pair[mine, 0]]
@@ -298,10 +304,10 @@ def coarser(v, t, wanted, kinds):
     return new, back.reshape(-1, 3)
 
 
-def lined(mesh, kinds, materials):
+def lined(mesh, kinds, materials, car):
     """Painted metal that is seen only from the seats gets the grey lining of a cabin"""
     P, N, U, M, W, T = mesh
-    paint = np.nonzero(kinds[M[T[:, 0]]] == PAINT)[0]
+    paint = np.nonzero((kinds[M[T[:, 0]]] == PAINT) & (W[T[:, 0]] == 0))[0]
     out = traffic_repair.outside(P, T, paint)
     t = T[paint[~out]]
     if len(t):
@@ -309,19 +315,30 @@ def lined(mesh, kinds, materials):
         T = T.copy()
         T[paint[~out]] = back.reshape(-1, 3) + len(P)
         m = materials.get('', '', 'c:525251:90:0', {})
-        P, N, U, W, M = np.r_[P, P[used]], np.r_[N, N[used]], np.r_[U, U[used]], np.r_[W, W[used]], np.r_[M, np.full(len(used), m)]
+        own = np.full(len(used), m)
+        P, N, U, W, M = np.r_[P, P[used]], np.r_[N, N[used]], np.r_[U, U[used]], np.r_[W, W[used]], np.r_[M, own]
     return [P, N, U, M, W, T]
 
 
 def furnish(car, parts, h):
-    """New cabin for the cars that had none, screens for the others"""
+    """New cabin for the cars that had none, screens for the others, doors and hood that open. Returns the parts, the head and the hinges"""
     eye = np.array(h['eye']) * SIZE.get(car, 1)
-    if car in traffic_cabin.STYLE and not traffic_cabin.STYLE[car].get('doors'):
-        st = traffic_cabin.STYLE[car]
-        parts = traffic_repair.without_cabin(car, parts, traffic_cabin.SEATS.get(car), traffic_cabin.colour(st['seat'][0], 72))
-        new, place, axis = traffic_cabin.build(car, parts, eye, h['wheel'], h['wr'])
-        return parts + new, {**h, 'steer': {'c': list(place), 'ax': list(axis)}}
-    return parts + traffic_cabin.screens(car, parts, eye, h['wheel'], h['wr']), h
+    if car in ('prius', 'mercc'):  # only on the streets
+        return parts, h, None
+    new_cabin = car in traffic_cabin.STYLE and not traffic_cabin.STYLE[car].get('doors')
+    if new_cabin:
+        parts = traffic_repair.without_cabin(car, parts, traffic_cabin.SEATS.get(car), traffic_cabin.colour(traffic_cabin.STYLE[car]['seat'][0], 72))
+    parts = traffic_lids.split(car, parts)
+    if car == 'tt':
+        parts = traffic_lids.lamps_below(parts)
+    edges = {g: traffic_lids.outline(parts, g, [2, 1]) for g in ('door_l', 'door_r', 'rdoor_l', 'rdoor_r') if any(x[0] == g and x[1] == 'paint' for x in parts)}
+    if new_cabin:
+        new, place, axis = traffic_cabin.build(car, parts, eye, h['wheel'], h['wr'], edges)
+        h = {**h, 'steer': {'c': list(place), 'ax': list(axis)}}
+    else:
+        new = traffic_cabin.screens(car, parts, eye, h['wheel'], h['wr'], edges)
+    more, hinges = traffic_lids.finish(car, parts, eye, h['wheel'], h['wr'], None)
+    return parts + new + more, h, hinges
 
 
 def model(source, car):
@@ -333,7 +350,8 @@ def model(source, car):
             h, parts = load(os.path.join(source, car + ('.car' if level == 0 or car == 'gran' else '_lo.car')), SIZE.get(car, 1))
             parts = traffic_repair.mend(car, parts, level == 0)
             if level == 0:
-                parts, h = furnish(car, parts, h)
+                parts, h, hinges = furnish(car, parts, h)
+                lid = tuple(hinges[k][i] for k in ('door', 'rdoor', 'hood') for i in (0, 1)) if hinges else (0,) * 6
             error = 0.0011 if level == 0 else 0.004
             donor = WHEELS.get(car)
             donor = donor and (donor,) + load(os.path.join(source, donor + ('.car' if level == 0 else '_lo.car')), SIZE.get(donor, 1))
@@ -348,18 +366,19 @@ def model(source, car):
                 glass = np.where(np.isin(kinds[mesh[3][T[:, 0]]], (GLASS, LENS)), 0.72, 0.0).astype(np.float32)
                 look = traffic_repair.seen(mesh[0], T, glass, [eye + d for d in ([0, 0, 0], [0.12, -0.1, -0.2], [-0.05, 0.02, -0.1], [-2 * eye[0], 0, 0], [-eye[0], 0.02, 0.8], [-eye[0], 0, -0.3])])
                 print('%-10s %6d of %6d triangles can be seen' % (car, look.sum(), len(T)))
-                mesh[5] = T[look | (mesh[4][T[:, 0]] > 0)]
-                mesh = lined(mesh, kinds, materials)
+                mesh[5] = T[look | (mesh[4][T[:, 0]] > 0)]  # lids and what they hide stay
+                mesh = lined(mesh, kinds, materials, car)
                 kinds = np.array([m[0] for m in materials.list])
             light = shade(mesh, kinds, 40 if level == 0 else 64)
+            light_open = shade([traffic_lids.opened(mesh, hinges)] + mesh[1:], kinds, 40) if level == 0 and hinges else light
             light = np.where((mesh[4] > 0) & (mesh[4] < 5), np.maximum(light, 0.40), light)  # flat pictures of rims deep in the tyre
             if level == 0:
                 lo, hi = mesh[0].min(0), mesh[0].max(0)
                 w = h['wheel']
                 turns = any(p[0] == 'steer' for p in parts)
                 s = SIZE.get(car, 1)
-                about = (title, often, w, h['wr'], lo, hi, [x * s for x in h['eye']], h['steer']['c'], h['steer']['ax'] if turns else (0, 0, 0))
-            v, t = pack(mesh, light, 64)
+                about = (title, often, w, h['wr'], lo, hi, [x * s for x in h['eye']], h['steer']['c'], h['steer']['ax'] if turns else (0, 0, 0), lid)
+            v, t = pack(mesh, light, 64, light_open)
             last = v, t
         else:
             v, t = coarser(*last, (7000, 1500)[level - 2], kinds)
@@ -404,10 +423,12 @@ def main():
     name = lambda s: ('car_' + s if s else '').encode()
     with open(os.path.join(out, 'traffic.bin'), 'wb') as f:
         f.write(struct.pack('<II', len(cars), len(materials.list)))
-        for title, often, w, r, lo, hi, eye, centre, axis in cars:
+        for title, often, w, r, lo, hi, eye, centre, axis, _ in cars:
             f.write(struct.pack('<48sf3f3ff3f3f9f', title.encode(), often, *w[0], *w[1], r, *lo, *hi, *eye, *centre, *axis))
         for kind, lamp, tex, colour, rough, metal in materials.list:
             f.write(struct.pack('<II64s64s64s3fff', kind, lamp, name(tex[0]), name(tex[1]), name(tex[2]), *colour, rough, metal))
+        for car in cars:  # doors and hood: how far out and where the hinge of the front doors stands, of the rear doors; height and place of that of the hood
+            f.write(struct.pack('<6f', *car[-1]))
     print('traffic.gcm %.1f MB, %d materials, %d pictures' % (os.path.getsize(os.path.join(out, 'traffic.gcm')) / 1e6, len(materials.list), len(materials.pictures)))
     tool = os.path.join(ROOT, 'out', 'texcomp')
     total = 0

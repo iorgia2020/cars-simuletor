@@ -47,6 +47,7 @@ struct Thing {
     float3 place;           // of its square
     float4 b0, b1, b2, state; // moving cars: rows of the last frame; turn of the wheels, steering, lamps, steering wheel
     float mine;                  // 1: the player's car
+    float4 doors, hinges, hood; // open 0..1: front left, front right, rear left, rear right; how far out and where the doors turn; hood: open, height, place
     float4 travel, centre, axis; // movement of the wheels against the body; the steering wheel
 };
 Thing loadThing(uint number) {
@@ -60,6 +61,7 @@ Thing loadThing(uint number) {
     t.place = asfloat(lists.Load3(prop.squares + (e >> 20) * 16));
     t.b0 = t.b1 = t.b2 = t.state = t.travel = t.centre = t.axis = 0;
     t.mine = 0;
+    t.doors = t.hinges = t.hood = 0;
     if (prop.flags & 2) {
         t.b0 = asfloat(all.Load4(at + 64));
         t.b1 = asfloat(all.Load4(at + 80));
@@ -69,6 +71,9 @@ Thing loadThing(uint number) {
         t.centre = asfloat(all.Load4(at + 144));
         t.axis = asfloat(all.Load4(at + 160));
         t.mine = asfloat(all.Load(at + 176));
+        t.doors = asfloat(all.Load4(at + 192));
+        t.hinges = asfloat(all.Load4(at + 208));
+        t.hood = asfloat(all.Load4(at + 224));
     }
     return t;
 }
@@ -77,9 +82,33 @@ float randomOf(Thing t) { return (prop.flags & 2) ? t.own.w : frac(sin(dot(float
 
 // Wheels of a car: turned around the axle, the front ones also to the side
 float3 around(float3 v, float3 axis, float a) { return v * cos(a) + cross(axis, v) * sin(a) + axis * (dot(axis, v) * (1 - cos(a))); }
+// Doors and hood: numbers and angles of tools/traffic_lids.py. 12: parts that show only when something is open
+bool ofBody(float number) { int w = int(number * 255 + 0.5); return w == 0 || w > 5; }
+float openShare(Thing t, float3 p) { return p.z < t.hood.z ? t.hood.x : max(max(t.doors.x, t.doors.y), max(t.doors.z, t.doors.w)); }
+void turnLid(inout float3 p, inout float3 n, float number, Thing t) {
+    int w = int(number * 255 + 0.5);
+    if (w < 6) return;
+    if (w == 12) {
+        if (t.hood.x + dot(t.doors, 1) <= 0) p = float3(0, 0.6, 0);
+        return;
+    }
+    if (w == 8) {
+        float3 c = float3(0, t.hood.y, t.hood.z);
+        float a = t.hood.x * t.hood.x * (3 - 2 * t.hood.x) * 0.95;
+        p = around(p - c, float3(1, 0, 0), a) + c;
+        n = around(n, float3(1, 0, 0), a);
+        return;
+    }
+    bool left = w == 6 || w == 9, rear = w > 8;
+    float v = rear ? (left ? t.doors.z : t.doors.w) : (left ? t.doors.x : t.doors.y), a = v * v * (3 - 2 * v) * (rear ? 1.02 : 1.10) * (left ? -1 : 1);
+    float2 h = rear ? t.hinges.zw : t.hinges.xy;
+    float3 c = float3(left ? -h.x : h.x, 0, h.y);
+    p = around(p - c, float3(0, 1, 0), a) + c;
+    n = around(n, float3(0, 1, 0), a);
+}
 void turnWheel(inout float3 p, inout float3 n, float number, float random, Thing t) {
     int w = int(number * 255 + 0.5);
-    if (w == 0) return;
+    if (w == 0 || w > 5) return;
     if (w == 5) { // the steering wheel
         if (dot(t.axis.xyz, t.axis.xyz) > 0.5) {
             p = around(p - t.centre.xyz, t.axis.xyz, -t.state.w) + t.centre.xyz;
@@ -148,8 +177,9 @@ PropVertex vs(VertexIn i, uint number : SV_InstanceID) {
     float3 p = i.position, n = octDecode(i.normal);
     float random = randomOf(t);
     if (prop.flags & 1) turnWheel(p, n, i.colour.a, random, t);
-    bool dents = t.mine > 0.5 && fDamage.x > 0.5 && i.colour.a < 0.002; // not the wheels
+    bool dents = t.mine > 0.5 && fDamage.x > 0.5 && ofBody(i.colour.a); // not the wheels
     if (dents) p += dentPush(p) * insideShare(p);
+    if (prop.flags & 1) turnLid(p, n, i.colour.a, t);
     if (i.uv1.x > 16.5 && i.uv1.x < 17.5) turnBlades(p, n, random);
     if (i.uv1.x > 17.5 && i.uv1.x < 18.5) turnBar(p, n, t);
     PropVertex v = finish(float3(dot(t.r0, float4(p, 1)), dot(t.r1, float4(p, 1)), dot(t.r2, float4(p, 1))) + t.place, normalize(rotated(t, n)), i, t.own, random, i.position.y);
@@ -159,6 +189,7 @@ PropVertex vs(VertexIn i, uint number : SV_InstanceID) {
         v.object = float4(i.position, dents ? 1 : 0);
     }
     if (prop.flags & 1) {
+        v.colour.r = lerp(v.colour.r, v.colour.g, openShare(t, i.position));
         v.side = i.position.x;
         v.along = max(i.position.z - prop.wheels.y, 0) + min(i.position.z - prop.wheels.x, 0);
     }
@@ -171,7 +202,8 @@ float4 vsShadow(VertexIn i, uint number : SV_InstanceID) : SV_Position {
     float3 q = i.position, n = 0;
     if (i.uv1.x > 16.5 && i.uv1.x < 17.5) turnBlades(q, n, randomOf(t));
     if (i.uv1.x > 17.5 && i.uv1.x < 18.5) turnBar(q, n, t);
-    if (t.mine > 0.5 && fDamage.x > 0.5 && i.colour.a < 0.002) q += dentPush(q) * insideShare(q);
+    if (t.mine > 0.5 && fDamage.x > 0.5 && ofBody(i.colour.a)) q += dentPush(q) * insideShare(q);
+    if (prop.flags & 1) turnLid(q, n, i.colour.a, t);
     float4 p = float4(q, 1);
     return mul(vViewProj, float4(float3(dot(t.r0, p), dot(t.r1, p), dot(t.r2, p)) + t.place, 1));
 }

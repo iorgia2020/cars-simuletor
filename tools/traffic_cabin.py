@@ -38,12 +38,16 @@ def colour(hex_, rough=62, metal=0):
 TILES, SHEET = {}, 1024
 
 
+ENGINES = {'c3': '1.4i 8V', 'micra': '1.2 DIG-S', 'leon': '1.4 TSI', 'a2': '1.4 16V', 'gran': 'TwinPower', 'mini': 'COOPER S', 'niro': 'GDi HYBRID', 'tt': '2.0 TFSI', 'beetle': '2.0', 'ccc': 'TURBO', 'etron': 'e-tron',
+           'tesla': 'T E S L A', 'patrol': 'TURBO 24V', 'jeep': '4.0 LITER'}
+
+
 def layout():
     x, y, high = 0, 0, 0
     for name, w, h in ([('screen_' + n, 256, 144) for n in ('seat', 'bmw', 'mmi', 'tesla', 'benz', 'kia', 'clima')] + [('mini', 192, 192), ('radio_rd', 256, 96), ('radio_nissan', 256, 96), ('radio_symphony', 256, 96), ('radio_bmw', 256, 96),
                        ('radio_concert', 256, 96), ('radio_vw', 256, 96), ('radio_jeep', 256, 96), ('clima_digital', 256, 72), ('dial_temp', 96, 96), ('dial_fan', 96, 96), ('dial_way', 96, 96)] +
                        [('badge_' + n, 96, 96) for n in ('citroen', 'nissan', 'seat', 'audi', 'bmw', 'mini', 'vw', 'jeep')] + [(n, 64, 64) for n in ('H5', 'H6', 'AUTO', '4x4', 'hazard', 'lock', 'esp', 'heat', 'ac', 'rear', 'fog', 'light', 'win', 'engine', 'air', 'vol', 'set', 'phone')] +
-                       [('airbag', 128, 32), ('jeep_bar', 192, 48), ('white', 16, 16)]):
+                       [('airbag', 128, 32), *[('eng_' + n, 128, 32) for n in ENGINES], ('jeep_bar', 192, 48), ('white', 16, 16)]):
         if x + w > SHEET:
             x, y, high = 0, y + high + 2, 0
         TILES[name] = (x, y, w, h)
@@ -248,6 +252,8 @@ def picture(path):
         d.pieslice([x + .26 * w, y + .22 * h, x + .88 * w, y + .80 * h], -90, 90, fill=c)
     lines('win', [(.2, .76), (.2, .42), (.44, .22), (.8, .22), (.8, .76), (.2, .76)], W, 2.6), lines('win', [(.2, .5), (.8, .5)], W, 2)
     lines('phone', [(.28, .28), (.34, .56), (.52, .72), (.74, .74)], (90, 200, 100), 7)
+    for n, words in ENGINES.items():
+        rect('eng_' + n, 0, 0, 1, 1, (27, 28, 30)), text('eng_' + n, .5, .5, words, 16, (205, 60, 45) if n in ('tt', 'leon') else W)
     rect('airbag', 0, 0, 1, 1, (30, 31, 33)), text('airbag', .5, .5, 'SRS AIRBAG', 14, G)
     rect('jeep_bar', 0, 0, 1, 1, (32, 33, 32)), text('jeep_bar', .5, .5, 'Jeep', 30, (170, 172, 170))
     rect('white', 0, 0, 1, 1, W)
@@ -278,10 +284,10 @@ class Face:
 
 class Cabin:
     def __init__(self):
-        self.mesh = {}
+        self.mesh, self.now = {}, 'body'  # now: the part that everything without a name goes to
 
     def of(self, mat, part='body'):
-        return self.mesh.setdefault((part, colour(mat)), Mesh())
+        return self.mesh.setdefault((self.now if part == 'body' else part, colour(mat)), Mesh())
 
     def grid(self, P, mat, toward, part='body', uv=None):
         """A sheet through a net of points; toward: a point it looks at, or a direction (length 4: direction, 0)"""
@@ -333,7 +339,7 @@ class Cabin:
         else:
             q, t = np.array([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]]), [[0, 1, 2], [0, 2, 3]]
         uv = np.c_[(a + .5 + (q[:, 0] + .5) * (c - 1)) / SHEET, (b + .5 + (.5 - q[:, 1]) * (d - 1)) / SHEET]
-        self.mesh.setdefault((part, 'cabin_signs'), Mesh()).put([f.p(x + i * w, y + j * h, z) for i, j in q], f.o, t, (0, 0, 0), 0, uv)
+        self.mesh.setdefault((self.now if part == 'body' else part, 'cabin_signs'), Mesh()).put([f.p(x + i * w, y + j * h, z) for i, j in q], f.o, t, (0, 0, 0), 0, uv)
 
     def turn(self, f, x, y, z, profile, mat, sides=20, part='body', sharp=35):
         """turned around the direction out; profile: radius, height"""
@@ -569,8 +575,9 @@ def seat(B, at, w, h, st, back=1.0, lean=16, rest=True, sport=1.0):
         B.of(outer).loft(rows, (0, 0, 0), 0, caps=True)
 
 
-def build(car, parts, eye, wheels, wr, doors=False):
-    """All new parts of the cabin; doors: only the cards of the doors"""
+def build(car, parts, eye, wheels, wr, edges, doors=False):
+    """All new parts of the cabin; doors: only the cards of the doors.
+    edges: outlines of the doors from the side (length, height)"""
     st = STYLE[car]
     eye = np.asarray(eye, float)
     fy = st['floor']
@@ -590,7 +597,7 @@ def build(car, parts, eye, wheels, wr, doors=False):
 
     # ------------------------------------------------ dashboard
     def half(z):  # half width at the height of the face
-        return room.side(yt - .10, z) - .006
+        return room.side(yt - .10, z) - .072
 
     def shape(x):
         e = np.clip(abs(x) / .72, 0, 1.2)
@@ -607,13 +614,17 @@ def build(car, parts, eye, wheels, wr, doors=False):
     for i, a in enumerate(xs):
         l = smooth_line(shape(a * W), many)
         x = np.sign(a) * np.minimum(abs(a) * W, 9)
-        limit = room.side(l[:, 0], l[:, 1]) - .004
+        limit = room.side(l[:, 0], l[:, 1]) - .070
         net[i] = np.c_[np.clip(np.full(many, a) * np.maximum(limit, .5), -limit, limit), l]
         if abs(a) < .8:  # straight in the middle, only the ends follow the doors
             net[i, :, 0] = a * W * (1 - 0) + 0 * x
     split = int(np.argmin(np.abs(net[20, :, 1] - (yt - .168)) + (np.arange(many) < 8) * 9))
     B.grid(net[:, :split + 1], dash, eye)
     B.grid(net[:, split:], lower, eye - [0, .5, 0] if False else (0, 0, 1, 0))
+
+    for i in (0, 40):  # its ends, seen when a door is open
+        q = net[i]
+        B.of(dash).put(np.r_[q, [[q[0, 0], q[-1, 1], q[-1, 2]]]], (np.sign(q[0, 0]), 0, 0), [[k, k + 1, many][::1 if i else -1] for k in range(many - 1)], (0, 0, 0), 0)
 
     def on(x, y):
         """The face of the dashboard at x and the height y, looking to the seats"""
@@ -821,7 +832,7 @@ def build(car, parts, eye, wheels, wr, doors=False):
     zz = np.r_[wz - .02, wz + .02, wz + .08, np.linspace(wz + .20, zr + .10, 14)]
     toe = wz + .16
     yy = lambda z: fy + .012 + (yt - .32 - fy) * S2(z, toe + .10, wz + .02)
-    F_ = np.array([[(a * (room.side(np.maximum(yy(z), fy + .03), z) - .020), yy(z) + .10 * np.exp(-(a * 5.2) ** 4), z) for a in np.linspace(-1, 1, 25)] for z in zz])
+    F_ = np.array([[(a * (room.side(np.maximum(yy(z), fy + .03), z) - .060), yy(z) + .10 * np.exp(-(a * 5.2) ** 4), z) for a in np.linspace(-1, 1, 25)] for z in zz])
     B.grid(F_, colour(st['carpet'], 95), (0, 1, .3, 0))
     zz = np.linspace(zr + .10, back - .01, 6)
     B.grid(np.array([[(a * (room.side(fy + .28, z) - .01), fy + .20, z) for a in (-1, -.5, 0, .5, 1)] for z in zz]), colour(st['carpet'], 95), (0, 1, 0, 0))  # boot
@@ -858,19 +869,37 @@ def build(car, parts, eye, wheels, wr, doors=False):
         B.mesh = {}
     door_z = (wz + .06, eye[2] + .28)
     for s in (-1, 1):
-        def card(z0_, z1_, front):
+        name = 'door_l' if s < 0 else 'door_r'
+        door, behind = edges[name], edges.get('r' + name)
+
+        def lower_edge(poly, z):
+            import shapely
+            line = poly.intersection(shapely.LineString([(z, -1), (z, 3)]))
+            return (line.bounds[1] if not line.is_empty else fy) + .010
+
+        def upper_edge(poly, z):
+            import shapely
+            line = poly.intersection(shapely.LineString([(z, -1), (z, 3)]))
+            return line.bounds[3] if not line.is_empty else 9
+
+        def card(z0_, z1_, front, poly):
             zs_ = np.linspace(z0_, z1_, 31 if front else 15)
             arm = min(room.sill(eye[2]) - .20, C[1] - .165)
             G = []
             for z in zs_:
                 y1 = room.sill(z) - .004
+                if poly is not None:
+                    y1 = min(y1, upper_edge(poly, z) - .006)
+                bottom = lower_edge(poly, z) if poly is not None else fy - .01
                 e = S2(z, zf - .02, zf + .10) * S2(z, z1_ - .02, z1_ - .10) if front else .3 * S2(z, z0_ + .02, z0_ + .08)
-                l = [(y1 - .004, .003), (y1 + .004, .020), (y1 - .006, .040), (y1 - .035, .046), (arm + .065, .044 + .004 * e), (arm + .040, .050 + .012 * e), (arm + .022, .056 + .046 * e), (arm, .058 + .050 * e), (arm - .022, .056 + .036 * e),
-                     (arm - .050, .050 + .006 * e), (fy + .22, .050), (fy + .18, .058 + .022 * e), (fy + .10, .056 + .026 * e), (fy + .055, .040), (fy - .01, .026)]
+                l = [(y1 - .012, .002), (y1 + .004, .020), (y1 - .006, .040), (y1 - .035, .046), (arm + .065, .044 + .004 * e), (arm + .040, .050 + .012 * e), (arm + .022, .056 + .046 * e), (arm, .058 + .050 * e), (arm - .022, .056 + .036 * e),
+                     (arm - .050, .050 + .006 * e), (fy + .22, .050), (fy + .18, .058 + .022 * e), (fy + .10, .056 + .026 * e), (fy + .055, .050), (fy - .01, .048)]
+                l = [(a, b) for a, b in l if a > bottom + .012] + [(bottom, .048)]
                 l = smooth_line(l, 34)
                 G.append(np.c_[s * (room.side(l[:, 0], z) - l[:, 1]), l[:, 0], np.full(34, z)])
             G = np.array(G)
-            m0 = int(np.argmin(np.abs(G[15 if front else 7, :, 1] - (room.sill(eye[2]) - .045))))
+            middle = G[15 if front else 7, :, 1]
+            m0 = max(int(np.argmin(np.abs(middle - (middle.max() - .049)) + (np.arange(34) > 20))), 2)
             m1 = int(np.argmin(np.abs(G[15 if front else 7, :, 1] - (arm + .045))))
             m2 = int(np.argmin(np.abs(G[15 if front else 7, :, 1] - (arm - .045))))
             m1 = max(m1, m0 + 3)
@@ -888,7 +917,17 @@ def build(car, parts, eye, wheels, wr, doors=False):
                 lo, hi = l[max(k - 1, 0)], l[min(k + 1, 33)]
                 return Face((l[k, 0], y, z), (0, 0, s), lo - hi if (lo - hi)[1] > 0 else hi - lo)
             return place, arm
-        place, arm = card(door_z[0], door_z[1], True)
+        def plain(z0_, z1_, y1):
+            """Trim of the body before, below and behind the doors"""
+            if z1_ - z0_ > .02:
+                g = np.array([[(s * (float(room.side(y, z)) - .056), y, z) for y in np.linspace(fy - .01, y1(z) if callable(y1) else y1, 9)] for z in np.linspace(z0_, z1_, 9)])
+                B.grid(g, lower, (-s, 0, 0, 0))
+        z0d, _, z1d, _ = door.bounds
+        z1d = min(z1d, max(z for z, y in door.exterior.coords if y < room.sill(z) - .02))
+        plain(wz + .04, z0d + .004, room.sill)
+        around, room.arches = room.arches, []
+        B.now = name
+        place, arm = card(z0d + .008, z1d - .008, True, door)
         zc = C[2]
         f = place(zc + .02, arm + .105)  # the lever that opens the door in its shell
         B.pad(f, 0, 0, -.003, .115, .042, .005, .018, PLASTIC, soft=.0015)
@@ -900,12 +939,30 @@ def build(car, parts, eye, wheels, wr, doors=False):
         B.pad(f, 0, 0, -.004, .130, .036, .010, .010, GLOSS, soft=.002)
         for k in range(4 if s < 0 else 1):
             B.key(f.on(0, 0, .006), (k - 1.5) * .029 if s < 0 else 0, 0, .023, .024, 'win' if k < 3 else 'lock', .004)
-        f = place(zf + .16, fy + .145)
+        f = place(max(zf + .16, z0d + .15), max(fy + .145, lower_edge(door, max(zf + .16, z0d + .15)) + .10))
         B.turn(f, 0, 0, -.004, [(.082, 0), (.082, .007), (.078, .010), (.074, .006)], PLASTIC, 36)
         B.turn(f, 0, 0, 0, [(.075, .0045), (.0001, .010)], 'c:101011:92:0', 30)
         for k in range(4):
             B.turn(f, 0, 0, .0052 + .0009 * (3 - k), [(.016 + k * .016, 0), (.0172 + k * .016, .0012), (.0184 + k * .016, 0)], PLASTIC, 28)
-        card(door_z[1] - .012, min(zr + .16, back - .03), False)
+        B.now = 'body'
+        end = min(zr + .16, back - .03)
+        if behind is not None:
+            r0, _, r1, _ = behind.bounds
+            r1 = max(z for z, y in behind.exterior.coords if y < room.sill(z) - .02)
+            plain(z1d - .004, r0 + .004, room.sill)
+            B.now = 'rdoor_l' if s < 0 else 'rdoor_r'
+            hold = card(max(r0, z1d) + .008, r1 - .008, False, behind)[0]
+            f = hold(zc + .16 + (r0 - z0d), arm + .105)
+            B.pad(f, 0, 0, -.003, .115, .042, .005, .018, PLASTIC, soft=.0015)
+            B.pad(f, .012 * s, .001, .001, .080, .020, .012, .008, CHROME, soft=.003)
+            B.now, room.arches = 'body', around
+            plain(r1 - .004, end, room.sill)
+            for a, b, poly in ((z0d, z1d, door), (r0, r1, behind)):
+                plain(a, b, lambda z: lower_edge(poly, np.clip(z, a + .01, b - .01)) + .002)
+        else:
+            room.arches = around
+            plain(z0d, z1d, lambda z: lower_edge(door, np.clip(z, z0d + .01, z1d - .01)) + .004)
+            card(z1d + .004, end, False, None)
         # the post between them, and the step below the door
         a, b = max(door_z[0], wheels[0][2] + reach + .02), min(zr, wheels[1][2] - reach - .02)
         B.box(Face((s * (float(room.side(fy + .03, eye[2])) - .062), fy + .030, (a + b) / 2), (0, 0, 1), (0, 1, 0)), 0, 0, -.035, b - a, .050, .070, lower, .008)
@@ -986,9 +1043,8 @@ def build(car, parts, eye, wheels, wr, doors=False):
         x = G[0, i, 0]
         x = G[:, i, 0] = np.clip(x, *(np.array([-1, 1]) * (min(room.ray([.05, y, zg], [1, 0, 0]) for y in (.45, .55, .65)) + .02)))[()]
         G[0, i, 1], G[1, i, 1] = (fy - .02 if fy > .4 else .22), .40 + min(room.ray([x if abs(x) > .03 else .03, .40, zg], [0, 1, 0]), .40) - .02
-    B.grid(G, black, (0, 0, -1, 0))
     yb = fy - .05 if fy > .4 else min(fy - .03, .24)
-    B.grid(np.array([[(x, yb, z) for x in (-.60, .60)] for z in (lo + .36, hi - .30)]), black, (0, -1, 0, 0))
+    B.grid(np.array([[(x, yb, z) for x in ((-.60, .60) if fy > .4 and car != 'etron' else (-.70, .70))] for z in (lo + .36, hi - .30)]), black, (0, -1, 0, 0))
     out = []
     for (part, mat), m in B.mesh.items():
         p, n, c, u, k, t = m.arrays()
@@ -1004,13 +1060,13 @@ def finish(B):
     return out
 
 
-def screens(car, parts, eye, wheels, wr):
+def screens(car, parts, eye, wheels, wr, edges):
     """Pictures on the screens of the cars whose cabins came with the model"""
     B = Cabin()
     if car == 'niro':
         wall = [x for x in parts if x[1] in ('paint', 'glass') or x[0].startswith(('door', 'rdoor')) or x[1].startswith('c:77')]
         wall = [(x[0], 'black' if x[1].startswith('c:') else x[1], *x[2:]) for x in wall]
-        return build(car, wall, eye, wheels, wr, True)[0]
+        return build(car, wall, eye, wheels, wr, edges, True)[0]
     if car == 'mini21':  # trim before the backs of the rear lamps
         for x in (-1, 1):
             B.box(Face((x * .645, .755, 1.42), (1, 0, 0), (0, 1, 0)), 0, 0, -.02, .20, .42, .02, 'c:26272a:70:0', .004)

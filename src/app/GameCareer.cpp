@@ -159,6 +159,9 @@ void Game::fillOtherCar() {
     o.brake = l.brake;
     o.left = std::max(l.left, 0.0f);
     o.right = std::max(l.right, 0.0f);
+    const CarOpen& open = m_state == State::Shop ? m_shown3D : m_foot.open();
+    const float lids[5] = {open.door[0], open.door[1], open.rear[0], open.rear[1], open.hood};
+    std::copy(lids, lids + 5, o.open);
 }
 
 CarDamage::Body Game::body() const {

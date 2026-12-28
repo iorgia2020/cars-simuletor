@@ -133,7 +133,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             paintRow(o.id, m_paint);
             look.paint = m_paint;
             bool enough = g.can(o.price);
-            if (CarCatalogue::detailed(o.id) && m_menu.button(showOpen ? tr("Κλείσε πόρτες, καπό και πορτμπαγκάζ", "Close doors, hood and boot") : tr("Άνοιξε πόρτες, καπό και πορτμπαγκάζ", "Open doors, hood and boot"), " ")) showOpen = !showOpen;
+            if (m_menu.button(!CarCatalogue::detailed(o.id) ? (showOpen ? tr("Κλείσε πόρτες και καπό", "Close doors and hood") : tr("Άνοιξε πόρτες και καπό", "Open doors and hood")) : showOpen ? tr("Κλείσε πόρτες, καπό και πορτμπαγκάζ", "Close doors, hood and boot") : tr("Άνοιξε πόρτες, καπό και πορτμπαγκάζ", "Open doors, hood and boot"), " ")) showOpen = !showOpen;
             if (g.career()) m_menu.note(tr("Τιμή ", "Price ") + euro(o.price) + "   ·   " + (enough ? tr("θα σου μείνουν ", "you will have left ") + euro(g.money() - o.price) : tr("σου λείπουν ", "you need another ") + euro(o.price - g.money())) +
                         "   ·   " + tr("ο μετρητής γράφει ", "the clock shows ") + kilometres(o.usedKilometres()));
             if (enough) {

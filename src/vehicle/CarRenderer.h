@@ -25,6 +25,7 @@ const std::vector<CarLeather>& carLeathers(const std::string& car);
 
 struct CarOpen { // what stands open, 0 closed .. 1 as far as it goes
     float door[2] = {0, 0}, hood = 0, trunk = 0;
+    float rear[2] = {0, 0}; // doors of the back seats
 };
 
 struct CarLamps { // 0 off, 1 on; indicators: 0 not used, -1 dark half of the blinking, 1 bright half

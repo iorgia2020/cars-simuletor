@@ -162,6 +162,7 @@ void OnFoot::rest() {
 void OnFoot::update(VehicleSystem& car, const CarPlaces& c, const WalkInput& in, float dt) {
     m_time += dt;
     for (int k = 0; k < 2; k++) m_open.door[k] = approach(m_open.door[k], want.door[k], dt * (want.door[k] > m_open.door[k] ? 1.7f : 2.1f));
+    for (int k = 0; k < 2; k++) m_open.rear[k] = approach(m_open.rear[k], want.rear[k], dt * 1.7f);
     m_open.hood = approach(m_open.hood, want.hood, dt * 0.9f);
     m_open.trunk = approach(m_open.trunk, want.trunk, dt * 0.9f);
     if (m_closeDoor && (m_closeWait -= dt) < 0) want.door[m_side > 0] = 0, m_closeDoor = false;

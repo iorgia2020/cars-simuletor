@@ -60,14 +60,19 @@ void Game::leaveCar(int side) {
         return m_ui.message(tr("Δεν υπάρχει χώρος να βγεις. Προχώρα λίγο.", "There is no room to get out. Drive on a little."), 3);
     }
     m_vehicle.select(Selector::Park);
-    if (other()) m_foot.hurry(), m_ui.black(1);
+    if (!opens(CarPiece::DoorLeft)) m_foot.hurry(), m_ui.black(1);
     if (m_fuel.who) endFuel();
     m_cut = true;
 }
 
 void Game::enterCar() {
     m_foot.enter(m_vehicle, carPlaces());
-    if (other() && m_foot.stage() == OnFoot::Stage::Entering) m_foot.hurry(), m_ui.black(1);
+    if (!opens(CarPiece::DoorLeft) && m_foot.stage() == OnFoot::Stage::Entering) m_foot.hurry(), m_ui.black(1);
+}
+
+bool Game::opens(CarPiece piece) const {
+    if (!other()) return m_detailed[std::max(CarCatalogue::detail(m_shown.id), 0)].canOpen(piece);
+    return m_world.carModels()[size_t(m_model)].opens() && (piece == CarPiece::DoorLeft || piece == CarPiece::DoorRight || piece == CarPiece::Hood);
 }
 
 bool Game::inCabin() const { return m_cameraOnCar && m_view.inside() && !m_foot.outside(); }
@@ -77,19 +82,24 @@ void Game::footChoices() {
     m_choices.clear();
     const CarDamage::State& broken = m_shown.damage.state();
     const CarOpen& now = m_foot.want;
-    CarRenderer& body = carNow();
     const bool detailed = !other(), out = m_foot.outside();
     auto add = [&](const std::string& text, const std::string& value, std::function<void()> f) { m_choices.push_back({text, value, std::move(f)}); };
     auto toggle = [&](CarPiece piece, float CarOpen::* what, const std::string& name) {
-        if (!detailed || !body.canOpen(piece) || broken.piece[size_t(piece)] == 2) return;
+        if (!opens(piece) || (detailed && broken.piece[size_t(piece)] == 2)) return;
         const bool open = now.*what > 0.5f;
         add(open ? tr("Κλείσε ", "Close ") + name : tr("Άνοιξε ", "Open ") + name, "", [this, what, open] { m_foot.want.*what = open ? 0.0f : 1.0f; });
     };
     auto door = [&](int k) {
-        if (!detailed || !body.canOpen(k ? CarPiece::DoorRight : CarPiece::DoorLeft)) return;
+        if (!opens(k ? CarPiece::DoorRight : CarPiece::DoorLeft)) return;
         const bool open = now.door[k] > 0.5f;
         const std::string name = k ? tr("δεξιά πόρτα", "the right door") : tr("αριστερή πόρτα", "the left door");
         add((open ? tr("Κλείσε την ", "Close ") : tr("Άνοιξε την ", "Open ")) + name, "", [this, k, open] { m_foot.want.door[k] = open ? 0.0f : 1.0f; });
+    };
+    auto rearDoor = [&](int k) {
+        if (detailed || !m_world.carModels()[size_t(m_model)].rearDoors()) return;
+        const bool open = now.rear[k] > 0.5f;
+        const std::string name = k ? tr("πίσω δεξιά πόρτα", "the rear right door") : tr("πίσω αριστερή πόρτα", "the rear left door");
+        add((open ? tr("Κλείσε την ", "Close ") : tr("Άνοιξε την ", "Open ")) + name, "", [this, k, open] { m_foot.want.rear[k] = open ? 0.0f : 1.0f; });
     };
     const std::string hood = tr("το καπό", "the hood"), trunk = tr("το πορτμπαγκάζ", "the trunk");
     auto common = [&] {
@@ -106,7 +116,7 @@ void Game::footChoices() {
     if (!out) {
         m_footTitle = tr("Στο αυτοκίνητο", "In the car");
         add(tr("Βγες από το αυτοκίνητο", "Get out"), "", [this] { leaveCar(0); });
-        door(0), door(1);
+        door(0), door(1), rearDoor(0), rearDoor(1);
         toggle(CarPiece::Hood, &CarOpen::hood, hood);
         toggle(CarPiece::Trunk, &CarOpen::trunk, trunk);
         common();
@@ -151,7 +161,7 @@ void Game::footChoices() {
     } else {
         m_footTitle = side && p.x < 0 ? tr("Αριστερά", "The left side") : tr("Δεξιά", "The right side");
         add(tr("Μπες στο αυτοκίνητο", "Get in"), "", [this] { enterCar(); });
-        door(p.x > 0);
+        door(p.x > 0), rearDoor(p.x > 0);
     }
     if (wheel >= 0) {
         static const char* const names[2][4] = {{"Μπροστά αριστερή ρόδα", "Μπροστά δεξιά ρόδα", "Πίσω αριστερή ρόδα", "Πίσω δεξιά ρόδα"}, {"Front left wheel", "Front right wheel", "Rear left wheel", "Rear right wheel"}};
@@ -247,7 +257,7 @@ void Game::onFoot(float dt) {
             const RepairStep& s = m_repair.step();
             const float away = float(std::hypot(at.x - m_foot.feet().x, at.z - m_foot.feet().z));
             m_footSpot = at + Vec3{0, 0.9f, 0};
-            const bool closed = s.open && !other() && ((s.place == RepairPlace::Hood && carNow().canOpen(CarPiece::Hood) && m_foot.open().hood < 0.9f) || (s.place == RepairPlace::Trunk && carNow().canOpen(CarPiece::Trunk) && m_foot.open().trunk < 0.9f));
+            const bool closed = s.open && ((s.place == RepairPlace::Hood && opens(CarPiece::Hood) && m_foot.open().hood < 0.9f) || (s.place == RepairPlace::Trunk && opens(CarPiece::Trunk) && m_foot.open().trunk < 0.9f));
             const bool near = away < 1.1f || m_foot.stage() == OnFoot::Stage::Working;
             m_footPrompt = near ? (closed ? (s.place == RepairPlace::Hood ? tr("Άνοιξε το καπό", "Open the hood") : tr("Άνοιξε το πορτμπαγκάζ", "Open the trunk")) : tr("Κράτα πατημένο", "Hold")) : tr("Πήγαινε στο σημάδι", "Go to the mark");
             const bool held = m_controls.held(Action::Use) || m_testHold;

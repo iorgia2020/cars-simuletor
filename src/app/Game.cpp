@@ -611,8 +611,8 @@ void Game::sound(float dt) {
         s.softGround = g == Ground::Dirt || g == Ground::Grass || g == Ground::Soil || g == Ground::Sand;
     }
     const CarOpen& open = m_foot.open();
-    const float lids[4] = {open.door[0], open.door[1], open.hood, open.trunk};
-    for (int i = 0; i < 4; i++) { // doors, hood, boot
+    const float lids[6] = {open.door[0], open.door[1], open.hood, open.trunk, open.rear[0], open.rear[1]};
+    for (int i = 0; i < 6; i++) { // doors, hood, boot
         if (lids[i] > 0 && m_lids[i] <= 0) m_opened++;
         if (lids[i] <= 0.02f && m_lids[i] > 0.02f) m_shut++;
         m_lids[i] = lids[i];
@@ -726,7 +726,7 @@ CarView Game::carView(DVec3 origin) const {
     Vec3 place = p.position - origin;
     c.centre = place + c.y * 0.78f + c.z * 0.107f;
     const CarOpen& open = m_foot.open();
-    c.more = {std::max(open.door[0], open.door[1]) * 1.0f, std::max(open.hood, open.trunk) * 0.7f, open.trunk * 0.3f};
+    c.more = {std::max({open.door[0], open.door[1], open.rear[0], open.rear[1]}) * 1.0f, std::max(open.hood, open.trunk) * 0.7f, open.trunk * 0.3f};
     if (m_foot.outside()) { // the person is in the same picture of shadows while it stands beside the car
         const Vec3 p = m_foot.inCar(m_vehicle);
         if (std::fabs(p.x) < 2.6f && std::fabs(p.z) < 3.8f) c.more = {std::max(c.more.x, 1.8f), std::max(c.more.y, 0.7f), std::max(c.more.z, 1.6f)};
@@ -1288,8 +1288,8 @@ void Game::registerCommands() {
         for (const Place& p : m_map.places())
             if (a.empty() || p.english.find(a[0]) != std::string::npos) log::info("%s, %s (%s): %.0f %.0f", p.name.c_str(), p.english.c_str(), p.kind.c_str(), p.x, p.z);
     });
-    m_script.add("open", [this](const Script::Arguments& a) { // left door, right door, hood, trunk: 0..1
-        m_foot.want = {{Script::number(a, 0), Script::number(a, 1)}, Script::number(a, 2), Script::number(a, 3)};
+    m_script.add("open", [this](const Script::Arguments& a) { // left door, right door, hood, trunk, rear left door, rear right door: 0..1
+        m_foot.want = {{Script::number(a, 0), Script::number(a, 1)}, Script::number(a, 2), Script::number(a, 3), {Script::number(a, 4), Script::number(a, 5)}};
     });
     m_script.add("foot", [this](const Script::Arguments& a) { // leave [side] | enter | walk x y [run] | stop | look yaw pitch zoom | hold 0|1 | menu | choose n | at x z heading | who name
         const std::string what = a.empty() ? "" : a[0];
@@ -1444,6 +1444,7 @@ void Game::registerCommands() {
     m_script.add("wear", [this](const Script::Arguments& a) { // percent, of all tyres
         for (int i = 0; i < 4; i++) m_garage.active().tyres[size_t(i)] = float(Script::number(a, 0, 0)) / 100, m_vehicle.physics().setWear(i, float(Script::number(a, 0, 0)) / 100);
     });
+    m_script.add("showopen", [this](const Script::Arguments& a) { m_ui.showOpen = Script::number(a, 0, 1) > 0; }); // the button of the dealer that opens the car on show
     m_script.add("debug", [this](const Script::Arguments& a) { m_input.debugView = uint32_t(Script::number(a, 0)); });
     m_script.add("wait", [this](const Script::Arguments& a) { m_script.waitFrames(int(Script::number(a, 0, 1))); });
     m_script.add("shot", [this](const Script::Arguments& a) {
