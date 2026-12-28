@@ -2,9 +2,11 @@
 The models are real cars from CARLA (CC BY 4.0) and a Tesla Model 3 by Ameer Studio (CC BY 4.0), see CREDITS.txt.
 usage: build_traffic.py <folder with .car files> <folder with their pictures> [names]
 writes game/data/props/traffic.gcm, traffic.bin and game/data/textures/car_*.dds"""
+import concurrent.futures
 import ctypes
 import glob
 import json
+import multiprocessing
 import os
 import struct
 import subprocess
@@ -27,6 +29,8 @@ _simplify.restype = ctypes.c_size_t
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import raytrace  # noqa: E402
+import traffic_cabin  # noqa: E402
+import traffic_repair  # noqa: E402
 from build_props import VERTEX, octahedral  # noqa: E402
 
 # name in the files, name, how often it is seen in Greek streets
@@ -37,7 +41,10 @@ CARS = [('c3', 'Citroen C3', 10), ('micra', 'Nissan Micra', 10), ('leon', 'Seat 
 SIZE = {'c3': 0.917, 'micra': 0.984, 'leon': 0.951, 'a2': 0.960, 'gran': 0.9475, 'minis': 0.993, 'mini21': 0.829, 'niro': 0.978, 'prius': 0.958, 'tt': 0.934, 'ccc': 1.003, 'mercc': 0.839, 'etron': 1.010,
         'patrol': 1.046, 'wrangler': 1.028}
 # wheels that are only a black disc in the source are replaced by those of another car
-WHEELS = {'c3': 'micra', 'beetle': 'micra', 'a2': 'micra', 'mercc': 'gran', 'prius': 'gran'}
+WHEELS = {'wrangler': 'patrol', 'minis': 'mini21', 'c3': 'micra', 'beetle': 'micra', 'a2': 'micra', 'mercc': 'gran', 'prius': 'gran'}
+# cars whose panes have two sheets
+DOUBLE = ('ccc', 'etron', 'niro', 'mini21', 'tesla')
+CAPS = {'c3': 'badge_citroen', 'a2': 'badge_audi', 'beetle': 'badge_vw', 'minis': None}  # signs on their hubs, None: the wheels are of the same maker
 # kinds, must match shaders/prop.hlsl
 PAINT, SOLID, TEXTURED, GLASS, LENS, PLATE, LAMP = range(7)
 # colour (linear), roughness, metal
@@ -59,27 +66,13 @@ def load(path, size):
         t = np.frombuffer(raw, '<u4', ni, o + nv * 32).reshape(-1, 3).astype(np.int64)[:, ::-1]
         parts.append((group, material, p, n, uv, t))
     h['wheel'] = [[x * size for x in w] for w in h['wheel']]
+    if h['name'] == 'gran':  # the model is 12 cm wider than the car, see traffic_repair.mend
+        h['wheel'] = [[w[0] * 0.915, *w[1:]] for w in h['wheel']]
+        h['eye'] = [h['eye'][0] * 0.935, *h['eye'][1:]]
     h['wr'] *= size
     if 'steer' in h:
         h['steer']['c'] = [x * size for x in h['steer']['c']]
     return h, parts
-
-
-def plates(p, n, uv, t):
-    """Every number plate becomes 52 x 11 cm with its picture from edge to edge"""
-    p, uv = p.copy(), uv.copy()
-    side = p[:, 2] > 0
-    for s in (False, True):
-        k = side == s
-        if not k.any():
-            continue
-        lo, hi = p[k].min(0), p[k].max(0)
-        c = (lo + hi) / 2
-        u, v = (p[k, 0] - lo[0]) / max(hi[0] - lo[0], 1e-6), (hi[1] - p[k, 1]) / max(hi[1] - lo[1], 1e-6)
-        uv[k] = np.c_[u if s else 1 - u, v]
-        p[k, 0] = c[0] + (p[k, 0] - c[0]) * 0.52 / max(hi[0] - lo[0], 1e-6)
-        p[k, 1] = c[1] + (p[k, 1] - c[1]) * 0.112 / max(hi[1] - lo[1], 1e-6)
-    return p, n, uv, t
 
 
 class Materials:
@@ -87,7 +80,7 @@ class Materials:
         self.list, self.number, self.pictures = [], {}, set()
 
     def get(self, car, group, name, h):
-        key = (car if name.startswith('tx_') or name == 'paint' else '', group[:6] if group.startswith('lamp') else '', name)
+        key = (car if name.startswith('tx_') or name == 'paint' or (name == 'glass' and car in DOUBLE) else '', group[:6] if group.startswith('lamp') else '', name)
         if key in self.number:
             return self.number[key]
         lamp = 1 if group.startswith('lamp_f') else 2 if group.startswith('lamp_r') else 0
@@ -95,11 +88,18 @@ class Materials:
             m = (PAINT, 0, ('', '', ''), (1, 1, 1), 0.16, 0)
             if h.get('mask'):
                 m = (PAINT, 0, (h['mask'], '', ''), (1, 1, 1), 0.16, 0)
+        elif 'Lights_Normal' in name:  # had only a picture of its bumps
+            m = (LAMP, lamp, ('', '', ''), (0.55, 0.56, 0.58), 0.10, 0.7)
         elif name.startswith('tx_'):
             t = h['mats'].get(name, {})
             m = (LAMP if lamp else TEXTURED, lamp, (t.get('a', ''), t.get('n', ''), t.get('o', '')), (1, 1, 1) if t.get('a') else (0.10, 0.10, 0.105), 0.12 if lamp else 0.42, 0.75 if 'heel' in name and not t.get('o') else 0)
+        elif name == 'cabin_signs':
+            m = (TEXTURED, 3, ('cabin_signs', '', ''), (1, 1, 1), 0.34, 0)
+        elif name.startswith('c:'):  # colour, roughness, metal of a part of traffic_cabin.py
+            c, rough, metal = name[2:].split(':')
+            m = (SOLID, 0, ('', '', ''), [((int(c[k:k + 2], 16) / 255 + 0.055) / 1.055) ** 2.4 for k in (0, 2, 4)], int(rough) / 100, float(metal))
         elif name == 'glass':
-            m = (GLASS, 0, ('', '', ''), (0.50, 0.55, 0.52), 0.03, 0)
+            m = (GLASS, 0, ('', '', ''), (0.86, 0.88, 0.87) if car in DOUBLE else (0.72, 0.76, 0.74), 0.03, 0)
         elif name in ('lens', 'lens_r'):
             m = (LENS, 0, ('', '', ''), (0.90, 0.92, 0.92) if name == 'lens' else (0.45, 0.02, 0.02), 0.03, 0)
         elif name in ('led_f', 'led_r'):
@@ -115,13 +115,19 @@ class Materials:
         return len(self.list) - 1
 
 
-def assemble(car, h, parts, materials, wanted, donor=None):
+def assemble(car, h, parts, materials, wanted, donor=None, fine=False):
     """All parts in one mesh: position, normal, uv, material, wheel (0 body, 1 front left, 2 front right, 3 rear left, 4 rear right, 5 steering wheel)"""
     if donor:
         other, dh, dp = donor
         grow = h['wr'] / dh['wr']
         parts = [p + (car, h) for p in parts if not p[0].startswith(('wheel', 'tire'))]
         parts += [(g, m, p * [1, grow, grow], n, uv, t, other, dh) for g, m, p, n, uv, t in dp if g.startswith(('wheel', 'tire'))]
+        if CAPS.get(car, 0) is not None:  # the sign of the other maker goes under a cap
+            for g in ('wheel_f', 'wheel_r'):
+                q = np.vstack([p[t] for g2, m, p, n, uv, t in dp if g2 == g]).astype(np.float32)
+                box, link, order = raytrace.build_bvh(q)
+                hub = 1 - min(raytrace.nearest(box, link, q[order], np.array([1, y, z], np.float32), np.array([-1, 0, 0], np.float32))[0] for y, z in ((0.004, 0.003), (0.02, 0.003), (-0.004, 0.02), (-0.02, -0.004)))
+                parts += [(g,) + x[1:] + (car, h) for x in traffic_cabin.cap(hub, 0.046 if other == 'patrol' else 0.034, CAPS.get(car, ''))]
     else:
         parts = [p + (car, h) for p in parts]
     P, N, U, M, W, T, at = [], [], [], [], [], [], 0
@@ -137,21 +143,22 @@ def assemble(car, h, parts, materials, wanted, donor=None):
     for group, name, p, n, uv, t, owner, head in parts:
         if not len(t) or group.startswith('cal'):
             continue
-        if name == 'plate':
-            p, n, uv, t = plates(p, n, uv, t)
         n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
         # not more triangles than one can see from two metres away
-        if wanted:
+        allowed = min(wanted, 0.00022) if name.startswith(('c:', 'cabin')) else wanted
+        if wanted and name != 'cabin_signs' and name != 'plate':
             v = np.c_[p, n, uv].astype(np.float32)
             v, back = np.unique(v, axis=0, return_inverse=True)
             t = back.reshape(-1)[t]
             out = np.zeros(t.size, np.uint32)
             err = np.zeros(1, np.float32)
             scale = float(mo.simplify_scale(v[:, :3].copy()))
-            k = mo.simplify_with_attributes(out, t.reshape(-1).astype(np.uint32), v[:, :3].copy(), v[:, 3:].copy(), np.array([0.25, 0.25, 0.25, 0.2, 0.2], np.float32), target_index_count=int(t.size * 0.25) // 3 * 3, target_error=wanted / max(scale, 1e-6), result_error=err)
+            k = mo.simplify_with_attributes(out, t.reshape(-1).astype(np.uint32), v[:, :3].copy(), v[:, 3:].copy(), np.array([0.25, 0.25, 0.25, 0.2, 0.2], np.float32), target_index_count=int(t.size * 0.25) // 3 * 3, target_error=allowed / max(scale, 1e-6), result_error=err)
             t = out[:k].reshape(-1, 3).astype(np.int64)
             used, back = np.unique(t, return_inverse=True)
             t, p, n, uv = back.reshape(-1, 3), v[used, :3].astype(float), v[used, 3:6].astype(float), v[used, 6:8].astype(float)
+        if fine and name == 'paint' and not group.startswith('wheel'):
+            p, n, uv, t = traffic_repair.rounder(p, n, uv, t)
         m = materials.get(owner, group, name, head)
         if group.startswith('wheel') or group.startswith('tire'):
             e = 1 if group.split('_')[1][0] == 'r' else 0
@@ -177,7 +184,7 @@ def shade(mesh, kinds, rays):
     dirs = raytrace.cosine_directions(rays)
     lo, hi = P.min(0), P.max(0)
     rect = np.array([lo[0], hi[0], lo[2], hi[2]], np.float32)
-    vis = raytrace.sky_visibility(box, link, tri[order], clear[order], (P[first] + N[first] * 0.003).astype(np.float32), N[first].astype(np.float32), dirs, 0.0, rect)
+    vis = raytrace.sky_visibility(box, link, tri[order], clear[order], (P[first] + N[first] * np.where(kinds[M[first]] == PAINT, 0.020, 0.003)[:, None]).astype(np.float32), N[first].astype(np.float32), dirs, 0.0, rect)
     vis = np.asarray(vis)
     vis = vis[:, 0] if vis.ndim > 1 else vis
     return np.clip(vis[back.reshape(-1)], 0, 1)
@@ -186,7 +193,7 @@ def shade(mesh, kinds, rays):
 def pack(mesh, light, first_material):
     P, N, U, M, W, T = mesh
     v = np.zeros(len(P), VERTEX)
-    v['p'], v['n'], v['uv'] = P, octahedral(N), U
+    v['p'], v['n'], v['uv'] = np.round(P * 4096) / 4096, octahedral(N), np.round(U * 4096) / 4096  # short numbers pack better
     v['c'][:, 0] = np.round(np.sqrt(light) * 255)
     v['c'][:, 3] = W
     v['uv2'][:, 0] = first_material + M
@@ -291,49 +298,105 @@ def coarser(v, t, wanted, kinds):
     return new, back.reshape(-1, 3)
 
 
+def lined(mesh, kinds, materials):
+    """Painted metal that is seen only from the seats gets the grey lining of a cabin"""
+    P, N, U, M, W, T = mesh
+    paint = np.nonzero(kinds[M[T[:, 0]]] == PAINT)[0]
+    out = traffic_repair.outside(P, T, paint)
+    t = T[paint[~out]]
+    if len(t):
+        used, back = np.unique(t, return_inverse=True)
+        T = T.copy()
+        T[paint[~out]] = back.reshape(-1, 3) + len(P)
+        m = materials.get('', '', 'c:525251:90:0', {})
+        P, N, U, W, M = np.r_[P, P[used]], np.r_[N, N[used]], np.r_[U, U[used]], np.r_[W, W[used]], np.r_[M, np.full(len(used), m)]
+    return [P, N, U, M, W, T]
+
+
+def furnish(car, parts, h):
+    """New cabin for the cars that had none, screens for the others"""
+    eye = np.array(h['eye']) * SIZE.get(car, 1)
+    if car in traffic_cabin.STYLE and not traffic_cabin.STYLE[car].get('doors'):
+        st = traffic_cabin.STYLE[car]
+        parts = traffic_repair.without_cabin(car, parts, traffic_cabin.SEATS.get(car), traffic_cabin.colour(st['seat'][0], 72))
+        new, place, axis = traffic_cabin.build(car, parts, eye, h['wheel'], h['wr'])
+        return parts + new, {**h, 'steer': {'c': list(place), 'ax': list(axis)}}
+    return parts + traffic_cabin.screens(car, parts, eye, h['wheel'], h['wr']), h
+
+
+def model(source, car):
+    """One car in all steps of detail: materials, what traffic.bin says about it, parts"""
+    materials, last, sizes, about, parts_ = Materials(), None, [], None, []
+    title, often = next(c[1:] for c in CARS if c[0] == car)
+    for level in range(4):
+        if level < 2:
+            h, parts = load(os.path.join(source, car + ('.car' if level == 0 or car == 'gran' else '_lo.car')), SIZE.get(car, 1))
+            parts = traffic_repair.mend(car, parts, level == 0)
+            if level == 0:
+                parts, h = furnish(car, parts, h)
+            error = 0.0011 if level == 0 else 0.004
+            donor = WHEELS.get(car)
+            donor = donor and (donor,) + load(os.path.join(source, donor + ('.car' if level == 0 else '_lo.car')), SIZE.get(donor, 1))
+            mesh = assemble(car, h, parts, materials, error, donor, level == 0)
+            while level == 1 and len(mesh[5]) > 18000 and error < 0.05:
+                error *= 1.6
+                mesh = assemble(car, h, parts, materials, error, donor)
+            kinds = np.array([m[0] for m in materials.list])
+            if level == 0:  # what nobody can see goes
+                eye = np.array(h['eye']) * SIZE.get(car, 1)
+                T = mesh[5]
+                glass = np.where(np.isin(kinds[mesh[3][T[:, 0]]], (GLASS, LENS)), 0.72, 0.0).astype(np.float32)
+                look = traffic_repair.seen(mesh[0], T, glass, [eye + d for d in ([0, 0, 0], [0.12, -0.1, -0.2], [-0.05, 0.02, -0.1], [-2 * eye[0], 0, 0], [-eye[0], 0.02, 0.8], [-eye[0], 0, -0.3])])
+                print('%-10s %6d of %6d triangles can be seen' % (car, look.sum(), len(T)))
+                mesh[5] = T[look | (mesh[4][T[:, 0]] > 0)]
+                mesh = lined(mesh, kinds, materials)
+                kinds = np.array([m[0] for m in materials.list])
+            light = shade(mesh, kinds, 40 if level == 0 else 64)
+            light = np.where((mesh[4] > 0) & (mesh[4] < 5), np.maximum(light, 0.40), light)  # flat pictures of rims deep in the tyre
+            if level == 0:
+                lo, hi = mesh[0].min(0), mesh[0].max(0)
+                w = h['wheel']
+                turns = any(p[0] == 'steer' for p in parts)
+                s = SIZE.get(car, 1)
+                about = (title, often, w, h['wr'], lo, hi, [x * s for x in h['eye']], h['steer']['c'], h['steer']['ax'] if turns else (0, 0, 0))
+            v, t = pack(mesh, light, 64)
+            last = v, t
+        else:
+            v, t = coarser(*last, (7000, 1500)[level - 2], kinds)
+        clear = np.isin(kinds[(v['uv2'][:, 0] - 64).astype(int)], (GLASS, LENS))[t[:, 0]]
+        for part, keep in (('', ~clear), ('_glass', clear)) if level < 2 else (('', np.ones(len(t), bool)),):
+            q = t[keep]
+            if not len(q):
+                continue
+            used, back = np.unique(q, return_inverse=True)
+            vv, tt = v[used], back.reshape(-1, 3)
+            parts_.append(('%s_%d%s' % (car, level, part), vv, tt, level, 1 if part else 0))
+            sizes.append(len(tt))
+    print('%-10s %s triangles' % (car, ' '.join('%6d' % s for s in sizes)), flush=True)
+    return materials, about, parts_
+
+
 def main():
     source, pictures = sys.argv[1:3]
-    names = sys.argv[3:]
+    names = sys.argv[3:] or [c[0] for c in CARS]
     materials, records, vb, ib, nv, ni, cars = Materials(), [], [], [], 0, 0, []
-    for number, (car, title, often) in enumerate(CARS):
-        if names and car not in names:
-            continue
-        sizes, last = [], None
-        for level in range(4):
-            if level < 2:
-                h, parts = load(os.path.join(source, car + ('.car' if level == 0 else '_lo.car')), SIZE.get(car, 1))
-                error = 0.0011 if level == 0 else 0.004
-                donor = WHEELS.get(car)
-                donor = donor and (donor,) + load(os.path.join(source, donor + ('.car' if level == 0 else '_lo.car')), SIZE.get(donor, 1))
-                mesh = assemble(car, h, parts, materials, error, donor)
-                while level == 1 and len(mesh[5]) > 18000 and error < 0.05:
-                    error *= 1.6
-                    mesh = assemble(car, h, parts, materials, error, donor)
-                kinds = np.array([m[0] for m in materials.list])
-                light = shade(mesh, kinds, 40 if level == 0 else 64)
-                if level == 0:
-                    lo, hi = mesh[0].min(0), mesh[0].max(0)
-                    w = h['wheel']
-                    turns = any(p[0] == 'steer' for p in parts)
-                    s = SIZE.get(car, 1)
-                    cars.append((title, often, w, h['wr'], lo, hi, [x * s for x in h['eye']], h['steer']['c'], h['steer']['ax'] if turns else (0, 0, 0)))
-                v, t = pack(mesh, light, 64)
-                last = v, t
-            else:
-                v, t = coarser(*last, (7000, 1500)[level - 2], kinds)
-            clear = np.isin(kinds[(v['uv2'][:, 0] - 64).astype(int)], (GLASS, LENS))[t[:, 0]]
-            for part, keep in (('', ~clear), ('_glass', clear)) if level < 2 else (('', np.ones(len(t), bool)),):
-                q = t[keep]
-                if not len(q):
-                    continue
-                used, back = np.unique(q, return_inverse=True)
-                vv, tt = v[used], back.reshape(-1, 3)
-                records.append(struct.pack('<48s48s4I3f3f4f', ('%s_%d%s' % (car, level, part)).encode(), b'', ni, tt.size, nv, len(vv), *vv['p'].min(0), *vv['p'].max(0), len(cars) - 1, level, 1 if part else 0, 0))
+    with concurrent.futures.ProcessPoolExecutor(3, multiprocessing.get_context('spawn')) as pool:
+        for own, about, parts in pool.map(model, [source] * len(names), names):
+            back = {v: k for k, v in own.number.items()}
+            number = np.zeros(len(own.list) + 64, np.int64)
+            for i, m in enumerate(own.list):  # the numbers of the materials in the common list
+                if back[i] not in materials.number:
+                    materials.number[back[i]] = len(materials.list)
+                    materials.list.append(m)
+                number[64 + i] = 64 + materials.number[back[i]]
+            materials.pictures |= own.pictures
+            cars.append(about)
+            for name, vv, tt, level, glass in parts:
+                vv['uv2'][:, 0] = number[vv['uv2'][:, 0].astype(int)]
+                records.append(struct.pack('<48s48s4I3f3f4f', name.encode(), b'', ni, tt.size, nv, len(vv), *vv['p'].min(0), *vv['p'].max(0), len(cars) - 1, level, glass, 0))
                 vb.append(vv.tobytes())
                 ib.append(tt.reshape(-1).astype('<u4').tobytes())
                 nv, ni = nv + len(vv), ni + tt.size
-                sizes.append(len(tt))
-        print('%-10s %s triangles' % (car, ' '.join('%6d' % s for s in sizes)), flush=True)
     out = os.path.join(ROOT, 'game', 'data', 'props')
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, 'traffic.gcm'), 'wb') as f:
@@ -349,7 +412,11 @@ def main():
     tool = os.path.join(ROOT, 'out', 'texcomp')
     total = 0
     for x in sorted(materials.pictures):
-        q = [p for p in glob.glob(os.path.join(pictures, '**', x + '.*'), recursive=True) if not p.endswith('.import')]
+        if x == 'cabin_signs':
+            q = [os.path.join(tempfile.gettempdir(), 'cabin_signs.png')]
+            traffic_cabin.picture(q[0])
+        else:
+            q = [p for p in glob.glob(os.path.join(pictures, '**', x + '.*'), recursive=True) if not p.endswith('.import')]
         if not q:
             print('no picture', x)
             continue

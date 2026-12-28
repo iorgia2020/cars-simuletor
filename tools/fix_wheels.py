@@ -1,5 +1,6 @@
 """Five small cars came with a steering wheel of 22 cm that hung far in front of the driver and did not turn. This gives it its real size, brings it to
-the driver, lets its column reach the dashboard below the instruments and marks it as the part that turns. Works on data/props/traffic.gcm and .bin; a second run changes nothing"""
+the driver, lets its column reach the dashboard below the instruments and marks it as the part that turns. Works on data/props/traffic.gcm and .bin; a second run changes nothing.
+Since 0.19 build_traffic.py gives these cars new steering wheels (traffic_cabin.py), then there is nothing left to do here"""
 import os
 import struct
 

@@ -388,7 +388,7 @@ Surface carSurface(PropVertex i) {
         uint k = uint(i.random * 19.99);
         float2 q = (float2(k / 5, 4 + (k % 5 + clamp(uv.y, 0.01, 0.99)) / 5) + float2(clamp(uv.x, 0.004, 0.996), 0)) / 8;
         s.albedo = gTex[prop.signs].SampleGrad(sAnisoClamp, q, ddx(uv) * float2(1, 0.2) / 8, ddy(uv) * float2(1, 0.2) / 8).rgb * 0.9;
-        s.emission = backToDriver(i.world, n, s.albedo, 25);
+        s.emission = backToDriver(i.world, n, s.albedo, 25) + s.albedo / PI * skyIrradiance(n) * 0.45 * i.colour.r; // the foil sends more of the light back than plain paint
         s.roughness = 0.35;
     } else if (m.kind == kCarGlass || m.kind == kCarLens) { // far away: a dark cabin behind glass
         s.albedo = 0.012;
@@ -410,8 +410,17 @@ Surface carSurface(PropVertex i) {
     float close = 1 - smoothstep(1.3, 1.7, length(vEye - i.world));
     if (close > 0 && m.kind != kCarPaint) {
         if (m.metal < 0.5) s.roughness = lerp(s.roughness, max(s.roughness, 0.62), close); // plastic and cloth of a cabin do not shine
+        if (m.kind == kCarTextured && m.lamp == 3) s.emission += s.albedo * 0.20 * close / fExposure; // screens and signs of the cabin
+        if (m.kind == kCarSolid && m.metal < 0.5 && m.roughness > 0.54) { // grain of leather and plastic, threads of cloth
+            float3 q = i.object.xyz, way = abs(n);
+            float2 g = way.y > max(way.x, way.z) ? q.xz : (way.x > way.z ? q.zy : q.xy);
+            float cloth = step(0.70, m.roughness), many = cloth > 0.5 ? 420.0 : 620.0;
+            float fade = saturate(1.6 - 2.2 * max(length(fwidth(g)) * many, 0.0)) * close;
+            float weave = sin(g.x * many * 6.2832 * 0.5) * sin(g.y * many * 6.2832 * 0.5) * 0.5 + 0.5;
+            s.albedo *= 1 + (lerp(valueNoise(g * many), weave, cloth) - 0.5) * lerp(0.35, 0.55, cloth) * fade;
+        }
         float3 sky = skyIrradiance(float3(0, 1, 0)), ground = (sky + fSunColour * saturate(fSunDir.y)) * float3(0.25, 0.225, 0.185);
-        s.emission += (s.albedo + 0.012) / PI * (sky * 0.30 + ground * 0.8) * 0.16 * (0.75 + 0.25 * n.y) * close;
+        s.emission += (s.albedo + 0.012) / PI * (sky * 0.30 + ground * 0.8) * 0.42 * (0.75 + 0.25 * n.y) * close;
     }
     // Dust of the street: on top, and thrown up behind the wheels
     float low = saturate(1 - i.uv.w / 0.55), film = dust * (0.16 * saturate(n.y) * (0.4 + 0.6 * noise) + 0.45 * low * low * noise);
@@ -450,7 +459,7 @@ GBuffer ps(PropVertex i, bool front : SV_IsFrontFace) {
             s.metal = 0;
             float close = 1 - smoothstep(1.3, 1.7, length(vEye - i.world));
             float3 sky = skyIrradiance(float3(0, 1, 0)), ground = (sky + fSunColour * saturate(fSunDir.y)) * float3(0.25, 0.225, 0.185);
-            s.emission = s.albedo / PI * (sky * 0.30 + ground * 0.8) * 0.16 * (0.75 - 0.25 * s.normal.y) * close;
+            s.emission = (s.albedo + 0.012) / PI * (sky * 0.30 + ground * 0.8) * 0.42 * (0.75 + 0.25 * s.normal.y) * close;
         }
     }
     else s = propSurface(i);

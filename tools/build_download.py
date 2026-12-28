@@ -7,6 +7,7 @@ import struct
 import sys
 import zipfile
 
+import numpy as np
 import zstandard
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -47,7 +48,14 @@ def half(b, side=4096):
 
 def packed(path):
     q = zstandard.ZstdCompressionParameters.from_level(19, window_log=26)
-    return zstandard.ZstdCompressor(compression_params=q).compress(open(path, 'rb').read())
+    b = bytearray(open(path, 'rb').read())
+    if os.path.basename(path) == 'car.gcm':  # places to 1/16 mm: short numbers pack better
+        vertex = np.dtype([('p', '<f4', 3), ('n', '<i2', 2), ('c', 'u1', 4), ('a', '<f4', 2), ('b', '<f4', 2)])
+        _, _, parts, count, _ = struct.unpack('<5I', b[:20])
+        v = np.frombuffer(b, vertex, count, 20 + parts * 152)
+        v['p'] = np.round(v['p'] * 16384) / 16384
+        v['a'] = np.round(v['a'] * 8192) / 8192
+    return zstandard.ZstdCompressor(compression_params=q).compress(bytes(b))
 
 
 def read_me():
