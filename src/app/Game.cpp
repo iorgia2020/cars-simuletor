@@ -57,6 +57,7 @@ void Game::start() {
         m_renderer.setSettings(m_settings.graphics);
         m_world.setViewDistance(m_settings.graphics.viewDistance);
         m_world.setPlantDetail(m_settings.graphics.vegetation);
+        m_device.setHdr(m_settings.screen.hdr);
     }
     for (int i = 0; i < CarCatalogue::kDetails; i++) m_detailed[i].init(m_device, m_pipelines, m_assets, m_world.geometry(), CarCatalogue::kDetailed[i]);
     m_dials.initDials(m_device, m_pipelines, m_assets, m_world.geometry());
@@ -322,6 +323,7 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
             case Event::Quit: m_quit = m_monkey <= 0; break;
             case Event::Screen:
                 m_window.setFullscreen(m_settings.screen.fullscreen);
+                m_device.setHdr(m_settings.screen.hdr);
                 break;
             case Event::Graphics:
                 m_device.waitIdle();
@@ -1102,6 +1104,19 @@ bool Game::savePicture(const std::string& path) {
     uint32_t pitch = 0;
     Texture& t = m_device.backBuffer();
     std::vector<uint8_t> p = m_device.readBack(t, pitch);
+    if (t.desc.format == DXGI_FORMAT_R16G16B16A16_FLOAT) { // brighter than white: as white as a picture can be
+        std::vector<uint8_t> q(size_t(t.desc.width) * t.desc.height * 4);
+        for (uint32_t y = 0; y < t.desc.height; y++)
+            for (uint32_t x = 0; x < t.desc.width * 4; x++) {
+                uint16_t h;
+                memcpy(&h, &p[size_t(y) * pitch + x * 2], 2);
+                const int e = h >> 10 & 31;
+                const float v = h & 0x8000 ? 0.0f : std::ldexp(float(h & 1023) + (e ? 1024.0f : 0.0f), (e ? e : 1) - 25);
+                q[size_t(y) * t.desc.width * 4 + x] = uint8_t(saturate(v) * 255 + 0.5f);
+            }
+        p.swap(q);
+        pitch = t.desc.width * 4;
+    }
     for (size_t i = 3; i < p.size(); i += 4) p[i] = 255;
     std::vector<uint8_t> file;
     auto write = [](void* f, void* data, int size) {
@@ -1435,6 +1450,17 @@ void Game::registerCommands() {
         if (!a.empty()) m_shotRequest = a[0];
         m_script.waitFrames(1);
     });
+    m_script.add("raw", [this](const Script::Arguments& a) { // the light of the last frame, for tools: width, height, exposure, four half floats for every point
+        Texture& t = m_renderer.light();
+        uint32_t pitch = 0;
+        const std::vector<uint8_t> p = m_device.readBack(t, pitch);
+        const float head[4] = {float(t.desc.width), float(t.desc.height), m_renderer.constants().exposure, 0};
+        std::vector<uint8_t> file(sizeof head);
+        memcpy(file.data(), head, sizeof head);
+        for (uint32_t y = 0; y < t.desc.height; y++) file.insert(file.end(), p.begin() + y * pitch, p.begin() + y * pitch + t.desc.width * 8);
+        if (!a.empty()) files::writeSafely(a[0], file.data(), file.size());
+    });
+    m_script.add("hdr", [this](const Script::Arguments& a) { m_device.setHdr(Script::number(a, 0, 1) > 0.5f, true); });
     m_script.add("speed", [this](const Script::Arguments&) {
         for (const GpuTiming& t : m_device.timings()) log::info("%-16s %8.2f ms", t.name, double(t.milliseconds));
         const WorldStatistics& s = m_world.statistics();

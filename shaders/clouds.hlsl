@@ -86,9 +86,10 @@ void csResolve(uint3 id : SV_DispatchThreadID) {
     float2 uv = (id.xy + 0.5) / push.size;
     float3 dir = rayFromUv(uv);
     int2 q = id.xy / 2, most = int2(push.size) / 2 - 1;
-    float4 now = gTex[push.raw].Load(int3(min(q, most), 0)), lo = now, hi = now;
+    float4 now = gTex[push.raw].Load(int3(min(q, most), 0)), lo = now, hi = now, mean = 0;
     for (int k = 0; k < 9; k++) {
         float4 n = gTex[push.raw].Load(int3(clamp(q + int2(k % 3, k / 3) - 1, 0, most), 0));
+        mean += n * (k == 4 ? 0.25f : (k & 1 ? 0.125f : 0.0625f));
         lo = min(lo, n);
         hi = max(hi, n);
     }
@@ -100,7 +101,7 @@ void csResolve(uint3 id : SV_DispatchThreadID) {
     if (known) {
         float4 margin = (hi - lo) * 0.25 + 0.002;
         float4 before = clamp(gTex[push.history].SampleLevel(sClamp, old, 0), lo - margin, hi + margin);
-        result = traced ? lerp(before, now, 0.30) : before;
-    }
+        result = traced ? lerp(before, lerp(now, mean, 0.35), 0.18) : before;
+    } else result = mean;
     gRwTex[push.target][id.xy] = result;
 }

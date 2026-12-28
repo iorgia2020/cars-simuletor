@@ -286,6 +286,7 @@ void Device::acquireBackBuffers() {
         t.desc = {};
         t.desc.width = m_width;
         t.desc.height = m_height;
+        t.desc.format = screenFormat();
         t.desc.use = kRenderTarget;
         t.desc.name = "back buffer";
         t.state = D3D12_RESOURCE_STATE_PRESENT;
@@ -301,10 +302,61 @@ void Device::resize(uint32_t width, uint32_t height) {
     if ((width == m_width && height == m_height) || width == 0 || height == 0) return;
     waitIdle();
     for (auto& t : m_backBuffers) t.resource.reset();
-    check(m_swapChain->ResizeBuffers(3, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, m_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0), "ResizeBuffers");
+    check(m_swapChain->ResizeBuffers(3, width, height, screenFormat(), m_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0), "ResizeBuffers");
     m_width = width;
     m_height = height;
     acquireBackBuffers();
+    createWide();
+}
+
+void Device::createWide() {
+    if (m_wide) release(m_wide);
+    m_wide = Texture();
+    if (!m_hdr) return;
+    TextureDesc d;
+    d.width = m_width;
+    d.height = m_height;
+    d.format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    d.use = kRenderTarget;
+    d.name = "picture for HDR";
+    m_wide = createTexture(d);
+}
+
+bool Device::hdrScreen() {
+    ComPtr<IDXGIOutput> output;
+    ComPtr<IDXGIOutput6> screen;
+    DXGI_OUTPUT_DESC1 d{};
+    if (!m_swapChain || FAILED(m_swapChain->GetContainingOutput(output.put())) || !output || FAILED(output->QueryInterface(IID_PPV_ARGS(screen.put()))) || FAILED(screen->GetDesc1(&d))) return false;
+    if (d.ColorSpace != DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020) return false;
+    if (d.MaxLuminance > 100) m_peak = std::min(d.MaxLuminance, 4000.0f);
+    return true;
+}
+
+bool Device::setHdr(bool on, bool evenWithout) {
+    if (on && !evenWithout && !hdrScreen()) on = false;
+    if (on == m_hdr || !m_swapChain) return m_hdr;
+    waitIdle();
+    for (auto& t : m_backBuffers) t.resource.reset();
+    m_hdr = on;
+    const UINT flags = m_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+    const auto space = [&] { return m_hdr ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709; };
+    HRESULT hr = m_swapChain->ResizeBuffers(3, m_width, m_height, screenFormat(), flags);
+    if (SUCCEEDED(hr)) {
+        UINT can = 0;
+        const bool good = SUCCEEDED(m_swapChain->CheckColorSpaceSupport(space(), &can)) && (can & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) && SUCCEEDED(m_swapChain->SetColorSpace1(space()));
+        if (!good && m_hdr && !evenWithout) hr = E_FAIL;
+    }
+    if (FAILED(hr) && m_hdr) { // back to an ordinary picture
+        m_hdr = false;
+        check(m_swapChain->ResizeBuffers(3, m_width, m_height, screenFormat(), flags), "ResizeBuffers");
+        m_swapChain->SetColorSpace1(space());
+    } else
+        check(hr, "ResizeBuffers");
+    acquireBackBuffers();
+    createWide();
+    m_backIndex = m_swapChain->GetCurrentBackBufferIndex();
+    log::info("HDR10 %s, brightest white %.0f cd/m2", m_hdr ? "on" : "off", double(m_peak));
+    return m_hdr;
 }
 
 void Device::waitIdle() {
@@ -391,7 +443,12 @@ ID3D12GraphicsCommandList* Device::begin() {
 }
 
 void Device::end(bool vsync) {
-    transition(backBuffer(), D3D12_RESOURCE_STATE_PRESENT);
+    if (m_hdr && convert) {
+        transition(m_wide, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        setTargets({&m_backBuffers[m_backIndex]}, nullptr);
+        convert(m_wide);
+    }
+    transition(m_backBuffers[m_backIndex], D3D12_RESOURCE_STATE_PRESENT);
     flushBarriers();
     auto& names = m_queryNames[m_slot];
     if (!names.empty() && m_queries) {

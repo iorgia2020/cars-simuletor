@@ -63,7 +63,7 @@ float cameraHeightKm() { return max(fCamera.y * 0.001, 0.0) + 0.002; }
 float3 skyLight(float3 dir) { // thousand candela per square metre
     float low = saturate(1 - dir.y);
     float3 town = float3(1.0, 0.74, 0.50) * (0.4e-4 + 1.6e-4 * low * low * low) * fSkyMove.z; // haze above a town that is lit by its lamps
-    return gTex[fTexSkyView].SampleLevel(sClamp, skyViewUv(dir, cameraHeightKm()), 0).rgb + town;
+    return gTex[fTexSkyView].SampleLevel(sClamp, skyViewUv(dir, cameraHeightKm()), 0).rgb + town + float3(0.22, 0.42, 1.0) * (5.0e-5 + 7.0e-5 * low * low) * fNight; // the moon lights the air a little
 }
 
 #endif

@@ -7,6 +7,7 @@ namespace gcs {
 namespace {
 const D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 const D3D12_RESOURCE_STATES kDepthRead = D3D12_RESOURCE_STATE_DEPTH_READ | kRead;
+constexpr float kPaperWhite = 200; // candela per square metre of white paper and of the menu on a screen with HDR
 constexpr float kRearX = 1.15f; // the picture for the mirrors sees 98 degrees
 constexpr uint32_t kFogWidth = 160, kFogHeight = 90, kFogDepth = 64;
 
@@ -63,6 +64,24 @@ void Renderer::init(Device& device, GraphicsPipeline& p, AssetManager& assets, J
     f.ps = "final_ps";
     f.targets = {DXGI_FORMAT_R8G8B8A8_UNORM};
     m_finalPipe = p.graphics("final picture", f);
+    f.targets = {DXGI_FORMAT_R16G16B16A16_FLOAT};
+    m_finalWidePipe = p.graphics("final picture for HDR", f);
+    f.vs = "hdr_vs";
+    f.ps = "hdr_ps";
+    f.targets = {DXGI_FORMAT_R10G10B10A2_UNORM};
+    m_hdrPipe = p.graphics("HDR10", f);
+    device.convert = [this](Texture& picture) { // see Device::end
+        struct {
+            uint32_t source, target, buffer, bloom;
+            float size[2], rest[10];
+        } q{};
+        q.source = picture.srv;
+        q.bloom = m_blueNoise->srv;
+        q.size[0] = kPaperWhite, q.size[1] = m_device->peakWhite();
+        m_pipelines->use(m_hdrPipe);
+        m_device->push(&q, sizeof q);
+        m_device->drawFullscreen();
+    };
     m_brightness = device.createBuffer(16, true, "brightness");
     m_brightnessRead = device.createReadBuffer(16, "brightness");
     TextureDesc v;
@@ -261,7 +280,9 @@ void Renderer::render(const FrameInput& in, const SceneCallbacks& scene) {
         // The bright parts keep their drawing: a sunny road between dark trees must not turn white
         float wanted = std::min(0.37f * dark / std::max(light, 1e-6f), 0.86f / std::max(std::exp2(measured[1]), 1e-6f));
         wanted *= 1 + 0.26f * in.white * smoothstep(-1.0f, 2.0f, average); // white towns under the sun of the Aegean are dazzling
-        wanted = clamp(wanted, 0.004f, 260.0f) * m_settings.brightness;
+        if (in.cabin) wanted *= 0.5f + 0.5f * in.sky.night; // the road outside counts more than the dark dashboard
+        wanted *= 1 - 0.58f * in.sky.night * smoothstep(-14.5f, -11.8f, average); // a street with lamps is still a street at night
+        wanted = clamp(wanted, 0.004f, 380.0f) * m_settings.brightness;
         float seconds = wanted < m_exposure ? 0.25f : 0.55f;
         m_prevExposure = m_exposure;
         m_exposure = in.finished ? std::exp2(damp(std::log2(m_exposure), std::log2(wanted), seconds, in.dt)) : wanted;
@@ -663,7 +684,7 @@ void Renderer::finalPicture(const SceneCallbacks& scene) {
     } p{};
     static_assert(sizeof p == 64);
     m_device->setTargets({&m_device->backBuffer()}, nullptr);
-    m_pipelines->use(m_finalPipe);
+    m_pipelines->use(m_device->hdr() ? m_finalWidePipe : m_finalPipe);
     p.source = m_history[m_which].srv;
     p.bloom = m_glowUp.mipSrv[0];
     p.strength = m_settings.bloom;
@@ -673,8 +694,10 @@ void Renderer::finalPicture(const SceneCallbacks& scene) {
     p.motion = m_first ? 0 : m_settings.motionBlur;
     p.velocity = m_velocity.srv;
     p.around = m_glowDown.srv;
-    p.contrast = 1.40f;
-    p.saturation = 1.24f;
+    p.contrast = 1.17f;
+    p.saturation = 1.17f;
+    p.size[0] = m_device->hdr() ? std::max(m_device->peakWhite() / kPaperWhite, 1.5f) : 1.0f; // times as bright as white paper
+    p.size[1] = 0.75f; // from the measured light to the curve
     m_device->push(&p, sizeof p);
     m_device->drawFullscreen();
     if (scene.overlay) scene.overlay(m_device->backBuffer());

@@ -36,6 +36,7 @@ template <class F> void otherFields(Settings& s, F&& f) {
     f("game", "language", s.language, 0, 1);
     f("screen", "fullscreen", s.screen.fullscreen, false, true);
     f("screen", "vsync", s.screen.vsync, false, true);
+    f("screen", "hdr", s.screen.hdr, false, true);
     f("screen", "limit", s.screen.limit, 0, 500);
     f("screen", "preset", s.screen.preset, 0, 5);
     f("sound", "master", s.sound.master, 0.0f, 1.0f);

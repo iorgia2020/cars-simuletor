@@ -238,6 +238,9 @@ void UIManager::page(UiContext& c, float dt) {
             const std::vector<std::string> four = {tr("Χαμηλά", "Low"), tr("Μεσαία", "Medium"), tr("Υψηλά", "High"), tr("Πολύ υψηλά", "Very high")};
             if (m_menu.toggle(tr("Πλήρης οθόνη", "Full screen"), t.screen.fullscreen, off, on)) send(Event::Screen);
             m_menu.toggle(tr("Κάθετος συγχρονισμός", "Vertical sync"), t.screen.vsync, off, on);
+            if (c.device.hdrScreen() || c.device.hdr()) { // only where it does something
+                if (m_menu.toggle(tr("Οθόνη HDR10", "HDR10 screen"), t.screen.hdr, off, on)) send(Event::Screen);
+            } else m_menu.note(tr("Οθόνη HDR10: δεν βρέθηκε, ή το HDR είναι κλειστό στα Windows", "HDR10 screen: none found, or HDR is off in Windows"));
             static const int limits[6] = {0, 30, 60, 90, 120, 144};
             int k = 0;
             for (int i = 0; i < 6; i++)

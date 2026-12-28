@@ -52,7 +52,7 @@ void SkyState::update() {
         lightColour *= smoothstep(-0.012f, 0.004f, sunDir.y);
     } else {
         lightDir = normalize(Vec3{0.45f, 0.62f, 0.55f}); // a moon in the south-east, enough to see the hills
-        lightColour = transmittance(0.002f, lightDir.y, air) * Vec3{0.92f, 0.97f, 1.0f} * (0.00030f * moon);
+        lightColour = transmittance(0.002f, lightDir.y, air) * Vec3{0.66f, 0.86f, 1.18f} * (0.0022f * moon);
     }
 }
 

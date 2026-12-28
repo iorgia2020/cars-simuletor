@@ -11,6 +11,7 @@ namespace gcs {
 
 struct ScreenSettings {
     bool fullscreen = true, vsync = true;
+    bool hdr = false; // HDR10, when the screen has it
     int limit = 0;  // pictures per second, 0: none
     int preset = 2; // 0 low, 1 medium, 2 high, 3 highest, 4 own
 };

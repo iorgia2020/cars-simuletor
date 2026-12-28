@@ -79,6 +79,7 @@ public:
     void render(const FrameInput& in, const SceneCallbacks& scene); // between Device::begin and Device::end
     LightingSystem& lighting() { return m_lighting; }
     const FrameConstants& constants() const { return m_frame; }
+    Texture& light() { return m_history[m_which ^ 1]; } // the last frame before it becomes a picture: light times exposure
     uint32_t renderWidth() const { return m_width; }
     uint32_t renderHeight() const { return m_height; }
     static std::vector<DXGI_FORMAT> surfaceFormats();
@@ -125,7 +126,7 @@ private:
     int m_which = 0;
 
     int m_pyramidCs = 0, m_ambientCs = 0, m_ambientFilterCs = 0, m_reflectCs = 0, m_reflectFilterCs = 0, m_bounceCs = 0, m_bounceFilterCs = 0, m_cloudCs = 0, m_cloudMergeCs = 0, m_fogCs = 0, m_lightingCs = 0, m_taaCs = 0;
-    int m_downCs = 0, m_upCs = 0, m_measureCs = 0, m_skyPipe = 0, m_finalPipe = 0;
+    int m_downCs = 0, m_upCs = 0, m_measureCs = 0, m_skyPipe = 0, m_finalPipe = 0, m_finalWidePipe = 0, m_hdrPipe = 0;
 };
 
 } // namespace gcs

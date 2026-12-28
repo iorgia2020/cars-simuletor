@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +25,14 @@ def find_dxc():
     if kits:
         return kits[-1]
     sys.exit('dxc.exe was not found: install the Windows 10/11 SDK with Visual Studio, or set the variable DXC')
+
+
+def doubles(file):
+    b = open(file, 'rb').read()
+    for at in struct.unpack_from('<%dI' % struct.unpack_from('<I', b, 28)[0], b, 32):
+        if b[at:at + 4] == b'SFI0' and struct.unpack_from('<Q', b, at + 8)[0] & 0x21:
+            return True
+    return False
 
 
 def main():
@@ -57,6 +66,9 @@ def main():
         cmd += ['-Fo', os.path.relpath(target, SRC), file]
         p = subprocess.run(cmd, cwd=SRC, capture_output=True, text=True, env=env, errors='replace')
         msg = '\n'.join(l for l in (p.stdout + p.stderr).splitlines() if l.strip() and 'X connection' not in l and 'explicit kill' not in l)
+        if not p.returncode and doubles(target):  # a choice between plain numbers, x ? 0.5 : 0.25, is made in double precision: write 0.5f
+            os.remove(target)
+            return name, h, 1, '%s needs double precision, which many graphics cards do not have\n' % name
         if p.returncode:
             return name, None, 1, msg
         return name, h, 0, msg

@@ -67,7 +67,7 @@ Surface roadSurface(WorldVertex i) {
             float4 lane = whiteJoints(q, max(fwidth(q.x), fwidth(q.y)), middle.g * fine.r * 1.6);
             l.colour = lane.rgb * (0.86 + 0.28 * fine.g);
             l.roughness = lane.a;
-            strength = 0.25;
+            l.normal = float3(0, 0, 1);
         }
     } else {
         float worn = saturate(old * 0.95 + (wide.g - 0.5) * 0.35), age = smoothstep(0.30, 0.90, old);

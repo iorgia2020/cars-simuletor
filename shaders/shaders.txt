@@ -28,6 +28,8 @@ bloomup_cs        post.hlsl         csUp             cs_6_0
 measure_cs        post.hlsl         csMeasure        cs_6_0
 screen_vs         post.hlsl         vs               vs_6_0
 final_ps          post.hlsl         psFinal          ps_6_0
+hdr_vs            post.hlsl         vsPlain          vs_6_0
+hdr_ps            post.hlsl         psHdr            ps_6_0
 cloudshape_cs     noise.hlsl        csShape          cs_6_0
 clouddetail_cs    noise.hlsl        csDetail         cs_6_0
 cloudmap_cs       noise.hlsl        csMap            cs_6_0

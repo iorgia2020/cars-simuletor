@@ -103,7 +103,14 @@ public:
     void end(bool vsync);
     ID3D12GraphicsCommandList* cmd() const { return m_list.get(); }
     ID3D12RootSignature* rootSignature() const { return m_root.get(); }
-    Texture& backBuffer() { return m_backBuffers[m_backIndex]; }
+    Texture& backBuffer() { return m_hdr ? m_wide : m_backBuffers[m_backIndex]; } // what the finished picture and the menu are drawn on
+
+    // ---- screens with HDR10. The picture is made in floating point, 1 is paper white; `convert` turns it into the signal at the end of the frame
+    bool hdrScreen(); // the window is on a screen where Windows has switched HDR on
+    bool hdr() const { return m_hdr; }
+    float peakWhite() const { return m_peak; } // candela per square metre
+    bool setHdr(bool on, bool evenWithout = false); // between two frames; evenWithout: for tests on an ordinary screen
+    std::function<void(Texture&)> convert;
 
     // ---- resources
     Texture createTexture(const TextureDesc& desc, const float* clearColour = nullptr);
@@ -209,7 +216,11 @@ private:
     std::vector<Buffer*> m_touched; // buffers go back to the common state when the command list ends
     Texture m_backBuffers[3];
     uint32_t m_backIndex = 0, m_width = 0, m_height = 0;
-    bool m_tearing = false;
+    bool m_tearing = false, m_hdr = false;
+    float m_peak = 1000;
+    Texture m_wide;
+    DXGI_FORMAT screenFormat() const { return m_hdr ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM; }
+    void createWide();
     std::string m_adapterName;
     uint64_t m_videoMemory = 0;
 

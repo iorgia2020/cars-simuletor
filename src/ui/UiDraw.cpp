@@ -42,6 +42,8 @@ void UiDraw::init(Device& device, GraphicsPipeline& pipelines) {
     d.vertices = VertexKind::Ui;
     d.twoSided = true;
     m_pipeline = pipelines.graphics("menu", d);
+    d.targets = {DXGI_FORMAT_R16G16B16A16_FLOAT};
+    m_widePipeline = pipelines.graphics("menu for HDR", d);
     for (int i = 0; i < int(Font::Count); i++) {
         Face& f = m_face[i];
         std::string path = files::data(std::string("fonts/") + kFiles[i] + ".ttf");
@@ -95,7 +97,7 @@ void UiDraw::end(Texture& target) {
     m_device->transition(m_atlas, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     m_device->setTargets({&target}, nullptr);
     if (m_indices.empty()) return;
-    m_pipelines->use(m_pipeline);
+    m_pipelines->use(m_device->hdr() ? m_widePipeline : m_pipeline);
     struct {
         float scale[2];
         uint32_t atlas, spare;

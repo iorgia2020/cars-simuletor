@@ -66,27 +66,54 @@ void csMeasure() { // average brightness and that of the bright parts; the middl
     gRwBuffers[push.buffer].Store2(0, asuint(float2(sum / weight, bright)));
 }
 
-Screen vs(uint i : SV_VertexID) { return fullscreen(i); }
-
-// Film response "AgX" by T. Sobotka, polynomial by B. Wrensch: bright colours fade to white like on film
-float3 agxCurve(float3 x) {
-    float3 a = x * x, b = a * a;
-    return 15.5 * b * a - 40.14 * b * x + 31.96 * b - 6.868 * a * x + 0.4298 * a + 0.1191 * x - 0.00232;
+struct FinalScreen {
+    float4 position : SV_Position;
+    float2 uv : TEXCOORD0;
+    nointerpolation float4 sun : SUN;  // place on the screen, how much of it is seen, 1: in front of the camera
+    nointerpolation float3 glare : GLARE;
+};
+FinalScreen vs(uint i : SV_VertexID) {
+    Screen s = fullscreen(i);
+    FinalScreen o;
+    o.position = s.position;
+    o.uv = s.uv;
+    o.sun = 0;
+    o.glare = 0;
+    float4 q = mul(fViewProjPlain, float4(fCamera + fTrueSunDir * 60000, 1));
+    if (q.w > 0 && fTrueSunDir.y > -0.01) {
+        float2 uv = uvFromClip(q);
+        if (all(uv > -0.25) && all(uv < 1.25)) {
+            float seen = 0;
+            for (int k = 0; k < 24; k++) { // leaves and roofs in front of the sun take away from it
+                float r = sqrt((k + 0.5) / 24) * 0.012, a = k * 2.39996323;
+                float2 p = uv + float2(cos(a) * fOutputSize.y / fOutputSize.x, sin(a)) * r;
+                if (all(p > 0) && all(p < 1)) seen += gTex[fTexDepth].SampleLevel(sPoint, p, 0).r <= 0 ? gTex[fTexCloud].SampleLevel(sClamp, p, 0).a : 0;
+            }
+            float strong = luminance(fSunColour) / 100;
+            o.sun = float4(uv, seen / 24, 1);
+            o.glare = fSunColour / max(luminance(fSunColour), 1e-5) * saturate(strong * 3) * (seen / 24) * exp(-fWind.w * 2500);
+        }
+    }
+    return o;
 }
-float3 film(float3 c) {
-    const float3x3 into = float3x3(0.842479062253094, 0.0784335999999992, 0.0792237451477643, 0.0423282422610123, 0.878468636469772, 0.0791661274605434, 0.0423756549057051,
-                                   0.0784336, 0.879142973793104);
-    const float3x3 back = float3x3(1.19687900512017, -0.0980208811401368, -0.0990297440797205, -0.0528968517574562, 1.15190312990417, -0.0989611768448433, -0.0529716355144438,
-                                   -0.0980434501171241, 1.15107367264116);
-    c = mul(into, max(c, 0));
-    c = clamp(log2(max(c, 1e-10)), -12.47393, 4.026069);
-    c = agxCurve((c + 12.47393) / (4.026069 + 12.47393));
-    float l = dot(c, float3(0.2126, 0.7152, 0.0722)); // look: more contrast and colour than the neutral curve
-    c = pow(max(c, 0), push.contrast);
-    float l2 = dot(c, float3(0.2126, 0.7152, 0.0722));
-    c = l2 + push.saturation * (c - l2);
-    c = mul(back, c);
-    return saturate(c); // already for the screen (gamma 2.2)
+
+// From light to the screen, after H. Uchimura's curve for "Gran Turismo": dark parts bend softly, the middle is straight, bright
+// parts run out towards the brightest white that the screen can show. most: that white, 1 for an ordinary screen
+float3 shoulder(float3 x, float most) {
+    const float m = 0.22, l = 0.33, toe = 1.33;
+    float l0 = (most - m) * l, s1 = m + l0, k = most / (most - s1) / most;
+    float3 w0 = 1 - smoothstep(0, m, x), w2 = step(m + l0, x), w1 = 1 - w0 - w2;
+    return m * pow(max(x / m, 0), toe) * w0 + x * w1 + (most - (most - s1) * exp(-k * (x - s1))) * w2;
+}
+float3 film(float3 c, float most) { // 1: paper white. The result is ready for a screen with gamma 2.2
+    float l = max(luminance(c), 1e-6);
+    c = max(l + push.saturation * (c - l), 0) * pow(l / 0.18, push.contrast - 1);
+    l = max(luminance(c), 1e-6);
+    // Half way between two ways: every colour on its own goes to white like on film, all together keep their hue
+    float3 each = shoulder(c, most), all_ = c / l * shoulder(l, most);
+    float high = max(all_.r, max(all_.g, all_.b)), own = luminance(all_);
+    all_ = lerp(all_, own, saturate((high - most) / max(high - own, 1e-5)));
+    return pow(clamp(lerp(each, all_, 0.35), 0, most), 1 / 2.2);
 }
 
 float3 load(float2 uv) { return gTex[push.source].SampleLevel(sClamp, uv, 0).rgb; }
@@ -106,11 +133,21 @@ float3 adapted(float3 c, float2 uv) {
     }
     const float middle = log2(0.16);
     float away = middle - sum / weight; // stops below the middle
-    float change = away > 0 ? 0.36 * away * (1 - 0.75 * fNight) : 0.07 * away;
-    return c * exp2(clamp(change, -0.6, 1.9));
+    float change = away > 0 ? 0.33 * away * (1 - 0.75 * fNight) : 0.13 * max(away, -2.7) + 0.62 * min(away + 2.7, 0); // very bright places keep their drawing
+    return c * exp2(clamp(change, -1.2, 1.9));
 }
 
-float4 psFinal(Screen s) : SV_Target {
+// The sun is a hundred thousand times brighter than white paper: in the eye and in a lens its light spreads over the picture
+float3 sunGlare(FinalScreen s) {
+    if (s.sun.w < 0.5) return 0;
+    float2 d = (s.uv - s.sun.xy) * float2(fOutputSize.x * fOutputSize.w, 1);
+    float r = length(d), a = atan2(d.y, d.x);
+    float halo = 0.010 / (r * r + 0.0022) * exp(-r * 2.2) + 0.16 * exp(-r * 5.5);
+    float rays = pow(abs(cos(a * 4 + 0.35)), 90) * 0.55 + pow(abs(cos(a * 7 + 1.1)), 60) * 0.22;
+    return s.glare * (halo + rays * exp(-r * 9) * 0.55);
+}
+
+float4 psFinal(FinalScreen s) : SV_Target {
     float2 t = fOutputSize.zw;
     float3 c = load(s.uv);
     if (push.motion > 0) { // things that move across the picture during the exposure are smeared
@@ -140,11 +177,22 @@ float4 psFinal(Screen s) : SV_Target {
     c = max((c - (n + w + e + o) * amount * 0.20) / (1 - 0.8 * amount), 0);
 
     float3 glow = gTex[push.bloom].SampleLevel(sClamp, s.uv, 0).rgb;
-    c = lerp(c, glow, push.strength);
+    c = lerp(c, glow, push.strength) + sunGlare(s);
     float2 q = (s.uv - 0.5) * float2(fOutputSize.x * fOutputSize.w, 1);
     c *= 1 - push.vignette * smoothstep(0.35, 1.3, length(q));
     c = adapted(c, s.uv);
-    c = film(c);
+    c = film(c * push.size.y, max(push.size.x, 1));
     c += (gTex[fTexBlueNoise].Load(int3(uint2(s.position.xy) & 127, 0)).z - 0.5) * (1.0 / 255 + push.grain);
     return float4(c, 1);
 }
+
+// For screens with HDR10: the finished picture with the menu over it, 1 is paper white, becomes absolute brightness.
+// size: candela per square metre of paper white, brightest of the screen
+float4 psHdr(Screen s) : SV_Target {
+    float3 c = pow(max(gTex[push.source].Load(int3(s.position.xy, 0)).rgb, 0), 2.2);
+    const float3x3 wide = float3x3(0.6274040, 0.3292820, 0.0433136, 0.0690970, 0.9195400, 0.0113612, 0.0163916, 0.0880132, 0.8955950); // BT.709 to BT.2020
+    float3 y = pow(saturate(min(mul(wide, c) * push.size.x, push.size.y) / 10000), 0.1593017578125); // SMPTE ST 2084
+    y = pow((0.8359375 + 18.8515625 * y) / (1 + 18.6875 * y), 78.84375);
+    return float4(y + (gTex[push.bloom].Load(int3(uint2(s.position.xy) & 127, 0)).z - 0.5) / 1023, 1); // no frame constants here: it also runs while the game loads
+}
+Screen vsPlain(uint i : SV_VertexID) { return fullscreen(i); }

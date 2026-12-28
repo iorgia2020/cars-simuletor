@@ -36,7 +36,15 @@ float4 ps(Screen s) : SV_Target {
             light += smoothstep(1.04, 0.96, r) * (0.7 + 0.5 * fbm(dir.xy * 900, 4)) * 2.5e-3 * transmittanceTo(height, dir.y);
         }
     }
-    float4 cloud = gTex[fTexCloud].SampleLevel(sClamp, s.uv, 0);
+    float2 cw, ch;
+    gTex[fTexCloud].GetDimensions(cw.x, cw.y);
+    ch = 0.55 / cw; // the picture of the clouds is smaller: a soft enlargement without steps
+    float4 cloud = gTex[fTexCloud].SampleLevel(sClamp, s.uv, 0) * 0.25;
+    [unroll] for (int k = 0; k < 4; k++) {
+        float2 o = float2(k & 1 ? 1 : -1, k >> 1 ? 1 : -1);
+        cloud += gTex[fTexCloud].SampleLevel(sClamp, s.uv + o * ch, 0) * 0.0625;
+        cloud += gTex[fTexCloud].SampleLevel(sClamp, s.uv + float2(k < 2 ? o.x : 0, k < 2 ? 0 : o.x) * ch, 0) * 0.125;
+    }
     light = light * cloud.a + cloud.rgb;
     // Haze and rain hide the horizon
     float fog = fWind.w;

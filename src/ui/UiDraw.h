@@ -78,7 +78,7 @@ private:
 
     Device* m_device = nullptr;
     GraphicsPipeline* m_pipelines = nullptr;
-    int m_pipeline = 0;
+    int m_pipeline = 0, m_widePipeline = 0;
     float m_width = 1, m_height = 1, m_zoom = 1;
     std::vector<Vertex> m_vertices;
     std::vector<uint32_t> m_indices;
