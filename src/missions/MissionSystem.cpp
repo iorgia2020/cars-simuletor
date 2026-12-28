@@ -1,4 +1,5 @@
 #include "missions/MissionSystem.h"
+#include "activities/Discoveries.h"
 #include "core/Log.h"
 #include "ui/Language.h"
 
@@ -21,6 +22,13 @@ const char* const kCargo[][2] = {{"Φαγητό σε πακέτο", "Takeaway fo
                                  {"Βιβλία", "Books"},                   {"Κιβώτιο με κρασιά", "Case of wine"}};
 const char* const kPeople[][2] = {{"Τουρίστες με βαλίτσες", "Tourists with suitcases"}, {"Φοιτήτρια που βιάζεται", "A student in a hurry"}, {"Παππούς με ψώνια", "A grandfather with shopping"},
                                   {"Γιατρός σε εφημερία", "A doctor on call"},          {"Μουσικός με κιθάρα", "A musician with a guitar"}, {"Οικογένεια με παιδί", "A family with a child"}};
+const char* const kUrgent[][2] = {{"Αίμα για το νοσοκομείο", "Blood for the hospital"}, {"Γιατρός για χειρουργείο", "A surgeon for an operation"}, {"Ετοιμόγεννη με τον άντρα της", "A woman in labour and her husband"},
+                                  {"Αντίδοτο για δάγκωμα φιδιού", "Antidote for a snake bite"}};
+const char* const kFragile[][2] = {{"Τζάμια για μαγαζί", "Panes for a shop"}, {"Αρχαίος αμφορέας", "An ancient amphora"}, {"Γαμήλια τούρτα με τρεις ορόφους", "A wedding cake with three tiers"},
+                                   {"Αυγά, εκατό καρτέλες", "Eggs, a hundred trays"}, {"Πιάνο με ουρά", "A grand piano"}};
+const char* const kFood[][2] = {{"Σουβλάκια για τρία σπίτια", "Souvlaki for three homes"}, {"Πίτσες για τρία σπίτια", "Pizzas for three homes"}, {"Καφέδες για τρία γραφεία", "Coffee for three offices"}};
+const char* const kCups[][2] = {{"Κύπελλο της γειτονιάς", "Cup of the neighbourhood"}, {"Κύπελλο του δήμου", "Cup of the town"}, {"Βραδινό κύπελλο", "Cup of the night"}, {"Κύπελλο του Σαββάτου", "Saturday cup"}};
+constexpr int kPoints[6] = {10, 7, 5, 3, 2, 1};
 } // namespace
 
 std::string clockText(float seconds) {
@@ -113,6 +121,56 @@ void MissionSystem::look(DVec3 car, float worth) {
             }
             made.push_back(std::move(j));
         }
+        // Rounds with several stops, work against the clock, cups
+        static const struct {
+            JobKind kind;
+            int legs;
+            float lo, hi;
+        } extra[] = {{JobKind::Food, 3, 700, 1700}, {JobKind::Urgent, 1, 2600, 6500}, {JobKind::Fragile, 1, 1500, 4000}, {JobKind::Taxi, 5, 800, 2600}, {JobKind::Cup, 3, 1700, 3200}};
+        for (const auto& q : extra) {
+            Job j;
+            j.kind = q.kind;
+            const bool race = q.kind == JobKind::Cup;
+            for (int attempt = 0; attempt < 5 && !j.route; attempt++) {
+                const int largest = race ? int(gr::TERTIARY) : int(gr::RESID);
+                Spot at;
+                if (!pick(car.x, car.z, 100, race ? 2500.0f : 1500.0f, largest, at) && !pick(car.x, car.z, 60, 5000, gr::RESID, at)) break;
+                const Route first = findRoute(*map, car.x, car.z, at.x, at.z);
+                if (!first.found || first.length > 9000) continue;
+                std::vector<JobStage> stages;
+                const Spot begin = at;
+                for (int leg = 0; leg < q.legs; leg++) {
+                    const bool between = q.kind == JobKind::Taxi && leg % 2 == 1; // to the next passenger
+                    for (int tries = 0; tries < 6; tries++) {
+                        Spot b;
+                        if (!pick(at.x, at.z, between ? 250.0f : q.lo, between ? 900.0f : q.hi, largest, b) && !pick(at.x, at.z, q.lo * 0.4f, q.hi * 1.6f, gr::RESID, b)) break;
+                        Route w = findRoute(*map, at.x, at.z, b.x, b.z);
+                        if (!w.found || w.length < 150 || w.length > q.hi * 3) continue;
+                        stages.push_back({std::make_shared<const Route>(std::move(w)), placeName(*map, b.edge, b.x, b.z), between});
+                        at = b;
+                        break;
+                    }
+                    if (int(stages.size()) != leg + 1) break;
+                }
+                if (int(stages.size()) != q.legs) continue;
+                j.route = stages[0].route, j.to = stages[0].to;
+                j.more.assign(stages.begin() + 1, stages.end());
+                j.x = j.route->points[0].x, j.z = j.route->points[0].z;
+                j.from = placeName(*map, begin.edge, begin.x, begin.z);
+                j.approach = first.length;
+            }
+            if (!j.route) continue;
+            float calm = j.route->time;
+            for (const JobStage& g : j.more) calm += g.route->time;
+            const float km = j.length() / 1000;
+            auto name = [&](const char* const (&list)[2]) { return tr(list[0], list[1]); };
+            if (j.kind == JobKind::Food) j.cargo = name(kFood[r.next() % std::size(kFood)]), j.pay = int((70 + 52 * km) * worth / 5) * 5, j.express = calm * 0.85f + 25;
+            else if (j.kind == JobKind::Urgent) j.cargo = name(kUrgent[r.next() % std::size(kUrgent)]), j.pay = int((110 + 85 * km) * worth / 5) * 5, j.express = calm * 0.66f + 12;
+            else if (j.kind == JobKind::Fragile) j.cargo = name(kFragile[r.next() % std::size(kFragile)]), j.pay = int((90 + 75 * km) * worth / 5) * 5;
+            else if (j.kind == JobKind::Taxi) j.cargo = tr("Βάρδια ταξί, 3 κούρσες", "Taxi shift, 3 rides"), j.pay = int((110 + 55 * km) * worth / 5) * 5;
+            else j.cargo = name(kCups[r.next() % std::size(kCups)]), j.rivals = 3 + int(r.next() % 3), j.seed = r.next() | 1, j.pay = int((1100 + 220 * km + 90 * float(j.rivals)) * worth / 10) * 10, j.gold = j.route->time * 0.58f, j.silver = j.route->time * 0.72f, j.bronze = j.route->time * 0.95f;
+            made.push_back(std::move(j));
+        }
         std::lock_guard lock(s->mutex);
         s->jobs = std::move(made);
         s->ready = true;
@@ -124,9 +182,51 @@ void MissionSystem::collect() {
     {
         std::lock_guard lock(m_search->mutex);
         if (!m_search->ready) return;
-        m_offers = std::move(m_search->jobs);
+        if (m_calls >= 0) m_offers.insert(m_offers.begin(), std::make_move_iterator(m_search->jobs.begin()), std::make_move_iterator(m_search->jobs.end()));
+        else m_offers = std::move(m_search->jobs);
     }
     m_search.reset();
+}
+
+void MissionSystem::challenge(int number, DVec3 car, float share) {
+    if (m_search || active() || number < 0 || number >= int(legends().size())) return;
+    auto s = std::make_shared<Search>();
+    m_search = s;
+    m_calls = number;
+    const MapFile* map = m_map;
+    m_jobs->add([s, map, number, car, share] {
+        const Legend& l = legends()[size_t(number)];
+        const gr::Core& c = map->core();
+        std::vector<Job> made;
+        Random r{uint32_t(number) * 7919u + 5}; // always the same road
+        auto road = [&](double x, double z, float reach) { // the nearest one that is wide enough
+            float beside = 0, along = 0;
+            return c.nearest(x, z, reach, beside, along, (1 << gr::TRACK) | (1 << gr::PEDES) | (1 << gr::RUNWAY) | (1 << gr::SERVICE) | (1 << gr::LIVING) | (1 << gr::MOTORWAY));
+        };
+        for (int attempt = 0; attempt < 60 && made.empty(); attempt++) {
+            const float angle = r.unit() * 6.2831853f, far = r.range(1900, 3300);
+            const double tx = l.x + double(std::sin(angle) * far), tz = l.z + double(std::cos(angle) * far);
+            const int e = road(tx, tz, 400);
+            if (e < 0) continue;
+            const double bx = (c.nx[c.ea[size_t(e)]] + double(c.nx[c.eb[size_t(e)]])) * 0.05, bz = (c.nz[c.ea[size_t(e)]] + double(c.nz[c.eb[size_t(e)]])) * 0.05;
+            Route w = findRoute(*map, l.x, l.z, bx, bz);
+            if (!w.found || w.length < 2600 || w.length > 6500) continue;
+            Job j;
+            j.kind = JobKind::Legend, j.legend = number, j.rivals = 1;
+            j.cargo = tr(l.greek, l.english);
+            j.x = w.points[0].x, j.z = w.points[0].z;
+            j.from = tr(l.town, l.townEnglish);
+            j.to = placeName(*map, uint32_t(e), bx, bz);
+            j.pay = int(float(l.money) * share);
+            j.gold = w.time * 0.58f, j.silver = w.time * 0.72f, j.bronze = w.time * 0.95f;
+            j.approach = float(std::hypot(j.x - car.x, j.z - car.z));
+            j.route = std::make_shared<const Route>(std::move(w));
+            made.push_back(std::move(j));
+        }
+        std::lock_guard lock(s->mutex);
+        s->jobs = std::move(made);
+        s->ready = true;
+    });
 }
 
 void MissionSystem::accept(size_t offer, NavigationSystem& navigation) {
@@ -136,6 +236,9 @@ void MissionSystem::accept(size_t offer, NavigationSystem& navigation) {
     m_phase = Phase::Approach;
     m_time = m_wait = m_away = 0;
     m_comfort = m_state = 1;
+    m_stage = 0;
+    m_scores.clear();
+    m_stopX = m_job.x, m_stopZ = m_job.z;
     result = Result();
     navigation.go(m_job.x, m_job.z, m_job.from);
 }
@@ -146,7 +249,7 @@ void MissionSystem::cancel(NavigationSystem& navigation) {
 }
 void MissionSystem::hit(float damage) {
     if (m_phase != Phase::Under) return;
-    m_state = std::max(m_state - 0.10f - damage * 2, 0.0f);
+    m_state = std::max(m_state - (m_job.kind == JobKind::Fragile ? 0.28f : 0.10f) - damage * 2, 0.0f);
     m_comfort = std::max(m_comfort - 0.20f - damage * 2, 0.0f);
 }
 
@@ -154,23 +257,90 @@ std::string MissionSystem::headline() const {
     return m_job.cargo;
 }
 std::string MissionSystem::task() const {
+    const JobKind k = m_job.kind;
+    const std::string part = stages() > 1 ? std::to_string(m_stage + 1) + " / " + std::to_string(stages()) + "   " : "";
     switch (m_phase) {
         case Phase::Approach:
-            if (m_job.kind == JobKind::Parcel) return tr("Πήγαινε να παραλάβεις: ", "Collect it at: ") + m_job.from;
-            if (m_job.kind == JobKind::Passenger) return tr("Σε περιμένουν: ", "They wait at: ") + m_job.from;
-            return tr("Πήγαινε στην αφετηρία: ", "Go to the start: ") + m_job.from;
-        case Phase::Loading: return m_job.kind == JobKind::Parcel ? tr("Φορτώνουν…", "Loading…") : tr("Μπαίνουν στο αμάξι…", "They get in…");
-        case Phase::Under: return tr("Προορισμός: ", "Destination: ") + m_job.to;
-        case Phase::Countdown: return tr("Ετοιμάσου", "Get ready");
-        case Phase::Race: return tr("Τερματισμός: ", "Finish: ") + m_job.to;
+            if (m_stage) return tr("Γύρνα πίσω: ", "Go back: ") + m_job.more[size_t(m_stage) - 1].to;
+            if (k == JobKind::Passenger || k == JobKind::Taxi) return tr("Σε περιμένουν: ", "They wait at: ") + m_job.from;
+            if (isRace(k)) return tr("Πήγαινε στην αφετηρία: ", "Go to the start: ") + m_job.from;
+            return tr("Πήγαινε να παραλάβεις: ", "Collect it at: ") + m_job.from;
+        case Phase::Loading:
+            if (k == JobKind::Taxi) return m_stage % 2 ? tr("Κατεβαίνουν…", "They get out…") : tr("Μπαίνουν στο ταξί…", "They get in…");
+            if (k == JobKind::Food && m_stage) return tr("Παραδίδεις…", "Handing it over…");
+            return k == JobKind::Passenger ? tr("Μπαίνουν στο αμάξι…", "They get in…") : tr("Φορτώνουν…", "Loading…");
+        case Phase::Under: return part + (k == JobKind::Taxi && m_stage % 2 ? tr("Επόμενος πελάτης: ", "Next customer: ") : tr("Προορισμός: ", "Destination: ")) + to();
+        case Phase::Countdown: return part + tr("Ετοιμάσου", "Get ready");
+        case Phase::Race: return part + tr("Τερματισμός: ", "Finish: ") + to();
+        case Phase::Break: return tr("Ο επόμενος αγώνας ξεκινάει σε ", "The next race starts in ") + std::to_string(int(std::ceil(m_wait)));
         case Phase::None: break;
     }
     return "";
 }
 
-void MissionSystem::finish(NavigationSystem& navigation, GarageSystem& garage) {
+void MissionSystem::aim(NavigationSystem& navigation) const {
+    const Route& way = *this->way();
+    navigation.go(way.end.x, way.end.z, to());
+}
+
+// The end of a race of a cup, or against a legend
+void MissionSystem::raceOver(NavigationSystem& navigation, GarageSystem& garage) {
     result = Result();
     result.fresh = true;
+    result.kind = m_job.kind, result.legend = m_job.legend;
+    result.metres = way()->length;
+    if (m_job.kind == JobKind::Legend) {
+        const Legend& l = legends()[size_t(m_job.legend)];
+        result.win = result.good = position == 1;
+        result.medal = result.win ? 1 : 0;
+        result.title = result.win ? tr("Νίκησες έναν θρύλο!", "You beat a legend!") : tr("Έχασες αυτή τη φορά", "You lost this time");
+        result.text = std::string(tr(l.greek, l.english)) + (result.win ? tr("  ·  «Μπράβο. Σου αξίζει.»", "  ·  “Well done. You deserve it.”") : tr("  ·  «Έλα πάλι, με καλύτερο αμάξι.»", "  ·  “Come again, with a better car.”"));
+        result.money = result.win ? m_job.pay : 0;
+        garage.earn(result.money, tr(l.greek, l.english));
+        if (result.win) garage.finishedJob(true);
+        m_phase = Phase::None;
+        navigation.stop();
+        return;
+    }
+    if (m_scores.empty())
+        for (const std::string& n : order) m_scores.push_back({n, 0});
+    for (size_t p = 0; p < order.size() && p < std::size(kPoints); p++)
+        for (Score& q : m_scores)
+            if (q.name == order[p]) q.points += kPoints[p];
+    std::stable_sort(m_scores.begin(), m_scores.end(), [](const Score& a, const Score& b) { return a.points != b.points ? a.points > b.points : a.name.empty() > b.name.empty(); });
+    int place_ = 1, own = 0;
+    for (size_t i = 0; i < m_scores.size(); i++)
+        if (m_scores[i].name.empty()) place_ = int(i) + 1, own = m_scores[i].points;
+    const std::string points = std::to_string(own) + tr(" βαθμοί", " points");
+    if (m_stage + 1 < stages()) {
+        result.last = false, result.win = position == 1, result.good = position <= 3;
+        result.title = Language::now ? "Race " + std::to_string(m_stage + 1) + ": place " + std::to_string(position) : std::to_string(m_stage + 1) + "ος αγώνας: " + std::to_string(position) + "η θέση";
+        result.text = points + tr("   ·   στο κύπελλο ", "   ·   in the cup ") + (Language::now ? "place " + std::to_string(place_) : std::to_string(place_) + "η θέση");
+        m_stage++;
+        m_phase = Phase::Break;
+        m_wait = 8;
+        navigation.stop();
+        return;
+    }
+    result.win = place_ == 1, result.good = place_ <= 3;
+    result.medal = place_ <= 3 ? place_ : 0;
+    result.title = place_ == 1 ? tr("Πήρες το κύπελλο!", "You won the cup!") : (Language::now ? "Cup: place " + std::to_string(place_) : "Κύπελλο: " + std::to_string(place_) + "η θέση");
+    result.text = points;
+    for (size_t i = 0; i < m_scores.size() && i < 3; i++) result.text += "   ·   " + std::to_string(i + 1) + ". " + (m_scores[i].name.empty() ? tr("Εσύ", "You") : m_scores[i].name) + " " + std::to_string(m_scores[i].points);
+    static const double share[4] = {0.1, 1, 0.5, 0.25};
+    result.money = std::floor(m_job.pay * share[result.medal]);
+    garage.earn(result.money, m_job.cargo);
+    if (result.medal) garage.finishedJob(true);
+    m_phase = Phase::None;
+    navigation.stop();
+}
+
+void MissionSystem::finish(NavigationSystem& navigation, GarageSystem& garage) {
+    if (m_job.kind == JobKind::Cup || m_job.kind == JobKind::Legend) return raceOver(navigation, garage);
+    result = Result();
+    result.fresh = true;
+    result.kind = m_job.kind;
+    result.metres = m_job.length();
     if (m_job.kind == JobKind::Race) {
         result.medal = m_time <= m_job.gold ? 1 : (m_time <= m_job.silver ? 2 : (m_time <= m_job.bronze ? 3 : 0));
         static const char* const names[4][2] = {{"Χωρίς μετάλλιο", "No medal"}, {"Χρυσό μετάλλιο", "Gold medal"}, {"Ασημένιο μετάλλιο", "Silver medal"}, {"Χάλκινο μετάλλιο", "Bronze medal"}};
@@ -183,7 +353,33 @@ void MissionSystem::finish(NavigationSystem& navigation, GarageSystem& garage) {
             result.text = std::to_string(position) + tr(" από ", " of ") + std::to_string(starters) + tr("   ·   χρόνος ", "   ·   time ") + clockText(m_time);
         }
         result.money = std::floor(m_job.pay * (m_job.rivals && position >= starters ? 0.2 : share[result.medal])); // the last one gets little
+        result.good = result.medal > 0, result.win = m_job.rivals ? position == 1 : result.medal == 1;
         if (result.medal) garage.finishedJob(true);
+    } else if (m_job.kind == JobKind::Food) {
+        const bool hot = m_time <= m_job.express;
+        result.good = true;
+        result.title = hot ? tr("Όλα ζεστά!", "All of it hot!") : tr("Κρύωσαν λίγο", "It got a little cold");
+        result.text = tr("Κατάσταση ", "Condition ") + format("%.0f %%", double(m_state * 100)) + "   ·   " + (hot ? tr("στην ώρα σου +35 %", "in time +35 %") : tr("άργησες ", "late by ") + clockText(m_time - m_job.express));
+        result.money = std::floor(m_job.pay * ((0.35 + 0.65 * double(m_state)) * (hot ? 1.35 : std::max(0.45, 1 - double((m_time - m_job.express) / m_job.express) * 1.5))));
+        garage.finishedJob(false);
+    } else if (m_job.kind == JobKind::Urgent) {
+        result.good = true;
+        result.title = tr("Πρόλαβες!", "You made it!");
+        result.text = tr("Σου έμειναν ", "Time left ") + clockText(timeLeft());
+        result.money = std::floor(m_job.pay * (1 + 0.4 * double(saturate(timeLeft() / (m_job.express * 0.3f)))));
+        garage.finishedJob(false);
+    } else if (m_job.kind == JobKind::Fragile) {
+        result.good = m_state > 0.3f;
+        result.title = m_state > 0.97f ? tr("Ούτε γρατζουνιά!", "Not a scratch!") : (result.good ? tr("Παραδόθηκε", "Delivered") : tr("Έγινε κομμάτια", "It is in pieces"));
+        result.text = tr("Κατάσταση ", "Condition ") + format("%.0f %%", double(m_state * 100));
+        result.money = std::floor(m_job.pay * (result.good ? 0.2 + 0.8 * double(m_state) + (m_state > 0.97f ? 0.4 : 0) : 0.05));
+        garage.finishedJob(false);
+    } else if (m_job.kind == JobKind::Taxi) {
+        result.good = true;
+        result.title = tr("Τέλος βάρδιας", "End of the shift");
+        result.text = tr("3 κούρσες   ·   άνεση ", "3 rides   ·   comfort ") + format("%.0f %%", double(m_comfort * 100)) + (m_comfort > 0.8f ? tr("   ·   καλά φιλοδωρήματα", "   ·   good tips") : "");
+        result.money = std::floor(m_job.pay * (0.45 + 0.75 * double(m_comfort)));
+        garage.finishedJob(false);
     } else {
         bool parcel = m_job.kind == JobKind::Parcel;
         double part = parcel ? 0.25 + 0.75 * double(m_state) : 0.35 + 0.85 * double(m_comfort);
@@ -193,6 +389,7 @@ void MissionSystem::finish(NavigationSystem& navigation, GarageSystem& garage) {
         result.text = parcel ? tr("Κατάσταση ", "Condition ") + format("%.0f %%", double(m_state * 100)) + (express ? tr("   ·   γρήγορη παράδοση +30 %", "   ·   fast delivery +30 %") : "")
                              : tr("Άνεση ", "Comfort ") + format("%.0f %%", double(m_comfort * 100)) + (m_comfort > 0.85f ? tr("   ·   καλό φιλοδώρημα", "   ·   good tip") : "");
         result.money = std::floor(m_job.pay * part);
+        result.good = true;
         garage.finishedJob(false);
     }
     garage.earn(result.money, m_job.cargo);
@@ -201,19 +398,24 @@ void MissionSystem::finish(NavigationSystem& navigation, GarageSystem& garage) {
 }
 
 void MissionSystem::update(DVec3 car, float speed, Vec3 felt, float dt, NavigationSystem& navigation, GarageSystem& garage) {
+    if (m_calls >= 0 && !m_search) { // the race against a legend has a road now
+        const bool good = !m_offers.empty() && m_offers[0].legend == m_calls;
+        m_calls = -1;
+        if (good) accept(0, navigation);
+    }
     if (!active()) return;
     auto away = [&](double x, double z) { return float(std::hypot(x - car.x, z - car.z)); };
-    const Route& way = *m_job.route;
+    const Route& way = *this->way();
     const float reach = 22;
     float fast = std::fabs(speed);
     switch (m_phase) {
         case Phase::Approach:
-            if (away(m_job.x, m_job.z) < reach && fast < 0.7f) {
-                if (m_job.kind == JobKind::Race) {
+            if (away(m_stopX, m_stopZ) < reach && fast < 0.7f) {
+                if (isRace(m_job.kind)) {
                     m_phase = Phase::Countdown;
                     m_wait = 4;
                     place = true;
-                    navigation.take(m_job.route, m_job.to);
+                    navigation.take(this->way(), to());
                     navigation.stay(true);
                     m_line = {1e18, 0, 0};
                 } else {
@@ -230,17 +432,35 @@ void MissionSystem::update(DVec3 car, float speed, Vec3 felt, float dt, Navigati
             m_wait -= dt;
             if (m_wait <= 0) {
                 m_phase = Phase::Under;
-                m_time = 0;
-                navigation.go(way.end.x, way.end.z, m_job.to);
+                if (!m_stage) m_time = 0;
+                aim(navigation);
             }
             break;
         case Phase::Under: {
             m_time += dt;
-            if (m_job.kind == JobKind::Passenger) { // hard braking, fast corners
-                float g = std::hypot(felt.x, felt.z) / 9.81f;
-                if (g > 0.45f) m_comfort = std::max(m_comfort - (g - 0.45f) * 0.22f * dt, 0.0f);
+            const float g = std::hypot(felt.x, felt.z) / 9.81f;
+            if ((m_job.kind == JobKind::Passenger || (m_job.kind == JobKind::Taxi && m_stage % 2 == 0)) && g > 0.45f) // hard braking, fast corners
+                m_comfort = std::max(m_comfort - (g - 0.45f) * (m_job.kind == JobKind::Taxi ? 0.13f : 0.22f) * dt, 0.0f);
+            if (m_job.kind == JobKind::Fragile && g > 0.42f) m_state = std::max(m_state - (g - 0.42f) * 0.40f * dt, 0.0f);
+            if (m_job.kind == JobKind::Urgent && m_time > m_job.express) {
+                result = Result();
+                result.fresh = true, result.kind = m_job.kind;
+                result.title = tr("Δεν πρόλαβες", "Too late");
+                result.text = tr("Το πήρε άλλος οδηγός", "Another driver took over");
+                m_phase = Phase::None;
+                navigation.stop();
+                break;
             }
-            if (away(way.end.x, way.end.z) < reach && fast < 0.7f) finish(navigation, garage);
+            if (away(way.end.x, way.end.z) < reach && fast < 0.7f) {
+                if (m_stage + 1 < stages()) {
+                    m_stopX = way.end.x, m_stopZ = way.end.z;
+                    m_stage++;
+                    m_phase = Phase::Loading;
+                    m_wait = 2.5f;
+                } else {
+                    finish(navigation, garage);
+                }
+            }
             break;
         }
         case Phase::Countdown:
@@ -257,14 +477,26 @@ void MissionSystem::update(DVec3 car, float speed, Vec3 felt, float dt, Navigati
                 m_time = m_away = 0;
             }
             break;
+        case Phase::Break:
+            m_wait -= dt;
+            if (m_wait <= 0) {
+                m_phase = Phase::Countdown;
+                m_wait = 4;
+                place = true;
+                m_time = m_away = 0;
+                navigation.take(this->way(), to());
+                navigation.stay(true);
+                m_line = {1e18, 0, 0};
+            }
+            break;
         case Phase::Race:
             m_time += dt;
             m_away = navigation.beside() > 45 ? m_away + dt : 0;
             if (navigation.route() && navigation.left() < 14 && navigation.beside() < 30) {
                 finish(navigation, garage);
-            } else if (m_away > 12 || m_time > m_job.bronze * 3 + 60) {
+            } else if (m_away > 12 || m_time > way.time * 2.85f + 60) {
                 result = Result();
-                result.fresh = true;
+                result.fresh = true, result.kind = m_job.kind, result.legend = m_job.legend;
                 result.title = tr("Ο αγώνας τελείωσε", "The race is over");
                 result.text = m_away > 12 ? tr("Βγήκες από τη διαδρομή", "You left the route") : tr("Πέρασε πολλή ώρα", "It took too long");
                 m_phase = Phase::None;

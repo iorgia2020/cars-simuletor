@@ -74,6 +74,8 @@ void Game::start() {
     m_worldMap.init(m_device, m_jobs, m_map);
     m_navigation.init(m_jobs, m_map);
     m_missions.init(m_jobs, m_map);
+    m_finds.init(m_jobs, m_map);
+    m_police.init(m_world);
     m_screens.init(m_device);
     m_screens.setQuality(m_device.height());
     carNow().setScreens(m_screens.dial(), m_screens.middle());
@@ -92,7 +94,7 @@ void Game::start() {
         OwnedCar& first = m_garage.active(); // the M4 of a player who did not choose yet
         first.paint = m_progress.paint, first.leather = m_progress.leather, first.fuel = m_progress.fuel;
         if (m_progress.saved) first.kilometres = first.bought = m_progress.odometer;
-        if (m_progress.mode && !m_save.loadGarage(m_progress.mode, m_garage)) m_progress.mode = 0;
+        if (m_progress.mode && !m_save.loadGarage(m_progress.mode, m_garage, m_log, m_finds)) m_progress.mode = 0;
         showCar(activeLook());
     }
     m_view.view = CameraView(m_settings.view.camera);
@@ -209,7 +211,7 @@ void Game::save() {
     } else {
         m_save.saveProgress(m_progress);
     }
-    m_save.saveGarage(m_garage);
+    m_save.saveGarage(m_garage, m_log, m_finds);
     m_save.saveSettings(m_settings, m_controls);
     m_saveTime = 0;
 }
@@ -367,6 +369,12 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
                 enter(State::Driving);
                 m_firstDrive = false;
                 break;
+            case Event::Legend:
+                m_missions.challenge(m_ui.place, m_vehicle.pose().position, m_log.beaten(m_ui.place) ? 0.25f : 1.0f);
+                enter(State::Driving);
+                m_ui.message(tr("Ψάχνω δρόμο για την κόντρα…", "Looking for a road for the race…"), 3);
+                m_firstDrive = false;
+                break;
             case Event::CancelJob: m_missions.cancel(m_navigation); break;
             case Event::Navigate:
                 m_navigation.go(m_ui.target.x, m_ui.target.z, m_ui.targetName);
@@ -498,6 +506,14 @@ void Game::photo() {
     SDL_GetCurrentTime(&now);
     SDL_TimeToDateTime(now, &t, true);
     std::string path = folder + format("%04d-%02d-%02d %02d.%02d.%02d.png", t.year, t.month, t.day, t.hour, t.minute, t.second);
+    if (m_vehicle.ready() && (m_state == State::Driving || m_policeTest))
+        if (const int k = m_finds.photo(m_input.camera.position, m_input.camera.forward, m_log, m_garage); k >= 0) {
+            UIManager::Toast t;
+            t.head = tr("ΦΩΤΟΓΡΑΦΙΑ", "PHOTO"), t.title = tr(sights()[size_t(k)].greek, sights()[size_t(k)].english), t.text = tr("Μπήκε στο άλμπουμ σου", "It is in your album now");
+            t.money = m_garage.career() ? 150 : 0, t.xp = 150, t.colour = 0xFFC93C;
+            m_ui.toast(t);
+            m_audio.cue(Cue::Level);
+        }
     m_ui.message(savePicture(path) ? tr("Φωτογραφία: ", "Photo: ") + path : tr("Η φωτογραφία δεν αποθηκεύτηκε", "The photo could not be saved"), 4);
 }
 
@@ -671,6 +687,12 @@ void Game::sound(float dt) {
             AudioScene::Other o;
             o.number = number++, o.speed = h.speed, o.top = h.top, o.cylinders = h.cylinders, o.hard = m_missions.closedRoad();
             add(h.position, h.velocity, o, 0.8f);
+        }
+        number = 0x20000001u;
+        for (const PoliceSystem::Heard& h : m_police.heard()) {
+            AudioScene::Other o;
+            o.number = number++, o.speed = h.speed, o.top = 62, o.cylinders = 4, o.hard = h.siren, o.siren = h.siren;
+            add(h.position, h.velocity, o, 0.25f);
         }
         for (const auto& [id, r] : m_remotes) { // other players
             const online::Remote* q = m_online.client.find(id);
@@ -874,6 +896,8 @@ void Game::frame() {
     for (const auto& [id, r] : m_remotes)
         if (r.there && !r.first) m_moving.push_back(r.shown);
     showCars();
+    showActivities(m_state == State::Paused ? 0.0f : dt);
+    prizes();
     if (m_state == State::Menu || (m_state == State::Paused && m_ui.page() == UIManager::Page::Car)) menuCamera(dt);
     else if (m_state == State::Shop) shopCamera(dt);
     else if (m_state == State::Paused && m_foot.outside()) (void)0;
@@ -918,6 +942,9 @@ void Game::frame() {
         UiContext c{m_settings, m_progress, m_vehicle, m_weather, m_controls, m_mapView, m_worldMap, m_device, m_garage, m_missions, m_navigation, m_map, m_online};
         m_mapView.marks.clear();
         for (const OnlinePlay::Tag& t : m_online.tags) m_mapView.marks.push_back({t.place, t.colour});
+        activityMarks();
+        c.log = &m_log, c.finds = &m_finds, c.skill = &m_skill, c.police = &m_police;
+        c.flash = m_flash, m_flash = std::max(m_flash - dt, 0.0f);
         c.shown = m_shown;
         c.m4 = !other();
         c.shop = m_shopKind;
@@ -956,6 +983,7 @@ void Game::frame() {
     const size_t rooms = m_input.lamps.size() - outside;
     fillStands(origin);
     neonLamps(origin);
+    policeLamps(origin);
     m_traffic.collectLamps(m_moving, m_input.camera.position, origin, m_input.lamps);
     float town = saturate(float(m_input.lamps.size() - rooms) / 130.0f);
     m_input.town = m_cut ? town : damp(m_input.town, town, 1.5f, dt);
@@ -1090,6 +1118,7 @@ bool Game::placeOnRoad(double x, double z, float heading, bool keepDirection) {
         heading = keepDirection ? along : along + heading;
     }
     seatAgain();
+    jumped();
     m_vehicle.reset({x, 0, z}, wrapAngle(heading));
     m_vehicle.heard.clear();
     m_audio.moved();
@@ -1129,6 +1158,7 @@ bool Game::savePicture(const std::string& path) {
 }
 
 void Game::registerCommands() {
+    activityCommands();
     m_script.add("camera", [this](const Script::Arguments& a) { // x z height yaw pitch [field of view]
         double x = Script::real(a, 0), z = Script::real(a, 1);
         loadWorldAround({x, 0, z});
@@ -1592,7 +1622,13 @@ void Game::registerCommands() {
         log::info("%s after %.1f minutes of driving", there ? "arrived" : "NOT there", m_travelTime / 60);
     });
     m_script.add("jump", [this](const Script::Arguments&) { // tests: to the end of the way
-        if (const Route* r = m_navigation.route()) go(r->end.x, r->end.z, 0, false);
+        if (const Route* r = m_navigation.route()) {
+            const float all = r->length;
+            const DVec3 end{r->end.x, 0, r->end.z};
+            if (m_missions.closedRoad()) loadWorldAround(end), placeOnRoad(end.x, end.z, 0, true); // the others go on
+            else go(end.x, end.z, 0, false);
+            m_navigation.jump(all - 6);
+        }
     });
     m_script.add("quit", [this](const Script::Arguments&) { m_quit = true; });
 }

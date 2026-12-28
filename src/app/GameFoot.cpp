@@ -244,7 +244,8 @@ void Game::onFoot(float dt) {
     m_footPrompt.clear();
     m_footProgress = -1;
     // In the car one key is enough to get out; beside a pump it calls the man of the station
-    if (!out && !m_footMenu && m_foot.stage() == OnFoot::Stage::Seated && !m_missions.closedRoad() && !(m_station < 9 && m_vehicle.fuel < 0.99f)) {
+    if (!m_footMenu && !out && m_foot.stage() == OnFoot::Stage::Seated && (m_state == State::Driving || m_policeTest) && barnPrompt()) {
+    } else if (!out && !m_footMenu && m_foot.stage() == OnFoot::Stage::Seated && !m_missions.closedRoad() && !(m_station < 9 && m_vehicle.fuel < 0.99f)) {
         if (speed < 0.6f && m_state == State::Driving) m_footPrompt = tr("Βγες από το αυτοκίνητο", "Get out");
         if (idle && !chose && pressed(Action::Use)) leaveCar(0);
     }
@@ -253,7 +254,9 @@ void Game::onFoot(float dt) {
         const CarPlaces c = carPlaces();
         DVec3 at;
         float heading;
-        if (!m_repair.active() && !m_footMenu && placePrompt(dt)) {
+        if (!m_repair.active() && !m_footMenu && m_foot.walking() && barnPrompt()) {
+            // a forgotten car
+        } else if (!m_repair.active() && !m_footMenu && placePrompt(dt)) {
             // a dealer, a workshop or a petrol pump
         } else if (repairSpot(at, heading)) {
             const RepairStep& s = m_repair.step();
@@ -297,6 +300,7 @@ void Game::endRepair() {
     if (kind == RoadsideRepair::Kind::Engine) d.mendEngine();
     if (kind == RoadsideRepair::Kind::Water) d.mendRadiator(), m_vehicle.heat = std::min(m_vehicle.heat, 0.4f);
     if (kind == RoadsideRepair::Kind::Fuel) m_vehicle.fuel = std::min(m_vehicle.fuel + 5 / m_vehicle.tank(), 1.0f), m_garage.active().fuel = m_vehicle.fuel;
+    m_log.add(Stat::Repairs);
     m_garage.pay(RoadsideRepair::price(kind), tr("Επισκευή στον δρόμο", "Repair beside the road"));
     m_shown.damage = d;
     m_garage.active().damage = d;

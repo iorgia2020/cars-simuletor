@@ -30,6 +30,7 @@ public:
     bool keys(const std::string& text, Action a, const std::string& waiting);
     bool text(const std::string& text, std::string& v, size_t most, const std::string& hint); // written with the keys; true: it has changed
     void line(const std::string& text, const std::string& value, Colour colour); // two texts
+    void progress(const std::string& text, const std::string& value, float share, Colour colour = {0.23f, 0.63f, 1, 1}); // two texts with a line below them
     void bar(const std::string& text, float v, float lo, float hi);              // only shows a value
 
     bool back() const { return m_back; }

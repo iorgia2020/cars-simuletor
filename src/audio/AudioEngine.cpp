@@ -35,7 +35,8 @@ static void ALC_APIENTRY deviceEvent(ALCenum type, ALCenum kind, ALCdevice*, ALC
 }
 
 bool AudioEngine::start(const std::string& folder, bool film, std::string& error) {
-    if (!m_car.load(folder, error) || !m_world.load(folder, error) || !m_cue[0].load(folder + "menu_move.wav", error) || !m_cue[1].load(folder + "menu_accept.wav", error) || !m_cue[2].load(folder + "menu_back.wav", error))
+    if (!m_car.load(folder, error) || !m_world.load(folder, error) || !m_cue[0].load(folder + "menu_move.wav", error) || !m_cue[1].load(folder + "menu_accept.wav", error) || !m_cue[2].load(folder + "menu_back.wav", error) ||
+        !m_cue[3].load(folder + "menu_coin.wav", error) || !m_cue[4].load(folder + "menu_level.wav", error))
         return false;
     if (!m_otherClips.load(folder, error)) return false;
     for (int k = 0; k < AudioScene::kOthers; k++) m_other[k].init(m_car.engine(), m_otherClips, k);
@@ -212,7 +213,7 @@ void AudioEngine::mix() {
         switch (e.kind) {
             case Event::Play: {
                 Voice& q = m_cueVoice[m_nextCue = (m_nextCue + 1) % 3];
-                q.start(m_cue[std::clamp(e.number, 0, 2)]);
+                q.start(m_cue[std::clamp(e.number, 0, 4)]);
                 q.level(0.5f);
                 break;
             }

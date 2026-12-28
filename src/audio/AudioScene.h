@@ -63,7 +63,7 @@ struct AudioScene {
         float speed = 0, closing = 0; // m/s; how fast it comes nearer
         float top = 50;          // m/s
         int cylinders = 4;       // 0: electric
-        bool hard = false, horn = false; // hard: in a race
+        bool hard = false, horn = false, siren = false; // hard: in a race
     } other[kOthers];
     SoundVolumes volume;
 };

@@ -5,13 +5,13 @@
 struct PlaceDraw { // must match Places::Push
     float3 offset;
     float sine, cosine, lift, liftBefore, lamps; // lift: metres; lamps: share of their light
-    uint sign, mode, murals, spare1; // mode: 0 building, 1 thing in a hand, 2 hose
+    uint sign, mode, murals, spare1; // mode: 0 building, 1 thing in a hand, 2 hose, 3 thing that moves: sine, liftBefore, cosine are its way since the last picture
     float4 turn; // 1: quaternion; 2: other end of the hose from the first one, how far it hangs down
 };
 ConstantBuffer<PlaceDraw> draw : register(b0);
 
 // must match NAMES in tools/build_places.py
-enum { kPlaster, kTiles, kConcrete, kPanel, kDark, kSteel, kWood, kGlass, kLamp, kBlue, kRed, kRubber, kLeather, kSign, kYellow, kCloth, kCeiling, kPlant, kLine, kScreen, kChrome, kBrick, kOil, kCard, kWhite };
+enum { kPlaster, kTiles, kConcrete, kPanel, kDark, kSteel, kWood, kGlass, kLamp, kBlue, kRed, kRubber, kLeather, kSign, kYellow, kCloth, kCeiling, kPlant, kLine, kScreen, kChrome, kBrick, kOil, kCard, kWhite, kGold, kBlueLamp, kRedLamp, kCheck, kOrange };
 static const float3 kLampLight = float3(1.0, 0.93, 0.84) * 230; // of the stored light
 static const float3 kLampLook = float3(1.0, 0.95, 0.88) * 16;
 
@@ -42,7 +42,7 @@ void body(VertexIn i, out float3 p, out float3 n) { // place without the lift
     if (draw.mode == 0) {
         p = placed(i.position) + draw.offset;
         n = placed(n);
-    } else if (draw.mode == 1) {
+    } else if (draw.mode == 1 || draw.mode == 3) {
         p = turned(i.position) + draw.offset;
         n = turned(n);
     } else { // hangs in a bow between two points
@@ -59,19 +59,20 @@ PlacePixel vs(VertexIn i) {
     o.own = i.position;
     o.ownNormal = octDecode(i.normal);
     o.normal = n;
-    o.world = p + float3(0, draw.lift, 0);
+    if (draw.mode == 3) o.world = p;
+    else o.world = p + float3(0, draw.lift, 0);
     o.light = i.colour.rb * i.colour.rb * float2(1, 1.0 / 30);
     o.material = uint(i.colour.g * 255 + 0.5);
     o.uv = i.uv0;
     o.position = mul(vViewProj, float4(o.world, 1));
     o.now = mul(fViewProjPlain, float4(o.world, 1));
-    o.before = mul(vPrevViewProj, float4(p + float3(0, draw.liftBefore, 0), 1));
+    o.before = mul(vPrevViewProj, float4(draw.mode == 3 ? p - float3(draw.sine, draw.liftBefore, draw.cosine) : p + float3(0, draw.liftBefore, 0), 1));
     return o;
 }
 float4 vsShadow(VertexIn i) : SV_Position {
     float3 p, n;
     body(i, p, n);
-    return mul(vViewProj, float4(p + float3(0, draw.lift, 0), 1));
+    return mul(vViewProj, float4(p + float3(0, draw.mode == 3 ? 0 : draw.lift, 0), 1));
 }
 
 float joint(float at, float size, float width, float pixel) { // 1 on the line between two plates
@@ -100,6 +101,10 @@ float3 plainColour(uint m) {
         case kBrick: return float3(0.52, 0.50, 0.45);
         case kOil: return float3(0.085, 0.088, 0.088);
         case kCard: return float3(0.42, 0.30, 0.17);
+        case kGold: return float3(0.95, 0.60, 0.16);
+        case kBlueLamp: return float3(0.010, 0.045, 0.55);
+        case kRedLamp: return float3(0.55, 0.012, 0.010);
+        case kOrange: return float3(0.80, 0.20, 0.010);
         default: return float3(0.76, 0.76, 0.75);
     }
 }
@@ -198,6 +203,20 @@ GBuffer ps(PlacePixel i) {
         float scratch = smoothstep(0.72, 0.8, pattern(q, 0.43).g) * smoothstep(0.55, 0.7, pattern(q, 2.1).r);
         s.albedo = lerp(s.albedo, s.albedo * 0.55 + 0.05, scratch * (m == kWhite ? 0.2 : 0.6));
         s.roughness = m == kWhite ? 0.22 : 0.36 + 0.3 * scratch;
+    } else if (m == kGold) {
+        s.metal = 1;
+        s.roughness = 0.20;
+    } else if (m == kCheck) {
+        float2 c = floor(i.uv * float2(8, 6));
+        s.albedo = frac((c.x + c.y) * 0.5) > 0.25 ? 0.74 : 0.02;
+        s.roughness = 0.8;
+        if (dot(n, fCamera - i.world) < 0) s.normal = -n;
+        s.translucency = 0.4;
+    } else if (m == kOrange) {
+        s.roughness = 0.8;
+        s.albedo = abs(i.uv.y - 0.5) < 0.13 ? float3(0.75, 0.75, 0.74) : s.albedo;
+        if (dot(n, fCamera - i.world) < 0) s.normal = -n;
+        s.translucency = 0.4;
     } else if (m == kDark) {
         s.roughness = 0.38;
     } else if (m == kRubber) {
@@ -226,6 +245,8 @@ GBuffer ps(PlacePixel i) {
     }
     s.emission = s.albedo * (1 - s.metal * 0.7) * i.light.y * kLampLight * draw.lamps;
     if (m == kLamp) s.emission = kLampLook * draw.lamps, s.albedo = 0.8;
+    if (m == kGold) s.emission += s.albedo * (0.10 + 0.9 * saturate(1 - fNight));
+    if (m == kBlueLamp || m == kRedLamp) s.emission = s.albedo * 900 * draw.lamps, s.roughness = 0.15;
     if (m == kScreen) s.emission += s.albedo * 0.9, s.albedo *= 0.05;
     if (m == kSign && i.own.y > 4.6) s.emission += s.albedo * fNight * 0.35; // the name of the shop is lit at night
     s.roughness = filteredRoughness(s.normal, s.roughness);

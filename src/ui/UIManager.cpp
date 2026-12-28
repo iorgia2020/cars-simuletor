@@ -155,6 +155,7 @@ void UIManager::pausePage(UiContext& c) {
     if (busy && m_menu.large(tr("Ακύρωση δουλειάς", "Cancel the job"))) send(Event::CancelJob);
     if (m_menu.large(tr("Επιστροφή στον δρόμο", "Back to the road"))) send(Event::Reset);
     if (m_menu.large(tr("Χάρτης", "Map"))) to(Page::Map);
+    if (m_menu.large(tr("Πράγματα να κάνεις", "Things to do"))) to(Page::Todo);
     if (!busy) { // a job is finished with the car it was begun with
         if (m_menu.large(tr("Δουλειές και αγώνες", "Work and races"))) {
             if (c.missions.offers().empty()) send(Event::Look);
@@ -286,6 +287,7 @@ void UIManager::page(UiContext& c, float dt) {
             ViewSettings& v = t.view;
             m_menu.choice(tr("Όργανα στην εικόνα", "Instruments on the picture"), v.instruments, {tr("Ποτέ", "Never"), tr("Έξω από το αυτοκίνητο", "Outside the car"), tr("Πάντα", "Always")});
             m_menu.toggle(tr("Χάρτης στη γωνία", "Map in the corner"), v.map, off, on);
+            m_menu.toggle(tr("Στόχοι του κεφαλαίου", "Goals of the chapter"), v.goals, off, on);
             m_menu.toggle(tr("Εικόνες ανά δευτερόλεπτο", "Frames per second"), v.counter, off, on);
             m_menu.toggle(tr("Ανάλυση φυσικής", "Physics analysis"), v.analysis, off, on);
             int miles = v.miles;
@@ -320,6 +322,7 @@ void UIManager::page(UiContext& c, float dt) {
             m_menu.toggle(tr("Βοήθεια στο τιμόνι", "Steering help"), d.steeringHelp, off, on);
             m_menu.slider(tr("Κίνηση στους δρόμους", "Traffic"), d.traffic, 0, 1, 0.05f, percent);
             if (c.online.on()) m_menu.note(tr("Online δεν υπάρχουν αυτοκίνητα του υπολογιστή, μόνο παίκτες.", "Online there are no computer cars, only players."));
+            m_menu.toggle(tr("Η αστυνομία σε κυνηγάει όταν τρέχεις πολύ", "The police follow you when you go much too fast"), d.police, off, on);
             m_menu.toggle(tr("Σύντομα μακρινά ταξίδια (έως 10 λεπτά)", "Short long-distance trips (10 minutes at most)"), d.shortTrips, off, on);
             m_menu.toggle(tr("Όπισθεν με το φρένο", "Reverse with the brake pedal"), d.keySelector, off, on);
             m_menu.note(tr("Η βοήθεια στο τιμόνι δουλεύει με πληκτρολόγιο και χειριστήριο, ποτέ με τιμονιέρα.", "The steering help works with keys and a gamepad, never with a steering wheel."));
@@ -413,6 +416,15 @@ void UIManager::page(UiContext& c, float dt) {
             if (m_menu.button(tr("Όχι, μένω", "No, stay"), " ")) m_next = Page::None;
             break;
         }
+        case Page::Todo:
+        case Page::Sights:
+        case Page::RoadSpots:
+        case Page::Barns:
+        case Page::Legends:
+        case Page::Achievements:
+        case Page::Businesses:
+        case Page::Week:
+        case Page::Statistics: activityPage(c, x, y, w, bottom); break;
         case Page::None: break;
         default: careerPage(c, x, y, w, bottom);
     }
@@ -577,6 +589,7 @@ void UIManager::frame(UiContext& c, float dt) {
 
     if (m_page == Page::None) {
         if (!c.foot.outside) instruments(c, dt), analysis(c, dt);
+        activityHud(c, dt);
         if (c.online.on() || c.online.busy()) online(c, dt);
         foot(c);
     } else {

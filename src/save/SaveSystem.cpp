@@ -1,4 +1,6 @@
 #include "save/SaveSystem.h"
+#include "activities/Discoveries.h"
+#include "activities/DriverLog.h"
 #include "core/Files.h"
 #include "core/Log.h"
 
@@ -52,11 +54,13 @@ template <class F> void otherFields(Settings& s, F&& f) {
     f("driving", "steering_help", s.driving.steeringHelp, false, true);
     f("driving", "computer_cars", s.driving.traffic, 0.0f, 1.0f);
     f("driving", "short_trips", s.driving.shortTrips, false, true);
+    f("driving", "police", s.driving.police, false, true);
     f("driving", "key_selector", s.driving.keySelector, false, true);
     f("view", "instruments", s.view.instruments, 0, 2);
     f("view", "map", s.view.map, false, true);
     f("view", "counter", s.view.counter, false, true);
     f("view", "analysis", s.view.analysis, false, true);
+    f("view", "goals", s.view.goals, false, true);
     f("view", "miles", s.view.miles, false, true);
     f("view", "fov", s.view.fov, 40.0f, 90.0f);
     f("view", "head_movement", s.view.headMovement, 0.0f, 1.5f);
@@ -127,16 +131,18 @@ void SaveSystem::loadProgress(Progress& p) {
 namespace {
 std::string garageFile(bool career) { return files::saveFolder() + (career ? "career.ini" : "free.ini"); }
 } // namespace
-bool SaveSystem::loadGarage(int mode, GarageSystem& g) {
+bool SaveSystem::loadGarage(int mode, GarageSystem& g, DriverLog& log, Discoveries& finds) {
     Ini f;
     if (mode < 1 || !f.load(garageFile(mode == 1))) return false;
     g.load(f);
+    log.load(f), finds.load(f);
     return g.mode() != GarageSystem::Mode::None;
 }
-void SaveSystem::saveGarage(const GarageSystem& g) {
+void SaveSystem::saveGarage(const GarageSystem& g, const DriverLog& log, const Discoveries& finds) {
     if (g.mode() == GarageSystem::Mode::None) return;
     Ini f;
     g.save(f);
+    log.save(f), finds.save(f);
     if (!f.save(garageFile(g.career()))) log::error("the garage could not be saved in %s", files::saveFolder().c_str());
 }
 

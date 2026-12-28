@@ -1,4 +1,6 @@
 // The main page with its tabs and tiles, the map page and the collection of cars
+#include "activities/Discoveries.h"
+#include "activities/DriverLog.h"
 #include "core/Log.h"
 #include "ui/Language.h"
 #include "ui/UIManager.h"
@@ -8,7 +10,7 @@ namespace gcs {
 using namespace look;
 
 namespace {
-enum class Icon { Drive, People, Work, Map, Pin, Road, Clock, Garage, Car, Rim, Grid, Coin, Screen, Speaker, Pad, Gauge, Camera, Sliders, Info, Power };
+enum class Icon { Drive, People, Work, Map, Pin, Road, Clock, Garage, Car, Rim, Grid, Coin, Screen, Speaker, Pad, Gauge, Camera, Sliders, Info, Power, Star };
 
 // Drawn with lines, so that they are sharp at every size. r: half of the size
 void icon(UiDraw& d, Icon k, float x, float y, float r, Colour c) {
@@ -80,6 +82,14 @@ void icon(UiDraw& d, Icon k, float x, float y, float r, Colour c) {
             disc(-0.35f, -0.6f, 0.2f), disc(0.4f, 0, 0.2f), disc(-0.05f, 0.6f, 0.2f);
             break;
         case Icon::Info: ring(0, 0, 0.92f, 0, full), disc(0, -0.42f, 0.11f), line(0, -0.1f, 0, 0.5f); break;
+        case Icon::Star:
+            for (int i = 0; i < 10; i++) {
+                auto p = [&](int k, float& a, float& b) { const float w = float(k) * kPi / 5, q = k & 1 ? 0.42f : 0.98f; a = std::sin(w) * q, b = -std::cos(w) * q + 0.06f; };
+                float a, b, e, f;
+                p(i, a, b), p(i + 1, e, f);
+                line(a, b, e, f);
+            }
+            break;
         case Icon::Power: ring(0, 0.06f, 0.85f, 0.6f, full - 0.6f), line(0, -0.95f, 0, -0.05f); break;
     }
 }
@@ -137,6 +147,7 @@ void UIManager::mainPage(UiContext& c, float dt) {
                              if (c.missions.offers().empty()) send(Event::Look);
                              to(Page::Work);
                          }});
+        tiles.push_back({Icon::Star, tr("Πράγματα να κάνεις", "Things to do"), tr("επίπεδο ", "level ") + std::to_string(c.log->level()), open_(Page::Todo)});
         tiles.push_back({Icon::Map, tr("Χάρτης", "Map"), tr("όλη η Ελλάδα", "all of Greece"), open_(Page::Map)});
         tiles.push_back({Icon::Pin, tr("Πλοήγηση GPS", "GPS navigation"), c.navigation.active() ? c.navigation.name() : tr("διάλεξε προορισμό", "choose where to go"), open_(Page::Navigation)});
         tiles.push_back({Icon::Road, tr("Ταξίδι", "Travel"), format("%zu ", startPlaces().size()) + tr("μέρη για αρχή", "places to start"), open_(Page::Places)});
@@ -255,6 +266,46 @@ void UIManager::mapPage(UiContext& c, float dt) {
         }
     }
 
+    // Things to do
+    struct Found {
+        std::string name;
+        double x = 0, z = 0;
+        float least;
+    } thing{"", 0, 0, 17 * s};
+    auto show = [&](double x, double z, uint32_t colour, float size, const std::string& name) {
+        const Vec2 q = c.world.toPixel(x, z);
+        if (std::fabs(q.x) > middle.x || std::fabs(q.y) > middle.y) return;
+        m_draw.disc(middle.x + q.x, middle.y + q.y, size + 2 * s, Colour::hex(0x05080D)), m_draw.disc(middle.x + q.x, middle.y + q.y, size, Colour::hex(colour));
+        if (const float d = std::hypot(q.x - m_cursor.x, q.y - m_cursor.y); d < thing.least) thing = {name, x, z, d};
+    };
+    const float zoomed = c.world.metres();
+    for (const Spot& q : c.finds->spots()) {
+        if (zoomed > (q.kind == SpotKind::Coin ? 9 : 45)) continue;
+        if (q.kind == SpotKind::Coin && c.finds->found(q.id)) continue;
+        const int stars = c.finds->record(q.id).stars;
+        const std::string have = stars ? "  ·  " + std::to_string(stars) + tr(" αστέρια", " stars") : "";
+        if (q.kind == SpotKind::Coin) show(q.x, q.z, 0xFFC93C, 4 * s, tr("Χρυσή δραχμή", "Golden drachma"));
+        else if (q.kind == SpotKind::Trap) show(q.x, q.z, 0xB47BFF, 6 * s, tr("Κάμερα ταχύτητας", "Speed camera") + have);
+        else if (q.kind == SpotKind::Speed) show(q.x, q.z, 0xFF8A2A, 6 * s, tr("Ζώνη ταχύτητας", "Speed zone") + have);
+        else show(q.x, q.z, 0xFF5FA8, 6 * s, tr("Ζώνη ντριφτ", "Drift zone") + have);
+    }
+    for (size_t i = 0; i < barnFinds().size(); i++) {
+        const BarnFind& b = barnFinds()[i];
+        if (c.finds->barnFound(i) || zoomed > 60) continue;
+        const Vec2 q = c.world.toPixel(b.x, b.z);
+        if (std::fabs(q.x) < middle.x && std::fabs(q.y) < middle.y) m_draw.ring(middle.x + q.x, middle.y + q.y, std::max(2600 / zoomed, 14 * s), 2.5f * s, 0, 2 * kPi, Colour::hex(0xC9854A, 0.9f));
+    }
+    for (size_t i = 0; i < sights().size(); i++)
+        if (c.file.covers(sights()[i].x, sights()[i].z)) show(sights()[i].x, sights()[i].z, c.finds->sightSeen(i) ? 0x36D06A : 0xFFE27A, 7 * s, tr(sights()[i].greek, sights()[i].english));
+    if (zoomed < 45) {
+        float lx = 100 * s;
+        const std::pair<uint32_t, std::string> list[] = {{0xFFE27A, tr("αξιοθέατο", "sight")}, {0xB47BFF, tr("κάμερα", "camera")}, {0xFF8A2A, tr("ζώνη ταχύτητας", "speed zone")}, {0xFF5FA8, tr("ζώνη ντριφτ", "drift zone")}, {0xC9854A, tr("ξεχασμένο αμάξι κάπου εδώ", "a forgotten car around here")}};
+        for (const auto& [k, text] : list) {
+            m_draw.disc(lx, m_h - 184 * s, 7 * s, Colour::hex(k));
+            lx += 18 * s + m_draw.text(Font::Text, 18 * s, lx + 16 * s, m_h - 193 * s, text, kSoft) + 26 * s;
+        }
+    }
+
     for (const OnlinePlay::Tag& t : c.online.tags) { // the other players
         const Vec2 q = c.world.toPixel(t.place.x, t.place.z);
         if (std::fabs(q.x) > middle.x || std::fabs(q.y) > middle.y) continue;
@@ -267,9 +318,10 @@ void UIManager::mapPage(UiContext& c, float dt) {
     const Place* place = c.world.placeAt(m_cursor.x, m_cursor.y, 34 * s);
     DVec3 at = c.world.toWorld(m_cursor.x, m_cursor.y);
     if (venue) place = nullptr, at = {venue->x + std::sin(venue->yaw) * 14, 0, venue->z + std::cos(venue->yaw) * 14};
+    if (!thing.name.empty() && !venue) place = nullptr, at = {thing.x, 0, thing.z};
     if (place) at = {place->x, 0, place->z};
     const std::string shop = !venue ? "" : (venue->kind == 1 ? tr("Αντιπροσωπεία αυτοκινήτων", "Car dealer") : tr("Συνεργείο", "Workshop"));
-    const Vec2 p = middle + (venue ? c.world.toPixel(venue->x, venue->z) : place ? c.world.toPixel(place->x, place->z) : m_cursor);
+    const Vec2 p = middle + (venue ? c.world.toPixel(venue->x, venue->z) : place ? c.world.toPixel(place->x, place->z) : !thing.name.empty() ? c.world.toPixel(thing.x, thing.z) : m_cursor);
     m_draw.ring(p.x, p.y, 15 * s, 3 * s, 0, 2 * kPi, kAccent);
     m_draw.line(p.x - 26 * s, p.y, p.x - 18 * s, p.y, 2.5f * s, kWhite), m_draw.line(p.x + 18 * s, p.y, p.x + 26 * s, p.y, 2.5f * s, kWhite);
     m_draw.line(p.x, p.y - 26 * s, p.x, p.y - 18 * s, 2.5f * s, kWhite), m_draw.line(p.x, p.y + 18 * s, p.x, p.y + 26 * s, 2.5f * s, kWhite);
@@ -282,7 +334,7 @@ void UIManager::mapPage(UiContext& c, float dt) {
             message(tr("Αυτό το μέρος δεν υπάρχει σε αυτή την έκδοση του χάρτη", "This place is not in this edition of the map"));
         } else {
             target = at;
-            targetName = venue ? shop : place ? place->title(Language::now) : tr("σημείο στον χάρτη", "a point on the map");
+            targetName = venue ? shop : place ? place->title(Language::now) : !thing.name.empty() ? thing.name : tr("σημείο στον χάρτη", "a point on the map");
             send(Event::Navigate);
         }
         send(Event::Accepted);
@@ -293,7 +345,7 @@ void UIManager::mapPage(UiContext& c, float dt) {
     m_draw.fill(0, 0, m_w, 210 * s, top, top, clear, clear);
     m_draw.fill(0, m_h - 170 * s, m_w, 170 * s, clear, clear, top, top);
     title(tr("Χάρτης", "Map"));
-    const std::string name = venue ? shop : place ? place->title(Language::now) : tr("Σημείο στον χάρτη", "Point on the map");
+    const std::string name = venue ? shop : place ? place->title(Language::now) : !thing.name.empty() ? thing.name : tr("Σημείο στον χάρτη", "Point on the map");
     const std::string text = (way < 1000 ? format("%.0f m", way) : format("%.1f km", way / 1000)) + tr(" σε ευθεία", " as the crow flies");
     const std::string what = busy ? tr("Τελείωσε πρώτα τη δουλειά σου", "Finish your job first") : tr("Enter ή κλικ: GPS μέχρι εδώ", "Enter or click: GPS to here");
     const float w = std::max({m_draw.width(Font::Head, 34 * s, name), m_draw.width(Font::Text, 19 * s, text), m_draw.width(Font::Text, 19 * s, what)}) + 60 * s, x = m_w - w - 90 * s, y = m_h - 262 * s;

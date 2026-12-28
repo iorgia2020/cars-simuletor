@@ -6,5 +6,6 @@ namespace gcs {
 int testPhysics();
 int testCars(int part);    // every car of the dealership: starts, drives, brakes, turns, reaches its published figures
 int testEconomy(); // buying, selling, fuel, repairs, challenges, saving
+int testActivities(); // levels, prizes, points for the driving, businesses, saving
 int testSound();   // the sound of other cars
 } // namespace gcs

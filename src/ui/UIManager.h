@@ -13,9 +13,15 @@
 #include "vehicle/CarRenderer.h"
 #include "weather/WeatherSystem.h"
 
+#include <deque>
+
 namespace gcs {
 
 class AssetManager;
+class DriverLog;
+class Discoveries;
+class SkillChain;
+class PoliceSystem;
 
 struct StartPlace {
     const char *greek, *english, *text, *textEnglish;
@@ -60,16 +66,22 @@ struct UiContext { // what the pages show and change
     FootView foot;
     bool inside = false; // the driver's view
     uint32_t renderWidth = 0, renderHeight = 0;
+    DriverLog* log = nullptr; // things to do: these four are always there
+    Discoveries* finds = nullptr;
+    const SkillChain* skill = nullptr;
+    const PoliceSystem* police = nullptr;
+    float flash = 0; // of a speed camera
 };
 
 class UIManager {
 public:
     enum class Page { None, Main, Pause, Places, Car, World, Settings, Graphics, View, Sound, Driving, Controls, Keys, Wheel, Credits, Quit,
-                      Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer, Tune, Collection, Map, Workshop, Ecu, Online, Player };
+                      Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer, Tune, Collection, Map, Workshop, Ecu, Online, Player,
+                      Todo, Sights, RoadSpots, Barns, Legends, Achievements, Businesses, Week, Statistics };
     enum class Side { Free, Front, Flank, Wheel, Rear, Cabin }; // from where the car is seen while its parts are chosen
     enum class Event { Drive, Resume, Place, MainMenu, Reset, Quit, Screen, Graphics, Weather, Moved, Accepted, Back,
                        Career, Free, NewCareer, Traded, Look, Job, CancelJob, Navigate, StopNavigation,
-                       Bought, RepairHere, TyresHere, ToDealer, ToWorkshop, ToFuel, Saved };
+                       Bought, RepairHere, TyresHere, ToDealer, ToWorkshop, ToFuel, Saved, Legend };
 
     void init(Device& device, GraphicsPipeline& pipelines);
     void pictures(AssetManager& assets); // of the parts, for the workshop
@@ -94,6 +106,17 @@ public:
     void shopOffer(const CarCatalogue& cars, const std::string& id); // the car that is looked at first
     CarLook look;                       // the car that is looked at in the menu; no id: the active one
     void result(const MissionSystem::Result& r) { m_result = r, m_resultTime = 7; }
+    struct Toast { // something good has happened
+        std::string head, title, text;
+        double money = 0, xp = 0;
+        int stars = 0;
+        bool showStars = false;
+        uint32_t colour = 0x3AA0FF;
+        float seconds = 4.5f;
+    };
+    void toast(const Toast& t) { if (m_toasts.size() < 12) m_toasts.push_back(t); } // one after the other
+    void gain(const std::string& what, double xp, double money); // small, beside the level
+    void noToasts() { m_toasts.clear(), m_gains.clear(), m_toastTime = 0, m_levelShown = 0; }
     bool speaking() const { return m_messageTime > 0 || m_resultTime > 0; }
     void message(const std::string& text, float seconds = 3);
     void help(float seconds) { m_help = seconds; } // the most important keys
@@ -133,6 +156,20 @@ private:
     void balance(UiContext& c);
     void carPanel(const CarOffer& o, const CarOffer* other);
     void work(UiContext& c, float dt); // over the driving picture: task, next turn, end of the way
+    // ActivityPages.cpp
+    void activityPage(UiContext& c, float x, float y, float w, float bottom);
+    void activityHud(UiContext& c, float dt);
+    void stars(float x, float y, float size, int have, float a);
+    void goTo(double x, double z, const std::string& name) { target = {x, 0, z}, targetName = name, send(Event::Navigate); }
+    std::deque<Toast> m_toasts;
+    float m_toastTime = 0, m_xpShown = 0, m_goalsShown = 0;
+    int m_levelShown = 0;
+    struct Gain {
+        std::string text;
+        double xp, money;
+        float age;
+    };
+    std::vector<Gain> m_gains;
     // TunePage.cpp: cards with pictures, the basket, the payment
     void tunePage(UiContext& c, float dt);
     bool tuneBack();

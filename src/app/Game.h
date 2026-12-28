@@ -1,6 +1,10 @@
 // The program: starts everything, runs the main loop, stops everything.
 // A player sees the loading picture, the main menu, then drives. With a script (tests, pictures) nothing starts by itself.
 #pragma once
+#include "activities/Discoveries.h"
+#include "activities/DriverLog.h"
+#include "activities/PoliceSystem.h"
+#include "activities/SkillChain.h"
 #include "app/OnlinePlay.h"
 #include "app/Options.h"
 #include "app/Script.h"
@@ -104,6 +108,32 @@ private:
     CarDamage::Body body() const;
     void crash(Vec3 place, Vec3 across, Vec3 way, float speed); // in the car: dents, parts that come off
     void career(float dt);                  // while driving
+    // GameActivities.cpp: levels, things to find, points for the driving, the police
+    void activities(float dt);
+    void prizes();
+    void showActivities(float dt);
+    void policeLamps(DVec3 origin);
+    void activityMarks();
+    void activityCommands();
+    void workDone(const MissionSystem::Result& r);
+    bool barnPrompt();
+    void jumped();
+    DriverLog m_log;
+    Discoveries m_finds;
+    SkillChain m_skill;
+    PoliceSystem m_police;
+    DrivingNow m_now;
+    struct BarnCar {
+        uint32_t body = 0; // number + 1
+        MovingCar shown;
+    };
+    std::vector<BarnCar> m_barnCars;
+    std::vector<DVec3> m_beaconsBefore;
+    DVec3 m_countedPlace, m_shine;
+    float m_steady = 0, m_turnTime = 0, m_shineTime = 0, m_flash = 0;
+    int m_barn = -1; // the forgotten car beside the player
+    size_t m_dailyPaid = 0;
+    bool m_dailyKnown = false, m_policeTest = false;
     bool other() const { return m_model >= 0; }
     bool opens(CarPiece piece) const; // has the car such a door, hood or boot that opens
     CarSeat seat() const;

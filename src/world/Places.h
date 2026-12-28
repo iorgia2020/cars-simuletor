@@ -49,6 +49,15 @@ public:
     // Petrol pump: the nozzle in a hand and its hose, for this frame
     void nozzle(DVec3 place, Quat rotation, DVec3 pump);
     void noNozzle() { m_tools.clear(); }
+    enum class Thing { Coin, Camera, GateSpeed, GateDrift, Bar, BarLeft, BarRight, Count }; // must match THINGS in tools/build_places.py
+    struct Shown {
+        Thing thing;
+        DVec3 place;
+        Quat rotation;
+        float light = 0; // of its lamps, 0..1
+        Vec3 step;       // its way since the last picture
+    };
+    std::vector<Shown> things; // of this frame
 
     // The car lift of a workshop, 0 down .. 1 up
     static constexpr float kLift = 1.65f;
@@ -92,7 +101,8 @@ private:
     };
     std::vector<Tool> m_tools;
     std::unique_ptr<Model> m_toolSource;
-    MeshRange m_nozzle, m_hose;
+    MeshRange m_nozzle, m_hose, m_thing[size_t(Thing::Count)];
+    std::unique_ptr<Model> m_thingSource;
 };
 
 } // namespace gcs

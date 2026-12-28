@@ -242,13 +242,25 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             else if (jobs.empty()) m_menu.note(tr("Δεν βρέθηκαν δουλειές εδώ κοντά.", "No work was found near here."));
             for (size_t i = 0; i < jobs.size(); i++) {
                 const Job& j = jobs[i];
-                std::string kind = j.kind == JobKind::Parcel ? tr("Δέμα: ", "Parcel: ") : (j.kind == JobKind::Passenger ? tr("Επιβάτες: ", "Passengers: ") : "");
-                if (m_menu.button(kind + j.cargo, wayText(j.route->length) + (g.career() ? "   ·   " + euro(j.pay) : ""))) {
+                std::string kind;
+                switch (j.kind) {
+                    case JobKind::Parcel: kind = tr("Δέμα: ", "Parcel: "); break;
+                    case JobKind::Passenger: kind = tr("Επιβάτες: ", "Passengers: "); break;
+                    case JobKind::Urgent: kind = tr("Επείγον: ", "Emergency: "); break;
+                    case JobKind::Fragile: kind = tr("Εύθραυστο: ", "Fragile: "); break;
+                    default: break;
+                }
+                if (m_menu.button(kind + j.cargo, wayText(j.length()) + (g.career() ? "   ·   " + euro(j.pay) : ""))) {
                     place = int(i);
                     send(Event::Job);
                 }
                 std::string note = j.from + "  →  " + j.to;
-                if (j.rivals) note += ".  " + std::to_string(j.rivals) + (j.rivals == 1 ? tr(" αντίπαλος", " rival") : tr(" αντίπαλοι", " rivals")) + tr(", κλειστός δρόμος. 2ος 60 %, τελευταίος 20 %", ", closed road. 2nd 60 %, last 20 %");
+                if (j.kind == JobKind::Cup) note = tr("Τρεις αγώνες με τους ίδιους ", "Three races against the same ") + std::to_string(j.rivals) + tr(" αντιπάλους, 10 – 7 – 5 – 3 – 2 βαθμοί. Ξεκινάει από ", " rivals, 10 – 7 – 5 – 3 – 2 points. It starts at ") + j.from;
+                else if (j.rivals) note += ".  " + std::to_string(j.rivals) + (j.rivals == 1 ? tr(" αντίπαλος", " rival") : tr(" αντίπαλοι", " rivals")) + tr(", κλειστός δρόμος. 2ος 60 %, τελευταίος 20 %", ", closed road. 2nd 60 %, last 20 %");
+                else if (j.kind == JobKind::Food) note = tr("Τρεις στάσεις, προλαβαίνεις ζεστά μέχρι ", "Three stops, still hot until ") + clockText(j.express) + ".  " + note;
+                else if (j.kind == JobKind::Urgent) note += tr(".  Έχεις μόνο ", ".  You only have ") + clockText(j.express);
+                else if (j.kind == JobKind::Fragile) note += tr(".  Απαλά: κάθε απότομο φρένο και στροφή χαλάει το φορτίο", ".  Gently: every hard stop or bend spoils the load");
+                else if (j.kind == JobKind::Taxi) note = tr("Από ", "From ") + j.from + tr(", τρεις πελάτες ο ένας μετά τον άλλο. Ήρεμα, για φιλοδώρημα", ", three customers one after the other. Calmly, for a tip");
                 else if (j.kind == JobKind::Race) note += tr(".  Χρυσό ", ".  Gold ") + clockText(j.gold) + tr(", ασημένιο ", ", silver ") + clockText(j.silver) + tr(", χάλκινο ", ", bronze ") + clockText(j.bronze);
                 m_menu.note(note);
             }
@@ -270,7 +282,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             }
             m_menu.heading(tr("ΠΡΟΚΛΗΣΕΙΣ ΤΗΣ ΗΜΕΡΑΣ", "CHALLENGES OF TODAY"));
             for (const DailyChallenge& q : g.challenges()) {
-                m_menu.bar(q.text() + "   +" + euro(q.reward) + (q.paid ? tr("   έγινε", "   done") : ""), q.done, 0, q.goal);
+                m_menu.progress(q.text(), q.paid ? tr("έγινε", "done") : "+" + euro(q.reward), q.done / std::max(q.goal, 0.01f), q.paid ? kGreen : kAccent);
             }
             m_menu.gap(10);
             m_menu.heading(tr("ΚΙΝΗΣΕΙΣ", "STATEMENT"));
@@ -351,8 +363,10 @@ void UIManager::work(UiContext& c, float dt) {
             const Job& j = m.job();
             if (!j.rivals) k = m.time() < j.gold ? kAmber : (m.time() < j.silver ? kWhite : (m.time() < j.bronze ? Colour::hex(0xD08B55) : kSoft));
         } else if (m.phase() == Phase::Under) {
-            right = m.job().kind == JobKind::Passenger ? format("%.0f %%", double(m.comfort() * 100)) : clockText(m.time());
-            float good = m.job().kind == JobKind::Passenger ? m.comfort() : m.state();
+            const JobKind kind = m.job().kind;
+            const bool people = kind == JobKind::Passenger || kind == JobKind::Taxi, clock = kind == JobKind::Food || kind == JobKind::Urgent;
+            right = people ? format("%.0f %%", double(m.comfort() * 100)) : (kind == JobKind::Fragile ? format("%.0f %%", double(m.state() * 100)) : (clock ? (m.timeLeft() < 0 ? "-" : "") + clockText(std::fabs(m.timeLeft())) : clockText(m.time())));
+            float good = people ? m.comfort() : (clock ? saturate(m.timeLeft() / (m.job().express * 0.25f)) : m.state());
             k = good > 0.7f ? kWhite : (good > 0.4f ? kAmber : kRed);
         }
         if (!right.empty()) m_draw.digits(Font::Head, 34 * s, x + w - 26 * s, y + 22 * s, right, k, Align::Right);

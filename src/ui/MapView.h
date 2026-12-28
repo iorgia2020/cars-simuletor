@@ -26,8 +26,9 @@ public:
     struct Mark {
         DVec3 at;
         Vec3 colour;
+        float size = 1;
     };
-    std::vector<Mark> marks; // other players
+    std::vector<Mark> marks; // other players, things to do
 
 private:
     struct Road {

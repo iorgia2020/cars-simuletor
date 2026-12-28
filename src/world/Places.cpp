@@ -35,6 +35,7 @@ void Places::init(Device& device, GraphicsPipeline& pipelines, AssetManager& ass
         }
     }
     m_toolSource = std::make_unique<Model>(AssetManager::model("places/nozzle"));
+    m_thingSource = std::make_unique<Model>(AssetManager::model("places/things"));
     PipelineDesc d;
     d.vs = "place_vs", d.ps = "place_ps";
     d.targets = Renderer::surfaceFormats();
@@ -75,6 +76,14 @@ void Places::upload(GeometryPool& geometry) {
         for (const ModelPart& p : m.parts)
             if (p.indexCount) (p.name == "lift" ? m_hose : m_nozzle) = geometry.add(&m.vertices[p.firstVertex], p.vertexCount, &m.indices[p.firstIndex], p.indexCount);
         m_toolSource.reset();
+    }
+    if (m_thingSource) {
+        const Model& m = *m_thingSource;
+        static const char* const names[size_t(Thing::Count)] = {"coin", "camera", "gate_speed", "gate_drift", "bar", "bar_left", "bar_right"};
+        for (const ModelPart& p : m.parts)
+            for (size_t k = 0; k < std::size(names); k++)
+                if (p.name == names[k]) m_thing[k] = geometry.add(&m.vertices[p.firstVertex], p.vertexCount, &m.indices[p.firstIndex], p.indexCount);
+        m_thingSource.reset();
     }
 }
 
@@ -143,9 +152,24 @@ void Places::each(DVec3 origin, const Frustum& frustum, bool glass, GeometryPool
 }
 
 void Places::draw(Pass pass, const ViewConstants& view, DVec3 origin, GeometryPool& geometry) const {
-    if (m_near.empty() && m_tools.empty()) return;
+    if (m_near.empty() && m_tools.empty() && (things.empty() || pass == Pass::Environment)) return;
     m_pipelines->use(m_solid[int(pass)]);
-    each(origin, Frustum::from(view.viewProj), false, geometry);
+    const Frustum frustum = Frustum::from(view.viewProj);
+    each(origin, frustum, false, geometry);
+    for (const Shown& t : things) {
+        const MeshRange& mesh = m_thing[size_t(t.thing)];
+        const Vec3 at = t.place - origin;
+        if (pass == Pass::Environment || !mesh || !frustum.sphere(at + Vec3{0, 2, 0}, 3)) continue;
+        Push p;
+        p.offset = at;
+        p.sign = m_sign->srv, p.spare[0] = m_murals->srv;
+        p.mode = 3;
+        p.turn = {t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w};
+        p.lamps = t.light;
+        p.sine = t.step.x, p.liftBefore = t.step.y, p.cosine = t.step.z;
+        m_device->push(&p, sizeof p);
+        geometry.draw(mesh);
+    }
     for (const Tool& t : m_tools) {
         Push p;
         p.offset = t.place - origin;

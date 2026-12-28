@@ -172,7 +172,7 @@ void MapView::draw(UiDraw& d, float x, float y, float w, float h, DVec3 car, flo
     for (const Mark& m : marks) {
         const Vec2 q = place({float(m.at.x - m_now->x), float(m.at.z - m_now->z)});
         if (q.x < x - 6 || q.x > x + w + 6 || q.y < y - 6 || q.y > y + h + 6) continue;
-        d.disc(q.x, q.y, arrow * 0.78f, Colour::hex(0x05080D).fade(alpha)), d.disc(q.x, q.y, arrow * 0.58f, Colour{m.colour.x, m.colour.y, m.colour.z, alpha});
+        d.disc(q.x, q.y, arrow * 0.78f * m.size, Colour::hex(0x05080D).fade(alpha)), d.disc(q.x, q.y, arrow * 0.58f * m.size, Colour{m.colour.x, m.colour.y, m.colour.z, alpha});
     }
     // The car
     Vec2 c = centre;

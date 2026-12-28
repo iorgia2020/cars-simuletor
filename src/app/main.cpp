@@ -25,7 +25,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     if (options.test) {
         const std::string& only = options.testPart; // one part, or all of them
         auto wanted = [&](const char* name) { return only.empty() || only == name; };
-        int failed = (wanted("economy") ? testEconomy() : 0) + (wanted("sound") ? testSound() : 0) + (wanted("physics") ? testPhysics() : 0) + (wanted("cars") ? testCars(1) : 0) + (wanted("parts") ? testCars(2) : 0);
+        int failed = (wanted("economy") ? testEconomy() + testActivities() : 0) + (wanted("sound") ? testSound() : 0) + (wanted("physics") ? testPhysics() : 0) + (wanted("cars") ? testCars(1) : 0) + (wanted("parts") ? testCars(2) : 0);
         log::close();
         return failed;
     }

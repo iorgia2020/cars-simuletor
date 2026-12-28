@@ -13,7 +13,11 @@ public:
     static constexpr int kMost = 5;
     void init(WorldManager& world, const CarCatalogue& cars) { m_world = &world, m_cars = &cars; }
     // They stand in front of the player, who starts last. pace: 0-100 km/h of the player's car in s
-    void line(const MapFile& map, const Route& way, int count, const std::string& playersCar, float pace, uint32_t seed, PhysicsWorld& physics);
+    struct Champion { // one driver with a name and a car of its own
+        std::string name, car; // car: id
+        float skill = 0.8f, tuned = 1; // tuned: its 0-100 km/h against that of a car from the factory
+    };
+    void line(const MapFile& map, const Route& way, int count, const std::string& playersCar, float pace, uint32_t seed, PhysicsWorld& physics, const Champion* champion = nullptr);
     void go() { m_running = true; }
     void end() { m_running = false; } // they slow down and stop
     void clear();

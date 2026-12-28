@@ -1,6 +1,6 @@
 """Buildings that can be entered: the car dealer and the workshop, with everything that stands inside, and the light of the sky and of the lamps
 on every corner. Middle of the building at 0, floor at 0.03, +z looks to the road. Writes game/data/places/<name>.gcm and the pictures of the signs.
-usage: build_places.py [rays]"""
+usage: build_places.py [rays | things]"""
 import os
 import struct
 import sys
@@ -15,8 +15,8 @@ import raytrace
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 OUT = os.path.join(ROOT, 'game', 'data', 'places')
 # must match kPlace in shaders/place.hlsl; the number is the reflected share of light for the light calculation
-NAMES = ['PLASTER', 'TILES', 'CONCRETE', 'PANEL', 'DARK', 'STEEL', 'WOOD', 'GLASS', 'LAMP', 'BLUE', 'RED', 'RUBBER', 'LEATHER', 'SIGN', 'YELLOW', 'CLOTH', 'CEILING', 'PLANT', 'LINE', 'SCREEN', 'CHROME', 'BRICK', 'OIL', 'CARD', 'WHITE']
-SHARE = [0.72, 0.55, 0.38, 0.70, 0.06, 0.45, 0.32, 0.0, 0.8, 0.12, 0.15, 0.03, 0.04, 0.4, 0.5, 0.18, 0.80, 0.12, 0.7, 0.05, 0.6, 0.30, 0.05, 0.35, 0.78]
+NAMES = ['PLASTER', 'TILES', 'CONCRETE', 'PANEL', 'DARK', 'STEEL', 'WOOD', 'GLASS', 'LAMP', 'BLUE', 'RED', 'RUBBER', 'LEATHER', 'SIGN', 'YELLOW', 'CLOTH', 'CEILING', 'PLANT', 'LINE', 'SCREEN', 'CHROME', 'BRICK', 'OIL', 'CARD', 'WHITE', 'GOLD', 'BLUELAMP', 'REDLAMP', 'CHECK', 'ORANGE']
+SHARE = [0.72, 0.55, 0.38, 0.70, 0.06, 0.45, 0.32, 0.0, 0.8, 0.12, 0.15, 0.03, 0.04, 0.4, 0.5, 0.18, 0.80, 0.12, 0.7, 0.05, 0.6, 0.30, 0.05, 0.35, 0.78, 0.6, 0.1, 0.1, 0.4, 0.3]
 M = {n: i for i, n in enumerate(NAMES)}
 CELLS = {'cars': (0, 0, 1024, 192), 'service': (0, 192, 1024, 384), 'oil': (0, 384, 341, 896), 'brakes': (341, 384, 682, 896), 'offer': (682, 384, 1024, 896), 'prices': (1024, 0, 1536, 512), 'exit': (1536, 0, 2048, 192), 'calendar': (1536, 192, 1792, 512), 'permit': (1792, 192, 2048, 512),
          'tools': (1024, 512, 2048, 1024), 'open': (0, 896, 512, 1024), 'screen': (512, 896, 1024, 1024)}
@@ -634,7 +634,7 @@ def light(P, N, mat, rays):
     return es[inv].reshape(-1, 3), ea[inv].reshape(-1, 3)
 
 
-def save(name, P, marks, rays, baked=True):
+def save(name, P, marks, rays, baked=True, names=('body', 'lift')):
     p, n, m, u = np.concatenate(P.p), np.concatenate(P.n), np.concatenate(P.m), np.concatenate(P.u)
     n = n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-9)
     flat = ~u.reshape(len(u), -1).any(1) & (m % 64 != M['GLASS'])
@@ -660,7 +660,7 @@ def save(name, P, marks, rays, baked=True):
             v, i = np.unique(c, return_inverse=True)
             i = i.reshape(-1, 3)
             i = i[(i[:, 0] != i[:, 1]) & (i[:, 1] != i[:, 2]) & (i[:, 0] != i[:, 2])]
-            records.append(struct.pack('<48s48s4I3f3f4f', (('body', 'lift')[part] + ('_glass' if glass else '')).encode(), b'', ni, i.size, nv, len(v), *v['p'].min(0), *v['p'].max(0), 0, 0, 0, 0))
+            records.append(struct.pack('<48s48s4I3f3f4f', (names[part] + ('_glass' if glass else '')).encode(), b'', ni, i.size, nv, len(v), *v['p'].min(0), *v['p'].max(0), 0, 0, 0, 0))
             vb.append(v.tobytes())
             ib.append(i.astype('<u4').tobytes())
             nv, ni = nv + len(v), ni + i.size
@@ -690,6 +690,57 @@ def nozzle():
             q = [(i / n, j), ((i + 1) / n, j), ((i + 1) / n, j + 1), (i / n, j + 1)]
             v = [(t, np.cos(a * 2 * np.pi / k), np.sin(a * 2 * np.pi / k)) for t, a in q]
             P.tri([[v[0], v[2], v[1]], [v[0], v[3], v[2]]], [[(0, a[1], a[2]) for a in (v[0], v[2], v[1])], [(0, a[1], a[2]) for a in (v[0], v[3], v[2])]], 'RUBBER', part=1)
+    return P, {}
+
+
+THINGS = ('coin', 'camera', 'gate_speed', 'gate_drift', 'bar', 'bar_left', 'bar_right')  # must match enum class Thing in src/world/Places.h
+
+
+def things():
+    """Small things of the activities. Ground at 0, a gate stands beside the road and looks to +z."""
+    P = Place()
+    # a golden drachma: stands upright, its middle at 0
+    flat = mk.turn((1, 0, 0), 90)
+    P.lathe([(0.001, -0.026), (0.36, -0.026), (0.37, -0.045), (0.415, -0.045), (0.43, -0.03), (0.43, 0.03), (0.415, 0.045), (0.37, 0.045), (0.36, 0.026), (0.001, 0.026)], 'GOLD', sides=56, rot=flat, part=0)
+    for z in (-1, 1):  # an owl in a few round forms, as on the old coins
+        for x, y, r, h in ((0, -0.06, 0.15, 0.020), (0, 0.13, 0.115, 0.026), (-0.045, 0.14, 0.036, 0.036), (0.045, 0.14, 0.036, 0.036)):
+            P.lathe([(0.001, 0), (r, 0), (r * 0.94, h * 0.55), (r * 0.6, h), (0.001, h * 1.1)], 'GOLD', (x * z, y, 0.026 * z), 28, mk.turn((1, 0, 0), 90 * z), 0)
+        for k in range(26):
+            a = k * 2 * np.pi / 26
+            P.lathe([(0.001, 0), (0.011, 0), (0.007, 0.010), (0.001, 0.012)], 'GOLD', (0.335 * np.cos(a), 0.335 * np.sin(a), 0.026 * z), 8, mk.turn((1, 0, 0), 90 * z), 0)
+        for s in (-1, 1):
+            P.box((-0.05, -0.012, 0), (0.05, 0.012, 0.018 * z), 'GOLD', 0.004, part=0, rot=mk.turn((0, 0, 1), 70 * s), at=(0.10 * s, -0.06, 0.026 * z))
+    # a speed camera on its post
+    P.tube([(0, 0, 0), (0, 2.75, 0)], 0.062, 'STEEL', 18, part=1)
+    P.box((-0.15, 0, -0.15), (0.15, 0.03, 0.15), 'STEEL', 0.008, part=1)
+    P.box((-0.24, 2.55, -0.19), (0.24, 3.30, 0.19), 'WHITE', 0.03, part=1)
+    P.box((-0.27, 3.29, -0.24), (0.27, 3.33, 0.26), 'DARK', 0.012, part=1)
+    for z in (-1, 1):
+        for y, r in ((3.10, 0.085), (2.80, 0.060)):
+            P.lathe([(0.001, 0), (r + 0.02, 0), (r + 0.02, 0.03), (r, 0.04), (r, 0.012), (0.001, 0.012)], 'DARK', (0, y, 0.19 * z), 28, mk.turn((1, 0, 0), 90 * z), 1)
+            P.lathe([(0.001, 0.012), (r * 0.9, 0.012), (r * 0.6, 0.026), (0.001, 0.032)], 'CHROME', (0, y, 0.19 * z), 28, mk.turn((1, 0, 0), 90 * z), 1)
+        P.box((-0.20, 2.585, 0.19 * z), (0.20, 2.66, 0.195 * z), 'YELLOW', 0.0, part=1)
+    # gates of a stretch: a post with a flag that stands in the wind
+    for part, cloth in ((2, 'CHECK'), (3, 'ORANGE')):
+        P.lathe([(0.001, 0), (0.24, 0), (0.24, 0.05), (0.08, 0.10), (0.05, 0.16), (0.001, 0.16)], 'DARK', sides=28, part=part)
+        P.tube([(0, 0.1, 0), (0, 4.3, 0)], 0.030, 'WHITE', 14, part=part)
+        P.lathe([(0.001, -0.05), (0.04, -0.03), (0.05, 0), (0.04, 0.03), (0.001, 0.05)], 'GOLD', (0, 4.33, 0), 16, part=part)
+        n, k = 24, 10
+        f = lambda i, j: (0.03 + 1.45 * i / n, 4.2 - 1.05 * j / k - 0.10 * (i / n) ** 2, 0.13 * np.sin(i / n * 8.5 + j / k * 0.9) * (i / n) ** 0.7)
+        for i in range(n):
+            for j in range(k):
+                q = [np.array(f(a, b)) for a, b in ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))]
+                m = np.cross(q[1] - q[0], q[3] - q[0])
+                m /= np.linalg.norm(m)
+                t = [(a / n, b / k) for a, b in ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))]
+                P.tri([[q[0], q[1], q[2]], [q[0], q[2], q[3]]], m, cloth, [[t[0], t[1], t[2]], [t[0], t[2], t[3]]], part)
+    # lights on the roof of a police car, its middle on the roof at 0, x to the right
+    P.box((-0.56, 0.035, -0.12), (0.56, 0.065, 0.12), 'DARK', 0.012, part=4)
+    for x in (-0.42, 0.42):
+        P.box((x - 0.03, 0, -0.06), (x + 0.03, 0.045, 0.06), 'DARK', 0.008, part=4)
+    P.box((-0.09, 0.06, -0.11), (0.09, 0.145, 0.11), 'WHITE', 0.02, part=4)
+    P.box((-0.55, 0.062, -0.115), (-0.095, 0.150, 0.115), 'BLUELAMP', 0.03, part=5)
+    P.box((0.095, 0.062, -0.115), (0.55, 0.150, 0.115), 'BLUELAMP', 0.03, part=6)
     return P, {}
 
 
@@ -755,10 +806,16 @@ def pictures():
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['things']:
+        P, marks = things()
+        save('things', P, marks, 0, False, THINGS)
+        sys.exit()
     rays = int(sys.argv[1]) if len(sys.argv) > 1 else 192
     pictures()
     P, marks = nozzle()
     save('nozzle', P, marks, rays, False)
+    P, marks = things()
+    save('things', P, marks, 0, False, THINGS)
     for name, make in (('dealer', dealer), ('workshop', workshop)):
         P, marks = make()
         save(name, P, marks, rays)

@@ -25,7 +25,7 @@ void RivalSystem::clear() {
     m_index = 0;
 }
 
-void RivalSystem::line(const MapFile& map, const Route& way, int count, const std::string& playersCar, float pace, uint32_t seed, PhysicsWorld& physics) {
+void RivalSystem::line(const MapFile& map, const Route& way, int count, const std::string& playersCar, float pace, uint32_t seed, PhysicsWorld& physics, const Champion* champion) {
     clear();
     m_physics = &physics;
     if (way.points.size() < 2) return;
@@ -105,6 +105,10 @@ void RivalSystem::line(const MapFile& map, const Route& way, int count, const st
     for (const CarOffer& o : m_cars->all())
         if (!o.model.empty() && o.id != playersCar) list.push_back(&o);
     std::sort(list.begin(), list.end(), [&](const CarOffer* a, const CarOffer* b) { return std::fabs(std::log(a->t100 / pace)) < std::fabs(std::log(b->t100 / pace)); });
+    if (champion) {
+        list.assign(1, &m_cars->get(champion->car));
+        count = 1;
+    }
     const auto& models = m_world->carModels();
     const uint32_t first = random.next() % uint32_t(std::size(kNames));
     count = std::clamp(count, 1, std::min(kMost, int(list.size())));
@@ -112,7 +116,7 @@ void RivalSystem::line(const MapFile& map, const Route& way, int count, const st
         const CarOffer& o = *list[size_t(i)];
         Rival r;
         const auto& name = kNames[(first + uint32_t(i) * 5) % std::size(kNames)];
-        r.name = tr(name[0], name[1]);
+        r.name = champion ? champion->name : tr(name[0], name[1]);
         r.car = o.title;
         r.cylinders = o.electric ? 0 : o.cylinders;
         bool known = false;
@@ -123,12 +127,12 @@ void RivalSystem::line(const MapFile& map, const Route& way, int count, const st
         const auto& paints = streetPaints();
         r.paint = paints[random.next() % uint32_t(paints.size())].colour;
         // Their cars are tuned a little towards the player's, so that it is a race
-        const float skill = count > 1 ? float(count - 1 - i) / float(count - 1) : 0.6f; // 1 the best
-        const float hundred = std::exp(lerp(std::log(o.t100), std::log(pace), 0.6f)) * lerp(1.10f, 0.98f, skill);
+        const float skill = champion ? 1.0f : count > 1 ? float(count - 1 - i) / float(count - 1) : 0.6f; // 1 the best
+        const float hundred = std::exp(lerp(std::log(o.t100), std::log(pace), champion ? 0.0f : 0.6f)) * (champion ? champion->tuned : lerp(1.10f, 0.98f, skill));
         r.power = 27.8f * 27.8f / (2 * hundred * 0.86f);
         r.pull = std::min(27.8f / hundred * 1.7f, 8.0f);
         r.top = o.top / 3.6f * std::min(std::sqrt(o.t100 / hundred), 1.2f);
-        r.courage = lerp(5.4f, 8.0f, skill) * random.range(0.97f, 1.03f);
+        r.courage = champion ? lerp(5.5f, 9.2f, champion->skill) : lerp(5.4f, 8.0f, skill) * random.range(0.97f, 1.03f);
         r.brakes = lerp(5.5f, 7.5f, skill);
         r.base = m.rear.z - m.front.z, r.half = (m.hi.z - m.lo.z) * 0.5f, r.wide = m.hi.x, r.radius = m.radius;
         r.speeds.resize(n);
@@ -137,7 +141,7 @@ void RivalSystem::line(const MapFile& map, const Route& way, int count, const st
         float ideal = 0;
         for (float v : r.speeds) ideal += kStep / std::max(v * 0.92f, 2.0f);
         const float careful = clamp(ideal / (way.time * lerp(0.82f, 0.63f, skill) * std::pow(clamp(pace / 7.5f, 0.5f, 2), 0.12f)), 0.45f, 1);
-        for (float& v : r.speeds) v *= careful;
+        for (float& v : r.speeds) v *= champion ? lerp(0.62f, 0.93f, champion->skill) : careful;
         for (size_t k = n - 1; k-- > 0;) r.speeds[k] = std::min(r.speeds[k], std::sqrt(sqr(r.speeds[k + 1]) + 2 * r.brakes * kStep));
         r.s = r.start = 9.0f + float(i) * 8.0f;
         r.side = clamp((i & 1 ? 1.0f : -1.0f) * 1.7f, m_line[5].left, m_line[5].right);

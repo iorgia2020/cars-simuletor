@@ -103,6 +103,12 @@ bool GarageSystem::buy(const std::string& id, int paint) {
     m_active = int(m_owned.size()) - 1;
     return true;
 }
+bool GarageSystem::gift(const std::string& id, int paint, float condition) {
+    if (!m_cars->has(id) || !career()) return false;
+    const CarOffer& o = m_cars->get(id);
+    m_owned.push_back({id, paint, 0, o.usedKilometres(), o.usedKilometres(), condition < 0.9f ? 0.12f : 1.0f, clamp(condition, 0.05f, 1)});
+    return true;
+}
 double GarageSystem::value(const OwnedCar& c) const {
     const CarOffer& o = m_cars->get(c.id);
     double driven = std::max(c.kilometres - c.bought, 0.0);

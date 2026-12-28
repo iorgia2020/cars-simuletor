@@ -28,6 +28,7 @@ private:
     uint32_t m_number = 0;
     Vec3 m_place{0, 0, 1000};
     float m_gain = 0, m_speed = 0, m_push = 0, m_rpm = 800, m_in = 0, m_start = 0, m_clutch = 0, m_tone = 1;
+    float m_sirenTime = 0, m_sirenPhase = 0, m_sirenLevel = 0, m_sirenTone = 660;
     int m_gear = 0;
     bool m_honks = false;
 };

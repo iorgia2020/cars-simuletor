@@ -14,7 +14,7 @@ struct ALCcontext;
 
 namespace gcs {
 
-enum class Cue { Move, Accept, Back }; // sounds of the menu
+enum class Cue { Move, Accept, Back, Coin, Level }; // sounds of the menu
 
 class AudioEngine {
 public:
@@ -90,7 +90,7 @@ private:
     WorldSound m_world;
     OtherSound::Clips m_otherClips;
     OtherSound m_other[AudioScene::kOthers];
-    Clip m_cue[3];
+    Clip m_cue[5];
     Voice m_cueVoice[3];
     int m_nextCue = 0;
     float m_volume = 0;

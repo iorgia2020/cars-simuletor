@@ -113,6 +113,20 @@ void OtherSound::render(float* out, int n, const AudioScene& s, const AudioScene
     m_honks = honks;
     m_hornVoice.add(road, n, 0.004f);
 
+    // ---- siren of the police: two tones, from a horn loudspeaker
+    const float loudSiren = same && c.siren ? 1.0f : 0.0f;
+    if (loudSiren > 0 || m_sirenLevel > 1e-3f)
+        for (int i = 0; i < n; i++) {
+            m_sirenLevel += (loudSiren - m_sirenLevel) * 0.0008f;
+            m_sirenTime += 1 / kSoundRate;
+            if (m_sirenTime > 1.1f) m_sirenTime -= 1.1f;
+            m_sirenTone += ((m_sirenTime < 0.55f ? 466.0f : 622.0f) - m_sirenTone) * 0.0012f;
+            m_sirenPhase += m_sirenTone * m_tone / kSoundRate;
+            m_sirenPhase -= std::floor(m_sirenPhase);
+            const float a = m_sirenPhase * 2 * kPi;
+            road[i] += (std::sin(a) + 0.42f * std::sin(3 * a) + 0.24f * std::sin(5 * a) + 0.16f * std::sin(2 * a) + 0.10f * std::sin(7 * a)) * 0.30f * m_sirenLevel;
+        }
+
     // ---- the air takes the high tones away, the cabin most of the rest
     m_in += ((s.inside ? 1.0f : 0.0f) - m_in) * std::min(seconds / 0.04f, 1.0f);
     m_air.set(17000 / (1 + length(m_place) / 55), 0.6f);

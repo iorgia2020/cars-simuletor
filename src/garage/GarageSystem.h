@@ -73,6 +73,7 @@ public:
     void use(int index) { m_active = std::clamp(index, 0, int(m_owned.size()) - 1); }
     bool owns(const std::string& id) const;
     bool buy(const std::string& id, int paint); // becomes the active car; false: not enough money
+    bool gift(const std::string& id, int paint, float condition); // stands in the garage from now on; false: there is no such car
     double value(const OwnedCar& c) const;      // what the dealer pays
     bool sell(int index);                       // never the last one
 

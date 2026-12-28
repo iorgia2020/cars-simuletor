@@ -290,6 +290,7 @@ bool Game::startAttendant() {
 
 void Game::endFuel() {
     if (m_fuel.litres > 0.01f) {
+        m_log.add(Stat::Refuels);
         const double price = double(m_fuel.litres) * litrePrice();
         m_garage.pay(price, m_catalogue.get(m_shown.id).electric ? tr("Φόρτιση", "Charging") : tr("Καύσιμα", "Fuel"));
         m_ui.message(amount(m_fuel.litres) + (m_catalogue.get(m_shown.id).electric ? " kWh" : tr(" λίτρα", " litres")) + (m_garage.career() ? "   ·   -" + amount(float(price)) + " €" : ""), 4);

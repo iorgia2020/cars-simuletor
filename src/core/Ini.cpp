@@ -1,6 +1,7 @@
 #include "core/Ini.h"
 #include "core/Files.h"
 #include "core/Log.h"
+#include <cmath>
 #include <cstdlib>
 #include <sstream>
 
@@ -66,7 +67,13 @@ float Ini::number(const std::string& section, const std::string& name, float oth
     float f = strtof(v->c_str(), &end);
     return end == v->c_str() || f != f ? otherwise : f;
 }
-int Ini::integer(const std::string& section, const std::string& name, int otherwise) const { return int(number(section, name, float(otherwise))); }
+int Ini::integer(const std::string& section, const std::string& name, int otherwise) const { // not through a float: that has only 24 bits, a date needs more
+    const std::string* v = find(section, name);
+    if (!v) return otherwise;
+    char* end = nullptr;
+    const double d = std::strtod(v->c_str(), &end);
+    return end == v->c_str() || !(std::fabs(d) < 2147483647.0) ? otherwise : int(d);
+}
 bool Ini::flag(const std::string& section, const std::string& name, bool otherwise) const { return number(section, name, otherwise ? 1.0f : 0.0f) != 0; }
 std::vector<std::string> Ini::names(const std::string& section) const {
     std::vector<std::string> r;

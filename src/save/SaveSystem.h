@@ -21,7 +21,7 @@ struct SoundSettings {
 };
 struct ViewSettings {
     int instruments = 1; // on the picture: 0 never, 1 outside the car, 2 always
-    bool map = true, counter = false, miles = false, analysis = false;
+    bool map = true, counter = false, miles = false, analysis = false, goals = true; // goals: of the chapter, beside the picture
     float fov = 60, headMovement = 1;
     int camera = 0;
 };
@@ -46,14 +46,17 @@ struct Progress {
     int mode = 0; // 0 not chosen, 1 career, 2 free: each has its own cars and its own file
 };
 
+class DriverLog;
+class Discoveries;
+
 class SaveSystem {
 public:
     bool loadSettings(Settings& s, InputManager& input); // false: first start
     void saveSettings(const Settings& s, const InputManager& input);
     void loadProgress(Progress& p);
     void saveProgress(const Progress& p);
-    bool loadGarage(int mode, GarageSystem& g); // false: this way to play was never begun
-    void saveGarage(const GarageSystem& g);
+    bool loadGarage(int mode, GarageSystem& g, DriverLog& log, Discoveries& finds); // false: this way to play was never begun
+    void saveGarage(const GarageSystem& g, const DriverLog& log, const Discoveries& finds);
 
 private:
     Ini m_settings, m_progress;
