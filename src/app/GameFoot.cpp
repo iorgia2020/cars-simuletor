@@ -72,7 +72,9 @@ void Game::enterCar() {
 
 bool Game::opens(CarPiece piece) const {
     if (!other()) return m_detailed[std::max(CarCatalogue::detail(m_shown.id), 0)].canOpen(piece);
-    return m_world.carModels()[size_t(m_model)].opens() && (piece == CarPiece::DoorLeft || piece == CarPiece::DoorRight || piece == CarPiece::Hood);
+    const TrafficModel& t = m_world.carModels()[size_t(m_model)];
+    if (piece == CarPiece::Trunk) return t.boot();
+    return t.opens() && (piece == CarPiece::DoorLeft || piece == CarPiece::DoorRight || piece == CarPiece::Hood);
 }
 
 bool Game::inCabin() const { return m_cameraOnCar && m_view.inside() && !m_foot.outside(); }

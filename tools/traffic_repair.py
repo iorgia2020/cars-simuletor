@@ -269,7 +269,7 @@ def rear_lamps(parts, x0, x1, y0, y1):
 
 
 # height of the plates where the model has none or in the wrong place: front, rear
-PLATE = {'niro': (0.435, 0.665), 'tesla': (0.415, None), 'wrangler': (None, 0.545), 'beetle': (0.50, None)}
+PLATE = {'niro': (0.435, 0.515), 'tesla': (0.415, None), 'wrangler': (None, 0.545), 'beetle': (0.50, None)}
 
 
 def plate(car, parts, front):
@@ -309,7 +309,9 @@ def plate(car, parts, front):
             found = air, a, k
     _, a, k = found
     z = -6 * s + a * s
-    up = np.array([0, 1, k * s])
+    if car == 'wrangler' and not front:  # on the bumper of traffic_cabin.py
+        z, k = max(p[:, 2].max() for g, m, p, *_ in parts if m == 'paint') + .088, 0
+    up = np.array([0, 1.0, k * s])
     up /= np.linalg.norm(up)
     right = np.array([-1.0, 0, 0]) if front else np.array([1.0, 0, 0])  # as seen from outside
     out = np.cross(right, up)
@@ -373,7 +375,7 @@ def without_cabin(car, parts, seats=None, cloth=None):
                         del left[j]
                         break
                 else:
-                    if seats and (k == i).sum() > seats and box[0] > -.9 and box[2] > -.6 and box[4] > .85:
+                    if seats and (k == i).sum() > seats and box[0] > -.9 and box[2] > -.6 and box[4] > .85 and box[5] < 2.0:
                         cushion |= k == i
             if cushion.any():
                 out.append((g, cloth) + compact(p, n, uv, t[cushion]))

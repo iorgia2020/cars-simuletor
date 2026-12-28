@@ -23,9 +23,10 @@ struct TrafficModel { // one of the real cars on the streets
     float radius = 0.31f;   // of the wheels
     Vec3 lo, hi;            // bounds
     Vec3 eye;               // of the driver
-    float hinge[6] = {};    // how far out and where the front doors turn, the rear doors; height and place of the hinge of the hood. 0: it does not open
+    float hinge[10] = {};   // how far out and where the front doors turn, the rear doors; height and place of the hinge of the hood; of the boot: height or how far out, place, angle, 1: at the side. 0: it does not open
     bool opens() const { return hinge[1] != 0 || hinge[0] != 0; }
     bool rearDoors() const { return hinge[2] != 0; }
+    bool boot() const { return hinge[8] != 0; }
     Vec3 steer, axis;       // steering wheel: middle and direction of its shaft; axis 0: it does not turn
 };
 
@@ -38,7 +39,7 @@ struct MovingCar { // for the picture; made by the traffic
     float head = 0, tail = 0, brake = 0, left = 0, right = 0; // lamps, 0..1
     float travel[4] = {};  // of the wheels against the body, up
     float steering = 0;    // of the steering wheel, radians
-    float open[5] = {};    // doors front left, front right, rear left, rear right, hood; 0..1
+    float open[6] = {};    // doors front left, front right, rear left, rear right, hood, boot; 0..1
     bool onlyReflected = false; // another model of it stands in the picture itself
 };
 

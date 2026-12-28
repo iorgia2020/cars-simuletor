@@ -1,6 +1,7 @@
 """The download for playing: one zip with the game, everything smaller than in the repository. Models are packed with zstd, the largest pictures halved, long sounds packed
 to a quarter (tools/adpcm.py). The map is a part of Greece, so that the file stays below 400 MB.
 usage: build_download.py <area.map> <landmarks of that area.bin> [out.zip]"""
+import deflate
 import concurrent.futures as cf
 import os
 import struct
@@ -56,6 +57,23 @@ def packed(path):
         v['p'] = np.round(v['p'] * 16384) / 16384
         v['a'] = np.round(v['a'] * 8192) / 8192
     return zstandard.ZstdCompressor(compression_params=q).compress(bytes(b))
+
+
+class Tight:
+    """Packs like the zip of Windows, a few percent smaller (libdeflate)"""
+    def __init__(self):
+        self.parts = []
+
+    def compress(self, b):
+        self.parts.append(bytes(b))
+        return b''
+
+    def flush(self):
+        return bytes(deflate.deflate_compress(b''.join(self.parts), 12))
+
+
+first_way = zipfile._get_compressor
+zipfile._get_compressor = lambda how, level=None: Tight() if how == zipfile.ZIP_DEFLATED else first_way(how, level)
 
 
 def read_me():

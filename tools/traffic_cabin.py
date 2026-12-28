@@ -834,8 +834,9 @@ def build(car, parts, eye, wheels, wr, edges, doors=False):
     yy = lambda z: fy + .012 + (yt - .32 - fy) * S2(z, toe + .10, wz + .02)
     F_ = np.array([[(a * (room.side(np.maximum(yy(z), fy + .03), z) - .060), yy(z) + .10 * np.exp(-(a * 5.2) ** 4), z) for a in np.linspace(-1, 1, 25)] for z in zz])
     B.grid(F_, colour(st['carpet'], 95), (0, 1, .3, 0))
-    zz = np.linspace(zr + .10, back - .01, 6)
-    B.grid(np.array([[(a * (room.side(fy + .28, z) - .01), fy + .20, z) for a in (-1, -.5, 0, .5, 1)] for z in zz]), colour(st['carpet'], 95), (0, 1, 0, 0))  # boot
+    from traffic_lids import BOOT
+    zz, low = np.linspace(zr + .10, back - .01, 6), min(fy + .20, min(y for x, y in BOOT[car][0]) - .085)
+    B.grid(np.array([[(a * min(room.side(low + .08, z) - .01, .62 if z > back - .25 else 9), low, z) for a in (-1, -.5, 0, .5, 1)] for z in zz]), colour(st['carpet'], 95), (0, 1, 0, 0))  # boot
     zf_ = F_[:, 12, 2]
 
     def ground(x, z):
@@ -986,9 +987,10 @@ def build(car, parts, eye, wheels, wr, edges, doors=False):
             seat(B, ((k - (n - 1) / 2) * wide / n, hip[1] + .015, zr), wide / n * 1.03, tall_ * .92, st, lean=20, rest=n == 2 or k != 1, sport=.35)
         B.box(Face((0, fy + .12, zr - .22), (1, 0, 0), (0, 1, 0)), 0, 0, -.22, wide * .98, hip[1] - fy - .02, .44, 'c:1c1c1e:70:0', .01)
     if car not in ('wrangler', 'patrol'):  # cover above the boot
-        zs_ = np.linspace(zr + .20, back - .05, 5)
+        zs_ = np.linspace(zr + .20, back - {'tt': .42, 'beetle': .30, 'leon': .16}.get(car, .05), 5)
         y = room.sill(eye[2] + .8) - .035
-        g = np.array([[(a * (room.side(y - .03, z) - .02), y + .006 * (1 - abs(a)), z) for a in np.linspace(-1, 1, 9)] for z in zs_])
+        wide = [min(room.ray([.02, y + d, z], [1, 0, 0]) + .02 for d in (-.04, 0, .03)) - .03 for z in zs_]
+        g = np.array([[(a * min(room.side(y - .03, z) - .02, w_), y + .006 * (1 - abs(a)), z) for a in np.linspace(-1, 1, 9)] for z, w_ in zip(zs_, wide)])
         if zs_[-1] - zs_[0] > .08:
             B.grid(g, colour(st['carpet'], 95), (0, 1, 0, 0))
             B.grid(g - [0, .015, 0], colour(st['carpet'], 95), (0, -1, 0, 0))
@@ -1021,6 +1023,12 @@ def build(car, parts, eye, wheels, wr, edges, doors=False):
                 for k in (-1, 1):
                     B.key(f.on(0, 0, .017), k * .035, -.030, .022, .014, 'light')
 
+    if car == 'wrangler':  # rear bumper with its hooks, below the plate
+        back_ = max(p[:, 2].max() for g, m, p, *_ in parts if m == 'paint')
+        B.box(Face((0, .545, back_ - .02), (1, 0, 0), (0, 1, 0)), 0, 0, 0, 1.62, .135, .085, 'c:1b1b1c:60:0', .012)
+        for s in (-1, 1):
+            B.box(Face((s * .40, .50, back_ - .30), (1, 0, 0), (0, 1, 0)), 0, 0, 0, .09, .10, .30, 'c:161617:70:0', .006)
+            B.tube(smooth_line([(s * .62, .56, back_ + .06), (s * .62, .56, back_ + .11), (s * .62, .52, back_ + .13), (s * .62, .49, back_ + .10)], 12), .011, 'c:55575b:50:1', 10)
     # ------------------------------------------------ what one sees through the grille and beside the wheels
     black = 'c:0c0c0d:90:0'
     for e in (0, 1):
@@ -1044,7 +1052,8 @@ def build(car, parts, eye, wheels, wr, edges, doors=False):
         x = G[:, i, 0] = np.clip(x, *(np.array([-1, 1]) * (min(room.ray([.05, y, zg], [1, 0, 0]) for y in (.45, .55, .65)) + .02)))[()]
         G[0, i, 1], G[1, i, 1] = (fy - .02 if fy > .4 else .22), .40 + min(room.ray([x if abs(x) > .03 else .03, .40, zg], [0, 1, 0]), .40) - .02
     yb = fy - .05 if fy > .4 else min(fy - .03, .24)
-    B.grid(np.array([[(x, yb, z) for x in ((-.60, .60) if fy > .4 and car != 'etron' else (-.70, .70))] for z in (lo + .36, hi - .30)]), black, (0, -1, 0, 0))
+    q = (-.60, .60) if fy > .4 and car != 'etron' else (-.70, .70)
+    B.grid(np.array([[(x * k, yb, z) for x in q] for z, k in ((lo + .36, 1), (hi - .55, 1), (hi - .30, .80))]), black, (0, -1, 0, 0))
     out = []
     for (part, mat), m in B.mesh.items():
         p, n, c, u, k, t = m.arrays()

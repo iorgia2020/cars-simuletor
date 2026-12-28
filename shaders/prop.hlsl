@@ -47,7 +47,8 @@ struct Thing {
     float3 place;           // of its square
     float4 b0, b1, b2, state; // moving cars: rows of the last frame; turn of the wheels, steering, lamps, steering wheel
     float mine;                  // 1: the player's car
-    float4 doors, hinges, hood; // open 0..1: front left, front right, rear left, rear right; how far out and where the doors turn; hood: open, height, place
+    float4 doors, hinges, hood; // open 0..1: front left, front right, rear left, rear right; how far out and where the doors turn; hood: open, height, place, w: the boot is open
+    float4 boot; // its hinge: height or how far out, place, angle, 1: at the side
     float4 travel, centre, axis; // movement of the wheels against the body; the steering wheel
 };
 Thing loadThing(uint number) {
@@ -61,7 +62,7 @@ Thing loadThing(uint number) {
     t.place = asfloat(lists.Load3(prop.squares + (e >> 20) * 16));
     t.b0 = t.b1 = t.b2 = t.state = t.travel = t.centre = t.axis = 0;
     t.mine = 0;
-    t.doors = t.hinges = t.hood = 0;
+    t.doors = t.hinges = t.hood = t.boot = 0;
     if (prop.flags & 2) {
         t.b0 = asfloat(all.Load4(at + 64));
         t.b1 = asfloat(all.Load4(at + 80));
@@ -74,6 +75,7 @@ Thing loadThing(uint number) {
         t.doors = asfloat(all.Load4(at + 192));
         t.hinges = asfloat(all.Load4(at + 208));
         t.hood = asfloat(all.Load4(at + 224));
+        t.boot = asfloat(all.Load4(at + 240));
     }
     return t;
 }
@@ -84,12 +86,15 @@ float randomOf(Thing t) { return (prop.flags & 2) ? t.own.w : frac(sin(dot(float
 float3 around(float3 v, float3 axis, float a) { return v * cos(a) + cross(axis, v) * sin(a) + axis * (dot(axis, v) * (1 - cos(a))); }
 // Doors and hood: numbers and angles of tools/traffic_lids.py. 12: parts that show only when something is open
 bool ofBody(float number) { int w = int(number * 255 + 0.5); return w == 0 || w > 5; }
-float openShare(Thing t, float3 p) { return p.z < t.hood.z ? t.hood.x : max(max(t.doors.x, t.doors.y), max(t.doors.z, t.doors.w)); }
+float openShare(Thing t, float3 p) {
+    float cabin = max(max(t.doors.x, t.doors.y), max(t.doors.z, t.doors.w));
+    return p.z < t.hood.z ? t.hood.x : (p.z > t.boot.y - (t.boot.w > 0.5 ? 0.8f : 0.05f) ? t.hood.w : max(cabin, t.hood.w * 0.5f));
+}
 void turnLid(inout float3 p, inout float3 n, float number, Thing t) {
     int w = int(number * 255 + 0.5);
     if (w < 6) return;
     if (w == 12) {
-        if (t.hood.x + dot(t.doors, 1) <= 0) p = float3(0, 0.6, 0);
+        if (t.hood.x + t.hood.w + dot(t.doors, 1) <= 0) p = float3(0, 0.6, 0);
         return;
     }
     if (w == 8) {
@@ -97,6 +102,15 @@ void turnLid(inout float3 p, inout float3 n, float number, Thing t) {
         float a = t.hood.x * t.hood.x * (3 - 2 * t.hood.x) * 0.95;
         p = around(p - c, float3(1, 0, 0), a) + c;
         n = around(n, float3(1, 0, 0), a);
+        return;
+    }
+    if (w == 11 || w == 13) {
+        float a = t.hood.w * t.hood.w * (3 - 2 * t.hood.w) * t.boot.z, side = w == 13 ? -1.0f : 1.0f;
+        bool door = t.boot.w > 0.5;
+        float3 c = door ? float3(t.boot.x * side, 0, t.boot.y) : float3(0, t.boot.x, t.boot.y), axis = door ? float3(0, 1, 0) : float3(1, 0, 0);
+        a *= door ? side : 1.0f;
+        p = around(p - c, axis, a) + c;
+        n = around(n, axis, a);
         return;
     }
     bool left = w == 6 || w == 9, rear = w > 8;
@@ -186,6 +200,8 @@ PropVertex vs(VertexIn i, uint number : SV_InstanceID) {
     if (prop.flags & 2) {
         v.before = mul(vPrevViewProj, float4(dot(t.b0, float4(p, 1)), dot(t.b1, float4(p, 1)), dot(t.b2, float4(p, 1)), 1));
         v.lamps = t.state.z;
+        uint part = uint(i.colour.a * 255 + 0.5);
+        if (part == 12 || ((part == 11 || part == 13) && octDecode(i.normal).z < 0.02f)) v.lamps += 64; // what lies behind a lid is no lamp
         v.object = float4(i.position, dents ? 1 : 0);
     }
     if (prop.flags & 1) {
@@ -353,6 +369,7 @@ Surface propSurface(PropVertex i) {
 static const float4 kRearLamp[5] = {float4(9, 9, 9, 9), float4(0.40, 0.94, 0.80, 1.02), float4(0.50, 0.75, 0.64, 0.84), float4(0.73, 0.77, 0.82, 1.02), float4(0.62, 0.72, 0.71, 1.11)};
 static const float4 kFrontLamp[5] = {float4(9, 9, 9, 9), float4(0.50, 0.92, 0.66, 0.84), float4(0.52, 0.75, 0.59, 0.81), float4(0.32, 0.52, 0.90, 1.10), float4(9, 9, 9, 9)};
 int hiddenLamp(PropVertex i) { // 1 front, 2 rear, 0 none
+    if (uint(i.lamps + 0.5) & 64) return 0;
     uint car = (prop.flags >> 4) & 7;
     float x = abs(i.side), y = i.uv.w;
     float4 r = kRearLamp[car], f = kFrontLamp[car];

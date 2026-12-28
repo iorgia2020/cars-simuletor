@@ -331,13 +331,14 @@ def furnish(car, parts, h):
     parts = traffic_lids.split(car, parts)
     if car == 'tt':
         parts = traffic_lids.lamps_below(parts)
+    parts = traffic_lids.clear_boot(car, traffic_lids.short_roof(car, traffic_lids.split_boot(car, parts)), eye)
     edges = {g: traffic_lids.outline(parts, g, [2, 1]) for g in ('door_l', 'door_r', 'rdoor_l', 'rdoor_r') if any(x[0] == g and x[1] == 'paint' for x in parts)}
     if new_cabin:
         new, place, axis = traffic_cabin.build(car, parts, eye, h['wheel'], h['wr'], edges)
         h = {**h, 'steer': {'c': list(place), 'ax': list(axis)}}
     else:
         new = traffic_cabin.screens(car, parts, eye, h['wheel'], h['wr'], edges)
-    more, hinges = traffic_lids.finish(car, parts, eye, h['wheel'], h['wr'], None)
+    more, hinges = traffic_lids.finish(car, parts, eye, h['wheel'], h['wr'], parts + new)
     return parts + new + more, h, hinges
 
 
@@ -351,7 +352,7 @@ def model(source, car):
             parts = traffic_repair.mend(car, parts, level == 0)
             if level == 0:
                 parts, h, hinges = furnish(car, parts, h)
-                lid = tuple(hinges[k][i] for k in ('door', 'rdoor', 'hood') for i in (0, 1)) if hinges else (0,) * 6
+                lid = tuple(hinges[k][i] for k in ('door', 'rdoor', 'hood') for i in (0, 1)) + tuple(hinges['trunk']) if hinges else (0,) * 10
             error = 0.0011 if level == 0 else 0.004
             donor = WHEELS.get(car)
             donor = donor and (donor,) + load(os.path.join(source, donor + ('.car' if level == 0 else '_lo.car')), SIZE.get(donor, 1))
@@ -372,6 +373,9 @@ def model(source, car):
             light = shade(mesh, kinds, 40 if level == 0 else 64)
             light_open = shade([traffic_lids.opened(mesh, hinges)] + mesh[1:], kinds, 40) if level == 0 and hinges else light
             light = np.where((mesh[4] > 0) & (mesh[4] < 5), np.maximum(light, 0.40), light)  # flat pictures of rims deep in the tyre
+            if car == 'patrol':  # and that of the spare wheel on its door
+                spare = (mesh[4] == 11) & (mesh[0][:, 2] > 2.25)
+                light, light_open = np.where(spare, np.maximum(light, 0.45), light), np.where(spare, np.maximum(light_open, 0.45), light_open)
             if level == 0:
                 lo, hi = mesh[0].min(0), mesh[0].max(0)
                 w = h['wheel']
@@ -427,8 +431,8 @@ def main():
             f.write(struct.pack('<48sf3f3ff3f3f9f', title.encode(), often, *w[0], *w[1], r, *lo, *hi, *eye, *centre, *axis))
         for kind, lamp, tex, colour, rough, metal in materials.list:
             f.write(struct.pack('<II64s64s64s3fff', kind, lamp, name(tex[0]), name(tex[1]), name(tex[2]), *colour, rough, metal))
-        for car in cars:  # doors and hood: how far out and where the hinge of the front doors stands, of the rear doors; height and place of that of the hood
-            f.write(struct.pack('<6f', *car[-1]))
+        for car in cars:  # doors and hood: how far out and where the hinge of the front doors stands, of the rear doors; height and place of that of the hood; the boot: height or how far out, place, angle, 1: hinges at the side
+            f.write(struct.pack('<10f', *car[-1]))
     print('traffic.gcm %.1f MB, %d materials, %d pictures' % (os.path.getsize(os.path.join(out, 'traffic.gcm')) / 1e6, len(materials.list), len(materials.pictures)))
     tool = os.path.join(ROOT, 'out', 'texcomp')
     total = 0

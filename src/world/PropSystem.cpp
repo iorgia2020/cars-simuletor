@@ -148,7 +148,7 @@ void PropSystem::init(Device& device, GraphicsPipeline& pipelines, AssetManager&
     memcpy(&cars, &b[0], 4);
     memcpy(&materials, &b[4], 4);
     const size_t carBytes = 48 + 23 * 4, materialBytes = 8 + 3 * 64 + 20;
-    if (b.size() < 8 + cars * carBytes + materials * materialBytes + cars * 24) fatal("data/props/traffic.bin is damaged. Unpack the whole folder of the game again.");
+    if (b.size() < 8 + cars * carBytes + materials * materialBytes + cars * 40) fatal("data/props/traffic.bin is damaged. Unpack the whole folder of the game again.");
     auto name = [](const uint8_t* p, size_t n) { return std::string(reinterpret_cast<const char*>(p), strnlen(reinterpret_cast<const char*>(p), n)); };
     for (uint32_t i = 0; i < cars; i++) {
         const uint8_t* q = &b[8 + i * carBytes];
@@ -165,7 +165,7 @@ void PropSystem::init(Device& device, GraphicsPipeline& pipelines, AssetManager&
         c.eye = {v[14], v[15], v[16]};
         c.steer = {v[17], v[18], v[19]};
         c.axis = {v[20], v[21], v[22]};
-        memcpy(c.hinge, &b[8 + cars * carBytes + materials * materialBytes + i * 24], sizeof c.hinge);
+        memcpy(c.hinge, &b[8 + cars * carBytes + materials * materialBytes + i * 40], sizeof c.hinge);
         m_oftenAll += c.often;
         m_cars.push_back(c);
     }
@@ -408,7 +408,7 @@ void PropSystem::drawMoving(Pass pass, const ViewConstants& view, DVec3 origin, 
             const float m[64] = {c.x.x, c.y.x, c.z.x, p.x, c.x.y, c.y.y, c.z.y, p.y, c.x.z, c.y.z, c.z.z, p.z, c.paint.x, c.paint.y, c.paint.z, c.random,
                                  c.beforeX.x, c.beforeY.x, c.beforeZ.x, q.x, c.beforeX.y, c.beforeY.y, c.beforeZ.y, q.y, c.beforeX.z, c.beforeY.z, c.beforeZ.z, q.z, c.spin, c.steer, lamps, c.steering,
                                  c.travel[0], c.travel[1], c.travel[2], c.travel[3], model.steer.x, model.steer.y, model.steer.z, 0, model.axis.x, model.axis.y, model.axis.z, 0, car == m_player ? 1.0f : 0.0f, 0, 0, 0,
-                                 c.open[0], c.open[1], c.open[2], c.open[3], h[0], h[1], h[2], h[3], c.open[4], h[4], h[5], 0, 0, 0, 0, 0};
+                                 c.open[0], c.open[1], c.open[2], c.open[3], h[0], h[1], h[2], h[3], c.open[4], h[4], h[5], c.open[5], h[6], h[7], h[8], h[9]};
             all.insert(all.end(), m, m + 64);
         }
         m_movingAt = m_device->write(m_lists, all.data(), all.size() * sizeof(float));

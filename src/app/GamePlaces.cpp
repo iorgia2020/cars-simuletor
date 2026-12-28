@@ -128,7 +128,7 @@ void Game::showCars() { // into the picture
         o.random = 0.13f;
         if (&s == &m_stands[1]) {
             m_standOpen = approach(m_standOpen, m_ui.showOpen && m_state == State::Shop && t.opens() ? 1.0f : 0.0f, m_step * 0.8f);
-            for (int k = 0; k < 5; k++) o.open[k] = k > 1 && k < 4 && !t.rearDoors() ? 0 : m_standOpen;
+            for (int k = 0; k < 6; k++) o.open[k] = k > 1 && k < 4 && !t.rearDoors() ? 0 : m_standOpen;
         }
         m_moving.push_back(o);
     }

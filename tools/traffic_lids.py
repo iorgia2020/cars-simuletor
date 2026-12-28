@@ -9,7 +9,7 @@ from meshkit import rounded, unit
 from traffic_cabin import ALU, CHROME, GLOSS, PLASTIC, RUBBER, Cabin, Face, finish as listed, smooth_line
 from traffic_repair import compact, pieces
 
-LIDS = {'door_l': 6, 'door_r': 7, 'hood': 8, 'rdoor_l': 9, 'rdoor_r': 10}  # numbers in the alpha of the corners, must match turnLid in shaders/prop.hlsl
+LIDS = {'door_l': 6, 'door_r': 7, 'hood': 8, 'rdoor_l': 9, 'rdoor_r': 10, 'trunk': 11, 'trunk_l': 13, 'lamp_r_t': 11, 'lamp_r_u': 13}  # numbers in the alpha of the corners, must match turnLid in shaders/prop.hlsl
 KEEP = 12  # parts of the body that show only when something stands open
 
 SIGN = {'c3': 'eng_c3', 'micra': 'eng_micra', 'leon': 'eng_leon', 'a2': 'eng_a2', 'gran': 'eng_gran', 'minis': 'eng_mini', 'mini21': 'eng_mini', 'niro': 'eng_niro', 'tt': 'eng_tt', 'beetle': 'eng_beetle', 'ccc': 'eng_ccc',
@@ -298,7 +298,7 @@ def band(B, part, mat, rows, look, skip=None):
     B.of(mat, part).put(P.reshape(-1, 3), n.reshape(-1, 3), t, (0, 0, 0), 0)
 
 
-def finish(car, parts, eye, wheels, wr, own_card):
+def finish(car, parts, eye, wheels, wr, solid):
     """Thickness of the lids, frames in the body, the inner side of the hood and what is below it. Returns new parts and the hinges"""
     B = Cabin()
     hinge = {}
@@ -351,6 +351,7 @@ def finish(car, parts, eye, wheels, wr, own_card):
     for k, v in hinge.items():
         out[k] = tuple(np.mean(v, 0))
     out['hood'] = bay(B, car, parts, eye, wheels, wr)
+    out['trunk'] = boot(B, car, parts, solid, eye, wheels, wr)
     return listed(B), out
 
 
@@ -622,4 +623,400 @@ def opened(mesh, hinges):
             x *= -1 if k in (6, 9) else 1
             q = P[own] - [x, 0, z]
             P[own] = np.c_[q[:, 0] * c + q[:, 2] * s, q[:, 1], -q[:, 0] * s + q[:, 2] * c] + [x, 0, z]
+    a, b, angle, side = hinges['trunk']
+    for k, sign in ((11, 1), (13, -1)):
+        own = W == k
+        if not own.any():
+            continue
+        if side:
+            v, at = angle * sign, np.array([a * sign, 0, b])
+            q = P[own] - at
+            P[own] = np.c_[q[:, 0] * np.cos(v) + q[:, 2] * np.sin(v), q[:, 1], -q[:, 0] * np.sin(v) + q[:, 2] * np.cos(v)] + at
+        else:
+            q, at = P[own] - [0, a, b], np.array([0, a, b])
+            P[own] = np.c_[q[:, 0], q[:, 1] * np.cos(angle) - q[:, 2] * np.sin(angle), q[:, 1] * np.sin(angle) + q[:, 2] * np.cos(angle)] + at
     return P
+
+
+# ---------------------------------------------------------------- the boot
+# outline seen from behind, right half from the top to the bottom (across, height); where the seam in the roof lies; a spoiler that belongs to the lid: height below which the frame begins
+BOOT = {
+    'c3': ([(0, 1.362), (.42, 1.355), (.50, 1.32), (.565, 1.20), (.597, 1.08), (.592, .90), (.570, .69), (.545, .655), (.50, .645), (0, .645)], 1.15, None),
+    'micra': ([(0, 1.402), (.42, 1.40), (.49, 1.36), (.60, 1.10), (.585, 1.04), (.545, .80), (.530, .725), (.47, .697), (0, .688)], 1.10, None),
+    'leon': ([(0, 1.297), (.46, 1.295), (.50, 1.27), (.597, .985), (.60, .93), (.575, .78), (.55, .735), (.50, .715), (0, .712)], 1.05, None),
+    'a2': ([(0, 1.412), (.47, 1.405), (.505, 1.385), (.545, 1.25), (.568, 1.01), (.530, .98), (.527, .70), (.51, .686), (0, .683)], .95, None),
+    'gran': ([(0, 1.75), (.585, 1.75), (.60, 1.43), (.70, 1.11), (.645, 1.02), (.625, .95), (.62, .60), (.585, .505), (.50, .483), (0, .470)], 1.80, 1.40),
+    'minis': ([(0, 1.388), (.50, 1.385), (.535, 1.36), (.605, 1.09), (.65, 1.055), (.576, 1.0), (.573, .76), (.60, .735), (.70, .73), (.70, .676), (0, .673)], 1.10, None),
+    'mini21': ([(0, 1.60), (.50, 1.60), (.505, 1.29), (.66, .985), (.56, .95), (.553, .70), (.585, .66), (.632, .655), (.632, .580), (0, .574)], 1.17, 1.285),
+    'niro': ([(0, 1.80), (.56, 1.80), (.575, 1.46), (.61, 1.40), (.69, 1.15), (.622, 1.10), (.615, .80), (.595, .70), (.55, .686), (0, .683)], 1.62, 1.375),
+    'tt': ([(0, 1.198), (.44, 1.195), (.475, 1.175), (.545, .935), (.548, .865), (.488, .71), (.47, .70), (.438, .558), (.42, .545), (0, .541)], .60, None),
+    'beetle': ([(0, 1.325), (.44, 1.32), (.50, 1.30), (.565, .96), (.52, .90), (.475, .80), (.465, .665), (.43, .625), (0, .606)], .70, None),
+    'ccc': ([(0, 1.128), (.60, 1.128), (.645, 1.02), (.61, .935), (.505, .785), (.47, .745), (.40, .728), (0, .724)], 1.74, None),
+    'etron': ([(0, 1.80), (.64, 1.80), (.64, 1.50), (.60, 1.44), (.665, 1.17), (.655, 1.10), (.60, .94), (.565, .862), (.53, .847), (0, .837)], 1.62, 1.44),
+    'tesla': ([(0, 1.122), (.52, 1.120), (.66, 1.03), (.605, .955), (.582, .80), (.575, .68), (.54, .622), (.45, .612), (0, .606)], 2.00, None),
+    'patrol': ([(-.163, 1.745), (.545, 1.745), (.715, 1.29), (.800, 1.17), (.803, .75), (.745, .70), (.70, .662), (-.163, .655)], 1.80, None),
+    'wrangler': ([(-.468, 1.078), (.472, 1.078), (.472, .640), (-.468, .640)], 1.60, None)}
+SIDEWAYS = {'patrol': (.79, 1.45), 'wrangler': (.470, 1.35)}  # doors with their hinges at the side: how far out, how far they turn
+WITH = {'minis': {'trunk'}, 'tt': {'trunk'}, 'ccc': {'trunk'}, 'tesla': set()}  # what the model itself counts to the lid
+
+
+def boot_outlines(car):
+    half = BOOT[car][0]
+    if car == 'patrol':
+        return {'trunk': half, 'trunk_l': [(-x if x > 0 else -.168, y) for x, y in half][::-1]}
+    if car == 'wrangler':
+        return {'trunk': half}
+    return {'trunk': half + [(-x, y) for x, y in half[-2:0:-1]]}
+
+
+def below_skin(skin, tri, normal):
+    """Which triangles have another sheet of the lid close above them"""
+    skin = skin.astype(np.float32)
+    box, link, order = raytrace.build_bvh(skin)
+    f = np.cross(skin[order][:, 1] - skin[order][:, 0], skin[order][:, 2] - skin[order][:, 0])
+    f /= np.maximum(np.linalg.norm(f, axis=1, keepdims=True), 1e-12)
+    way = unit(np.where((normal[:, 1] + normal[:, 2] < 0)[:, None], -normal, normal))
+    out = np.zeros(len(tri), bool)
+    for i, (c, d) in enumerate(zip(tri.mean(1), way)):
+        far, hit = raytrace.nearest(box, link, skin[order], (c + d * .003).astype(np.float32), d.astype(np.float32))
+        out[i] = hit >= 0 and far < .09 and abs(f[hit] @ d) > .35
+    return out
+
+
+def split_boot(car, parts):
+    """The lid of the boot: groups trunk, trunk_l (left door of the Patrol), lamp_r_t (lamps that move with it)"""
+    zh, own = BOOT[car][1], WITH.get(car, set())
+    out = []
+    parts = [('body' if g == 'trunk' and g not in own else g, *x) for g, *x in parts]
+    for name, poly in boot_outlines(car).items():
+        shape = shapely.Polygon(poly).buffer(0)
+        new, lid = [], []
+        for g, m, p, n, uv, t in parts:
+            if g.startswith(('door', 'rdoor', 'hood', 'wheel', 'steer', 'cal', 'glass_f')) or g in LIDS and g != 'trunk' or m.startswith('c:') or not len(t):
+                new.append((g, m, p, n, uv, t))
+                continue
+            if g == 'trunk':
+                far = np.zeros(len(t), bool)
+                for k, lo, hi in boxes(p, t):
+                    far |= k & (abs(lo[0] + hi[0]) / 2 > .66)
+                for k, to, group in ((~far, lid, g), (far, new, 'body')):
+                    if k.any():
+                        to.append((group, m) + compact(p, n, uv, t[k]))
+                continue
+            if car == 'tesla' and m not in ('paint', 'plate', 'glass', 'lens', 'lens_r', 'led_r', 'chrome') and np.ptp(p[t].reshape(-1, 3), axis=0).max() > .2:  # its own trim stays, signs go
+                sign = np.zeros(len(t), bool)
+                for k, lo, hi in boxes(p, t):
+                    sign |= k & ((hi - lo).max() < .25) & (abs(lo[0] + hi[0]) < .3) & (lo[2] > 2.25) & (lo[1] > .6)
+                    c = (lo + hi) / 2  # and what holds the lamps of the lid
+                    sign |= k & (.35 < abs(c[0]) < .56) & (lo[1] > .76) & (hi[1] < .98) & (lo[2] > 2.10) & (hi[2] < 2.34)
+                for k, to, group in ((sign, lid, g), (~sign, new, g)):
+                    if k.any():
+                        to.append((group, m) + compact(p, n, uv, t[k]))
+                continue
+            lamp = g.startswith('lamp_r')
+            if car == 'minis' and (lamp or m in ('lens', 'lens_r')) or car == 'mini21' and (lamp or m in ('lens', 'lens_r')):
+                new.append((g, m, p, n, uv, t))
+                continue
+            whole, rest = np.zeros(len(t), bool), np.ones(len(t), bool)
+            for k, lo, hi in boxes(p, t):  # signs, wipers, plates, the spare wheel: never cut
+                c, size = (lo + hi) / 2, (hi - lo).max()
+                if hi[2] < zh or lo[2] < zh - .05:
+                    rest &= ~(k & (hi[2] < zh))
+                    continue
+                if car == 'wrangler' and m == 'chrome' and lo[2] > 1.72 and abs(c[0]) < .5:
+                    whole |= k
+                    rest &= ~k
+                    continue
+                spare = car in SIDEWAYS and .55 < size < .95 and lo[2] > 1.75 and hi[2] - lo[2] < .36 and m != 'paint' and abs(c[0]) < .4 and hi[1] - lo[1] > .5
+                sheet = car == 'niro' and m == 'paint' and size > 1.1 and lo[2] > 1.6 and hi[1] > 1.0 or car == 'patrol' and m == 'paint' and size > .9 and hi[2] - lo[2] < .5  # its doors are pieces of their own
+                rim = shape.exterior.intersection(shapely.box(lo[0] + .01, lo[1] + .01, max(hi[0] - .01, lo[0] + .011), max(hi[1] - .01, lo[1] + .011))).length  # does the seam run through it
+                if m == 'plate' or spare or sheet or (size < .20 or rim < .02) and size < (.62 if m != 'paint' else .30) and hi[2] > zh + .1:
+                    if car == 'niro' and m == 'paint' and size > .30 and not sheet:
+                        continue
+                    inside = shape.contains(shapely.Point(c[0], min(c[1], 1.70)))
+                    if car == 'wrangler' and spare:
+                        inside = True
+                    if car == 'minis' and abs(c[0]) > .5:  # rings of the lamps
+                        inside = False
+                    if m in ('lens', 'lens_r') or lamp:
+                        continue
+                    whole |= k & inside
+                    rest &= ~k
+            q = p[t]
+            take = rest & (q[:, :, 2].max(1) > zh)
+            if car == 'niro' and m == 'paint':  # its lid is one piece
+                take &= False
+            if car == 'wrangler':
+                take &= m == 'paint'
+            stay = [t[~take & ~whole]]
+            if whole.any():
+                lid.append((g, m) + compact(p, n, uv, t[whole]))
+            if take.any():
+                p, n, uv, a, b = carve(p, n, uv, t, poly, [0, 1], take)
+                stay = [b[~np.isin(np.arange(len(b)), [])]] if len(b) else []
+                if whole.any():  # carve() gave back everything it was not asked about
+                    key = {tuple(x) for x in t[whole]}
+                    stay = [np.array([x for x in b if tuple(x) not in key], np.int64).reshape(-1, 3)]
+                if len(a):
+                    p, n, uv, a, front = carve(p, n, uv, a, [(-3, zh), (3, zh), (3, 9), (-3, 9)], [0, 2], np.ones(len(a), bool))
+                    stay.append(front)
+                    if len(a):
+                        lid.append((g, m) + compact(p, n, uv, a))
+            stay = np.vstack([x for x in stay if len(x)]) if any(len(x) for x in stay) else np.zeros((0, 3), np.int64)
+            if len(stay):
+                new.append((g, m) + compact(p, n, uv, stay))
+        skin = Skin([('x', 'paint', *x[2:]) for x in lid if x[1] != 'plate' and (car not in SIDEWAYS or x[1] == 'paint')], 'x', [0, 1], 2)
+        for g, m, p, n, uv, t in lid:
+            c = p[t].mean(1)
+            deep = np.array([skin.at(a, b) for a, b in c[:, :2]]) - c[:, 2]
+            slope = np.abs(np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]))
+            flat = slope[:, 1] > 2.0 * np.maximum(slope[:, 2], 1e-12)
+            inner = deep > np.where(flat, .22, .10) if g != 'trunk' and m != 'plate' else np.zeros(len(t), bool)
+            if car in SIDEWAYS and m != 'paint':
+                inner[:] = False
+            elif m != 'paint':  # whole pieces, no torn edges
+                for k in (lambda w: [w == i for i in np.unique(w)])(pieces(p, t)):
+                    inner[k] = np.median(deep[k]) > .10 and np.median(deep[k] - np.where(flat[k], .12, 0)) > .10
+            if car == 'niro' and 'Details02' in m:  # the lining of the window goes with the lid, the shelf stays: an even cut
+                p, n, uv, t, low = carve(p, n, uv, t, [(-3, 1.16), (3, 1.16), (3, 3), (-3, 3)], [0, 1], np.ones(len(t), bool))
+                if len(low):
+                    new.append(('body', m) + compact(p, n, uv, low))
+                inner = np.zeros(len(t), bool)
+            if car == 'mini21' and 'Details' in m:  # its shelf
+                inner = (c[:, 1] < 1.0) & (c[:, 2] < 1.49)
+                for k, lo, hi in boxes(p, t):  # and the trim of the pillars
+                    if abs(lo[0] + hi[0]) > .9:
+                        inner |= k
+            if car == 'mini21' and m == 'glass':  # corners of the side windows
+                inner = np.abs(c[:, 0]) > .555
+            if (g == 'trunk' or car == 'niro') and m == 'paint':  # its painted inner side gets a trim
+                inner = below_skin(np.concatenate([x[2][x[5]] for x in lid if x[1] == 'paint']), p[t], n[t].mean(1))
+            group = ('lamp_r_t' if name == 'trunk' else 'lamp_r_u') if g.startswith('lamp_r') else name
+            if (~inner).any():
+                out.append((group, m) + compact(p, n, uv, t[~inner]))
+            if inner.any() and m != 'paint':  # painted sheets behind the skin would stand in the boot
+                new.append((g, m) + compact(p, n, uv, t[inner]))
+        parts = new
+    return parts + out
+
+
+def short_roof(car, parts):
+    """The lining of the roof ends where the lid begins"""
+    zh, out = BOOT[car][1], []
+    for g, m, p, n, uv, t in parts:
+        if g == 'body' and m.startswith('c:77777a') and len(t) and p[t][:, :, 2].max() > zh - .01 and car not in SIDEWAYS:
+            p, n, uv, _, t = carve(p, n, uv, t, [(-3, zh - .01), (3, zh - .01), (3, 9), (-3, 9)], [0, 2], np.ones(len(t), bool))
+        if len(t):
+            out.append((g, m) + compact(p, n, uv, t))
+    return out
+
+
+def clear_boot(car, parts, eye):
+    """Two models have a solid block where the boot is"""
+    if car not in ('mini21', 'niro'):
+        return parts
+    out = []
+    for g, m, p, n, uv, t in parts:
+        if g == 'body' and m not in ('paint', 'plate', 'glass', 'lens', 'chrome') and len(t):
+            q = p[t]
+            z1 = {'mini21': 1.56, 'niro': 1.90}[car]
+            c = q.mean(1)
+            k = (np.abs(c[:, 0]) < .60) & (c[:, 2] > eye[2] + 1.05) & (c[:, 2] < z1) & (c[:, 1] > .42) & (c[:, 1] < (.97 if car == 'mini21' else 1.02)) & (q[:, :, 1].min(1) > .38)
+            if car == 'mini21':  # the shelf stays
+                f = unit(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]) + 1e-12)
+                k &= ~((c[:, 1] > .945) & (np.abs(f[:, 1]) > .7))
+            t = t[~k]
+        if len(t):
+            out.append((g, m) + compact(p, n, uv, t))
+    return out
+
+
+def boot(B, car, parts, solid, eye, wheels, wr):
+    """Frame of the lid and of the body, inner trim, and the space behind the seats. Returns the hinge: height or how far out, place, angle, 1: at the side"""
+    zh, below = BOOT[car][1:]
+    names = [n for n in ('trunk', 'trunk_l') if any(x[0] == n for x in parts)]
+    every = lambda n: [('x', 'paint', *x[2:]) for x in parts if x[0] == n or x[0] == {'trunk': 'lamp_r_t', 'trunk_l': 'lamp_r_u'}[n]]
+    side = car in SIDEWAYS
+    dark, grey, black, felt = 'c:222325:70:0', 'c:3a3b3e:66:0', 'c:101011:85:0', 'c:29292b:95:0'
+    rings = {}
+    for name in names:
+        lid = [('x', 'paint', *x[2:]) for x in parts if x[0] == name and x[1] == 'paint'] if side else every(name)
+        skin = Skin(lid, 'x', [0, 1], 2)
+        given = shapely.Polygon(boot_outlines(car)[name]).buffer(0)
+        poly = largest(outline(lid, 'x', [0, 1]).intersection(given.buffer(.012)))
+        q = ring(poly, .025)
+        z = np.array([skin.at(a, b) for a, b in moved(poly, q, -.008)])
+        for _ in range(3):
+            z = np.where(np.abs(z - (np.roll(z, 1) + np.roll(z, -1)) / 2) > .02, (np.roll(z, 1) + np.roll(z, -1)) / 2, z)
+        if car == 'patrol':  # its frame is even
+            f = lambda a, b: np.stack([np.ones(len(a)), b, b * b, np.abs(a), a * a, b ** 3], 1)
+            z = np.minimum(f(q[:, 0], q[:, 1]) @ np.linalg.lstsq(f(q[:, 0], q[:, 1]), z, rcond=None)[0], z + .01)
+            for _ in range(4):
+                z = (np.roll(z, 1) + 2 * z + np.roll(z, -1)) / 4
+        # direction into the car, across the surface
+        e = .02
+        inner = moved(poly, q, -.03)
+        slope = np.array([(skin.at(a, b - e) - skin.at(a, b + e)) / (2 * e) for a, b in inner])
+        slope = np.clip(slope, 0, 2.2)
+        for _ in range(6):
+            slope = (np.roll(slope, 1) + 2 * slope + np.roll(slope, -1)) / 4
+        into = -unit(np.c_[np.zeros(len(q)), slope, np.ones(len(q))])
+        free = q[:, 1] > (below if below else 9)
+        small, large_ = moved(poly, q, -.003), moved(poly, q, .004)
+        place = lambda v, d: np.c_[v, z] + into * (d if np.ndim(d) else np.full(len(q), d))[:, None]
+        middle = np.array([*poly.centroid.coords[0], z.mean() - .02])
+        mat = 'paint'
+        band(B, name, mat, [place(q, .0008), place(small, .004), place(small, .030)], middle, free | (q[:, 1] > 1.32) if car == 'patrol' else free)  # around its windows the model has edges of its own
+        free = free | (np.abs(q[:, 0] + .165) < .03) if car == 'patrol' else free  # no post between its two doors
+        band(B, 'keep', 'paint', [place(q, .0018), place(large_, .005), place(large_, .034)], tuple(middle) + (0,), free)
+        gutter = moved(poly, q, -.022)
+        band(B, 'keep', 'paint', [place(large_, .034), place(gutter, .040)], tuple(middle + [0, 0, 2]) + (0,), free)
+        band(B, 'keep', black, [place(gutter, .032), place(moved(poly, q, -.027), .028), place(moved(poly, q, -.032), .034), place(moved(poly, q, -.032), .070)], tuple(middle) + (0,), free)
+        rings[name] = q, z, into, poly, skin, free
+        # trim on the inner side, below the window
+        x0, y0, x1, y1 = poly.bounds
+        panes = [p[t][:, :, 1].min() for g, m, p, n, uv, t in parts if m == 'glass' and g == name and len(t) and np.ptp(p[t][:, :, 0]) > .3]
+        top = min(panes) - .035 if panes else y1 - .05
+        if car in ('ccc', 'tesla'):
+            top = y1 - .10
+        if car in ('ccc', 'tesla'):  # a lid that lies flat: its skin again, lower
+            cover = np.array(largest(poly.buffer(-.035)).exterior.coords)[:-1]
+            for g, m, p, n, uv, t in parts:
+                if g != name or m != 'paint':
+                    continue
+                c, d = p[t].mean(1), n[t].mean(1)
+                t = t[d[:, 1] + d[:, 2] > .05]
+                if len(t):
+                    v, w_, u, i, _ = carve(p, n, uv, t, cover, [0, 1], np.ones(len(t), bool))
+                    if len(i):
+                        used, back = np.unique(i, return_inverse=True)
+                        B.of(felt, name).put(v[used] - w_[used] * .026, -w_[used], back.reshape(-1, 3)[:, ::-1], (0, 0, 0), 0)
+            G = np.array([[(a, y0 + .06, skin.at(a, y0 + .06) - .03)] * 2 for a in np.linspace(x0 + .1, x1 - .1, 15)])
+        else:
+            xs, ys = np.linspace(x0 + .055, x1 - .055, 15), np.linspace(y0 + .045, top, 7)
+            body = poly.buffer(-.05)
+            G = np.zeros((15, 7, 3))
+            for j, b in enumerate(ys):
+                line = body.intersection(shapely.LineString([(-2, b), (2, b)]))
+                a0, a1 = (line.bounds[0], line.bounds[2]) if not line.is_empty else (x0 + .06, x1 - .06)
+                for i, a in enumerate(np.linspace(a0, a1, 15)):
+                    G[i, j] = a, b, skin.at(a, b)
+            first = G[:, :, 2].copy()
+            for _ in range(4):
+                G[1:-1, 1:-1, 2] = (G[:-2, 1:-1, 2] + G[2:, 1:-1, 2] + G[1:-1, :-2, 2] + G[1:-1, 2:, 2]) / 4
+            G[:, :, 2] = np.minimum(G[:, :, 2], first)
+            rim = np.minimum(np.minimum(np.arange(15), np.arange(15)[::-1])[:, None], np.minimum(np.arange(7), np.arange(7)[::-1])[None])
+            G[:, :, 2] -= np.where(rim == 0, .024, .046)
+            B.grid(G, dark if car not in ('beetle', 'etron') else 'c:8a8171:75:0', (0, 0, -1, 0), name)
+        # grip to pull it down, lock
+        a = (x0 + x1) / 2 if not side else (x0 + .10 if name == 'trunk' else x1 - .10)
+        f = Face(G[7 if not side else (1 if name == 'trunk' else 13), 1] + [0, .01, -.004], (-1, 0, 0), (0, 1, 0))
+        B.pad(f, .16 if not side else 0, .03, 0, .115, .032, .003, .014, black, name, .001)
+        f = Face((0 if not side else a, y0 + .020, skin.at(0 if not side else a, y0 + .03) - .040), (-1, 0, 0), (0, 1, 0))
+        B.pad(f, 0, 0, -.002, .070, .040, .014, .006, 'c:9a9ca0:35:1', name, .002)
+    # ------------------------------------------------ hinge
+    q, z, into, poly, skin, free = rings['trunk']
+    if side:
+        out_, turn_ = SIDEWAYS[car]
+        near = np.abs(q[:, 0] - q[:, 0].max()) < .10
+        hinge = (float(out_), float(np.median(z[near & (q[:, 1] < 1.25)])) - .012, turn_, 1.0)
+        for name in names:
+            s = 1 if name == 'trunk' else -1
+            for y in (poly.bounds[1] + .12, min(poly.bounds[3], 1.25) - .12):
+                B.box(Face((s * (out_ + .004), y, hinge[1] - .03), (0, 0, 1), (0, 1, 0)), 0, 0, -.014, .050, .060, .028, 'c:55575b:50:1', .003, 'keep')
+    else:
+        high = q[:, 1] > q[:, 1].max() - .02
+        if below:
+            roof = [p[t] for g, m, p, n, uv, t in parts if g in ('body', 'trunk') and m not in ('glass', 'lens')]
+            roof = np.concatenate(roof).reshape(-1, 3)
+            k = (np.abs(roof[:, 2] - zh) < .06) & (np.abs(roof[:, 0]) < .3)
+            yh = roof[k, 1].max() if k.any() else q[:, 1].max()
+            hy, hz = yh - .030, zh + .004
+            wide = np.abs(roof[(np.abs(roof[:, 2] - zh) < .05) & (roof[:, 1] > yh - .12)][:, 0]).max()
+            wide = min(wide, .62)
+            up = Skin([(g, 'paint', *x) for g, m, *x in parts if g in ('body', 'trunk') and m not in ('glass', 'lens')], 'body', [0, 2], 1) if False else None
+            tops = [np.array([[(a, yh - .010 - .05 * (abs(a) / wide) ** 4 - d, zh + dz) for a in np.linspace(-wide, wide, 21)] for d, dz in rows]) for rows in (((0, -.002), (.030, -.002), (.032, .035), (.060, .040)), ((.002, .003), (.024, .003), (.026, .10)))]
+            B.grid(tops[0], 'paint', (0, .3, 1, 0), 'keep')
+            B.grid(tops[1], 'paint', (0, -.3, -1, 0), 'trunk')
+        else:
+            hy, hz = q[high, 1].mean() - .016, float(z[high].mean()) - .010
+        low = q[:, 1] < q[:, 1].min() + .02
+        tip = np.arctan2(hy - q[low, 1].mean(), z[low].mean() - hz)
+        hinge = (float(hy), float(hz), -float(np.clip(tip + (.20 if car not in ('ccc', 'tesla') else .75), .85, 1.42)), 0.0)
+        for s in (-1, 1):  # gas springs and arms
+            f = Face((s * .36, hy - .012, hz - .02), (1, 0, 0), (0, 0, -1))
+            B.box(f, 0, 0, -.010, .045, .075, .018, 'c:55575b:50:1', .003, 'keep')
+    # ------------------------------------------------ the space behind the seats
+    if car in ('mini21', 'niro'):  # what the model had in the place of the boot, for finish() to take out
+        pass
+    P, T, at = [], [], 0
+    for g, m, p, n, uv, t in solid:
+        if len(t) and m not in ('glass', 'lens') and not g.startswith(('trunk', 'lamp', 'wheel', 'door', 'rdoor', 'hood', 'cal', 'steer')) and g != 'keep':
+            P.append(p), T.append(t + at)
+            at += len(p)
+    tri = np.vstack(P)[np.vstack(T)].astype(np.float32)
+    box, link, order = raytrace.build_bvh(tri)
+    tri = tri[order]
+    sill = min(rings[n][0][:, 1].min() for n in names)
+    full = shapely.union_all([rings[n][3] for n in names]).buffer(.01)
+    reach = lambda y: (lambda l: min(abs(l.bounds[0]), abs(l.bounds[2])) if not l.is_empty else .4)(full.intersection(shapely.LineString([(-2, y), (2, y)])))
+    floor = max(sill - .075, {'ccc': .50, 'tesla': .46, 'wrangler': .60, 'patrol': .645, 'etron': .69}.get(car, .40))
+    belt = {'ccc': 1.02, 'tesla': 1.00, 'wrangler': 1.02}.get(car, min(eye[1] - .20, 1.24))
+    w = min(reach(sill + .06) - .015, wheels[1][0] - .19, .56)
+    rear = lambda a, b: rings['trunk' if a > -.16 or len(names) < 2 else 'trunk_l'][4].at(a, max(b, sill + .012)) - .078
+    zr = min(rear(a, sill + .05) for a in (-w, 0, w))
+    q, z = rings['trunk'][:2]
+    k = q[:, 0] > .25
+    o = np.argsort(q[k][:, 1])
+    edge_z = lambda y: float(np.interp(y, q[k][o][:, 1], z[k][o])) - .055  # the body beside the opening at this height
+    hits = []
+    for y in np.linspace(floor + .10, belt - .08, 5):
+        for x in (-.32, -.12, .12, .32):
+            hits.append(zr - .06 - raytrace.nearest(box, link, tri, np.array([x, y, zr - .06], np.float32), np.array([0, 0, -1], np.float32))[0])
+    hits = np.array(hits).reshape(5, 4)
+    zf = np.maximum(np.median(hits, 1), {'ccc': 1.45, 'tesla': 1.50}.get(car, eye[2] + .75))  # where the seats begin, by height
+    zf = np.minimum(zf, zr - .28)
+    z0 = zf.min() - .02
+    zs = np.linspace(z0, zr, 9)
+    if not side:
+        B.grid(np.array([[(a, floor, b) for a in np.linspace(-w, w, 7)] for b in zs]), felt, (0, 1, 0, 0), 'keep')
+        # from the floor over the edge to the frame
+        xs = np.linspace(-w, w, 13)
+        edge = lambda x: rings['trunk'][4].at(x, sill + .012)
+        B.grid(np.array([[(x, floor - .002, zr - .005), (x, floor + .02, zr + .01), (x, sill + .006, edge(x) - .085), (x, sill + .020, edge(x) - .078), (x, sill + .020, edge(x) - .046), (x, sill - .01, edge(x) - .040)] for x in xs]), dark, (0, 1, .2, 0), 'keep')
+        # striker of the lock
+        f = Face((0, sill + .021, edge(0) - .062), (1, 0, 0), (0, 0, -1))
+        B.pad(f, 0, 0, 0, .060, .030, .003, .006, 'c:9a9ca0:35:1', 'keep', .001)
+        B.tube(smooth_line([f.p(-.014, 0, .002), f.p(-.014, 0, .020), f.p(.014, 0, .020), f.p(.014, 0, .002)], 10), .0035, CHROME, 8, 'keep')
+        for s in (-1, 1):
+            ys = np.linspace(floor, belt, 8)
+            back = lambda y: min(rear(s * min(w, reach(max(y, sill + .02)) - .02), y), edge_z(max(y, sill + .03)))
+            wall = np.array([[(s * w, y, z0 + (min(back(y), zr + .25) - z0) * k) for k in np.linspace(0, 1, 9)] for y in ys])
+            B.grid(wall, felt, (-s, 0, 0, 0), 'keep')
+            # corner between the wall and the frame, the board above the wall
+            col = np.array([[wall[i, -1], (s * (w + reach(max(y, sill + .02))) / 2, y, back(y) + .012), (s * max(reach(max(y, sill + .02)) - .018, w * .6), y, back(y) + .020)] for i, y in enumerate(ys)])
+            B.grid(col, dark, (-s, 0, .6, 0), 'keep')
+            if car not in ('ccc', 'tesla'):
+                B.grid(np.array([[(s * (w - .006), belt, b), (s * (w + .07), belt + .004, b)] for b in np.linspace(z0, min(back(belt), zr + .2), 7)]), dark, (0, 1, 0, 0), 'keep')
+            f = Face((s * (w - .001), floor + .16, zr - .20), (0, 0, s), (0, 1, 0))
+            B.pad(f, 0, 0, -.002, .20, .13, .006, .016, black, 'keep', .002)  # flap of the wheel arch
+            B.pad(f, 0, .085, 0, .040, .020, .006, .004, 'c:e8e8e2:20:0', 'keep', .001)  # lamp
+        if car in ('ccc', 'tesla', 'niro', 'mini21'):
+            B.grid(np.array([[(a, y, z0 + .10 * (y - floor)) for a in np.linspace(-w, w, 5)] for y in np.linspace(floor, belt + (.04 if car in ('ccc', 'tesla') else -.02), 4)]), felt, (0, 0, 1, 0), 'keep')
+        if car in ('ccc', 'tesla'):
+            B.grid(np.array([[(a, belt + .04, b) for a in np.linspace(-w, w, 5)] for b in np.linspace(z0, z0 + .30, 3)]), felt, (0, -1, 0, 0), 'keep')
+        lid_ = Face((0, floor + .001, zr - .035), (1, 0, 0), (0, 0, -1))
+        B.pad(lid_, 0, 0, -.002, .10, .030, .004, .010, black, 'keep', .001)  # loop of the floor, the spare wheel is below
+        if zr - zf.max() > .30 and car not in ('tesla',):  # red triangle in its box, first aid
+            f = Face((-w + .13, floor + .001, zr - .15), (1, 0, 0), (0, 0, -1))
+            B.pad(f, 0, 0, 0, .20, .13, .075, .012, 'c:a3231b:55:0', 'keep', .006)
+            B.box(f, 0, 0, .0755, .055, .017, .001, 'c:eeeeea:60:0', 0, 'keep'), B.box(f, 0, 0, .0757, .017, .055, .001, 'c:eeeeea:60:0', 0, 'keep')
+    else:
+        if car == 'patrol':  # trim over the wheels
+            for s in (-1, 1):
+                z1 = zr + .02
+                B.grid(np.array([[(s * .60, y, b) for y in (floor, .8, 1.04)] for b in np.linspace(1.05, z1, 6)]), dark, (-s, 0, 0, 0), 'keep')
+                B.grid(np.array([[(x * s, 1.04, b) for x in (.60, .72, .86)] for b in np.linspace(1.05, z1, 6)]), dark, (0, 1, 0, 0), 'keep')
+                B.grid(np.array([[(x * s, y, z1) for x in (.60, .72, .84)] for y in (floor, .8, 1.04)]), dark, (0, 0, 1, 0), 'keep')
+        B.grid(np.array([[(a, floor, b) for a in np.linspace(-w - .12, w + .12, 7)] for b in np.linspace(max(zf.min(), zr - .9), zr + .055, 7)]), felt, (0, 1, 0, 0), 'keep')
+    return hinge
