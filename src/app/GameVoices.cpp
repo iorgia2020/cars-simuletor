@@ -159,7 +159,7 @@ void Game::voices(float dt) {
     // Somebody sits in the car
     const Job& job = m_missions.job();
     const auto phase = m_missions.phase();
-    bool aboard = m_missions.active() && phase == MissionSystem::Phase::Under && (job.kind == JobKind::Passenger || job.kind == JobKind::Taxi);
+    bool aboard = m_missions.active() && phase == MissionSystem::Phase::Under && m_missions.people();
     const int stage = m_missions.stage();
     if (aboard && job.kind == JobKind::Taxi && stage > 0 && job.more[size_t(stage) - 1].pickup) aboard = false; // on the way to somebody
     const char* passenger = (m_rides & 1) ? "passenger2" : "passenger";
@@ -205,7 +205,7 @@ void Game::voices(float dt) {
 }
 
 void Game::raceSaid(const MissionSystem::Result& r) {
-    if (r.kind == JobKind::Passenger) m_arrived = r.good;
+    if (r.kind == JobKind::Passenger || r.kind == JobKind::Vip) m_arrived = r.good;
     if (!isRace(r.kind) || r.kind == JobKind::Story || r.kind == JobKind::Legend || !r.last || m_missions.starters < 2) return;
     say(hash32(uint32_t(m_rides++)) & 1 ? "rival2" : "rival", r.win ? Moment::Beaten : Moment::Winner, AudioScene::Talk::Phone, kRival, 0.9f);
 }

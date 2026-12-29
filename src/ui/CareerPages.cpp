@@ -123,6 +123,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             }
             const CarOffer& o = list[size_t(m_offer)];
             look = {o.id, m_paint, 0, {}, {}};
+            if (g.career() && m_menu.button(tr("Μεταχειρισμένα με αγγελία", "Used cars for sale"), " ")) to(Page::Ads);
             if (g.career() && g.cars().size() > 1 && m_menu.button(tr("Πούλησε ένα δικό σου", "Sell one of yours"), " ")) to(Page::Garage);
             carPanel(o, &g.catalogue().get(g.active().id));
             break;
@@ -217,6 +218,51 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
         case Page::Workshop: workshopPage(c, x, y, w, bottom); break;
         case Page::Ecu: ecuPage(c, x, y, w, bottom); break;
         case Page::Collection: collection(c, x, y, w, bottom); break;
+        case Page::Ads: {
+            title(tr("Μεταχειρισμένα", "Used cars"));
+            m_menu.area(x, y, w + 60 * s, bottom);
+            g.advertise();
+            m_menu.note(tr("Αγόρασε φτηνά, επισκεύασε στο συνεργείο και πούλησε στην αντιπροσωπεία με κέρδος. Καινούριες αγγελίες κάθε μέρα, ή σε ", "Buy cheap, repair in the workshop and sell to the dealer with a profit. New advertisements every day, or in ") + format("%.0f km.", double(std::ceil(g.nextUsed()))));
+            const int focus = m_menu.focus();
+            const auto& used = g.used();
+            for (size_t i = 0; i < used.size(); i++) {
+                const UsedCar& u = used[i];
+                const CarOffer& o = g.catalogue().get(u.id);
+                const bool chosen = m_menu.button(o.title + format("  %d", o.year), u.sold ? tr("πουλήθηκε", "sold") : euro(u.price));
+                if (chosen || focus == int(i)) m_ad = int(i);
+                m_menu.note(tr("Κατάσταση ", "Condition ") + conditionText(u.condition) + "   ·   " + kilometres(u.kilometres) + "   ·   " + tr("καινούριο ", "new ") + euro(o.price));
+                if (chosen && !u.sold) to(Page::Ad);
+            }
+            if (m_ad >= 0 && m_ad < int(used.size())) {
+                look = {used[size_t(m_ad)].id, used[size_t(m_ad)].paint, 0, {}, {}};
+                carPanel(g.catalogue().get(used[size_t(m_ad)].id), &g.catalogue().get(g.active().id));
+            }
+            break;
+        }
+        case Page::Ad: {
+            g.advertise();
+            m_ad = std::clamp(m_ad, 0, int(g.used().size()) - 1);
+            const UsedCar u = g.used()[size_t(m_ad)];
+            const CarOffer& o = g.catalogue().get(u.id);
+            title(o.title);
+            m_menu.area(x, y, w, bottom);
+            look = {u.id, u.paint, 0, {}, {}};
+            m_menu.line(tr("Κατάσταση", "Condition"), conditionText(u.condition), u.condition > 0.6f ? kGreen : (u.condition > 0.4f ? kAmber : kRed));
+            m_menu.line(tr("Χιλιόμετρα", "Mileage"), kilometres(u.kilometres), kSoft);
+            m_menu.line(tr("Επισκευή, περίπου", "Repair, about"), euro(u.repair), kAmber);
+            m_menu.line(tr("Μετά αξίζει", "Worth after that"), euro(u.worth), kWhite);
+            const double gain = u.worth - u.price - u.repair;
+            m_menu.line(tr("Κέρδος αν το πουλήσεις", "Profit if you sell it"), (gain > 0 ? "+" : "") + euro(gain), gain > 0 ? kGreen : kRed);
+            if (u.sold) {
+                m_menu.note(tr("Το αγόρασες. Σε περιμένει στο γκαράζ σου.", "You bought it. It waits in your garage."));
+                if (m_menu.button(tr("Στο γκαράζ", "To the garage"), " ")) to(Page::Garage);
+            } else if (m_menu.button(tr("Αγόρασέ το", "Buy it"), euro(u.price))) {
+                if (g.buyUsed(m_ad)) message(tr("Δικό σου! Σε περιμένει στο γκαράζ.", "It is yours! It waits in the garage."), 4), send(Event::Saved);
+                else message(tr("Δεν φτάνουν τα χρήματα", "Not enough money"));
+            }
+            carPanel(o, &g.catalogue().get(g.active().id));
+            break;
+        }
         case Page::Sell: {
             m_own = std::clamp(m_own, 0, int(g.cars().size()) - 1);
             const OwnedCar q = g.cars()[size_t(m_own)];
@@ -241,7 +287,8 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             m_menu.area(x, y, w + 60 * s, bottom);
             const auto& jobs = c.missions.offers();
             if (c.missions.looking()) m_menu.note(tr("Ψάχνω δουλειές στους δρόμους γύρω σου…", "Looking for work in the streets around you…"));
-            else if (jobs.empty()) m_menu.note(tr("Δεν βρέθηκαν δουλειές εδώ κοντά.", "No work was found near here."));
+            else if (g.career() && c.missions.run() > 0) m_menu.note(std::to_string(c.missions.run()) + tr(" καλές δουλειές στη σειρά: η επόμενη πληρώνει +", " good jobs in a row: the next one pays +") + format("%.0f %%", double(c.missions.bonus() * 100)));
+            if (!c.missions.looking() && jobs.empty()) m_menu.note(tr("Δεν βρέθηκαν δουλειές εδώ κοντά.", "No work was found near here."));
             for (size_t i = 0; i < jobs.size(); i++) {
                 const Job& j = jobs[i];
                 std::string kind;
@@ -250,14 +297,24 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                     case JobKind::Passenger: kind = tr("Επιβάτες: ", "Passengers: "); break;
                     case JobKind::Urgent: kind = tr("Επείγον: ", "Emergency: "); break;
                     case JobKind::Fragile: kind = tr("Εύθραυστο: ", "Fragile: "); break;
+                    case JobKind::Vip: kind = tr("Επίσημος: ", "Very important: "); break;
+                    case JobKind::Cash: kind = tr("Χρηματαποστολή: ", "Money transport: "); break;
+                    case JobKind::Film: kind = tr("Γύρισμα: ", "Film shoot: "); break;
+                    case JobKind::Haul: kind = tr("Άλλη πόλη: ", "Another town: "); break;
                     default: break;
                 }
+                const bool poor = j.stake && !g.can(j.stake);
                 if (m_menu.button(kind + j.cargo, wayText(j.length()) + (g.career() ? "   ·   " + euro(j.pay) : ""))) {
-                    place = int(i);
-                    send(Event::Job);
+                    if (poor) message(tr("Δεν φτάνουν τα χρήματα για το στοίχημα", "Not enough money for the bet"));
+                    else place = int(i), send(Event::Job);
                 }
                 std::string note = j.from + "  →  " + j.to;
                 if (j.kind == JobKind::Cup) note = tr("Τρεις αγώνες με τους ίδιους ", "Three races against the same ") + std::to_string(j.rivals) + tr(" αντιπάλους, 10 – 7 – 5 – 3 – 2 βαθμοί. Ξεκινάει από ", " rivals, 10 – 7 – 5 – 3 – 2 points. It starts at ") + j.from;
+                else if (j.stake) note += tr(".  Βάζεις ", ".  You put in ") + euro(j.stake) + tr(", τρεις αντίπαλοι. Ο πρώτος τα παίρνει όλα ×3, οι άλλοι τίποτα", ", three rivals. The first one takes it all ×3, the others get nothing");
+                else if (j.kind == JobKind::Vip) note += tr(".  Πολύ ήρεμα και μέσα σε ", ".  Very calmly and within ") + clockText(j.express) + tr(": φιλοδώρημα +60 %", ": tip +60 %");
+                else if (j.kind == JobKind::Cash) note += tr(".  Πέντε σάκοι: κάθε χτύπημα κοστίζει έναν. Μέσα σε ", ".  Five bags: every hit costs one. Within ") + clockText(j.express);
+                else if (j.kind == JobKind::Film) note += tr(".  Ντριφτ, ξυστά περάσματα και άλματα ως το τέλος: ", ".  Drifts, near misses and jumps on the way: ") + format("%.0f", double(j.points)) + tr(" πόντοι, και τα διπλά για διπλά χρήματα", " points, twice as many for twice the money");
+                else if (j.kind == JobKind::Haul) note += tr(".  Μακριά, μην το χτυπήσεις. Κάτω από ", ".  A long way, do not hit anything. Below ") + clockText(j.express) + tr(": +30 %", ": +30 %");
                 else if (j.rivals) note += ".  " + std::to_string(j.rivals) + (j.rivals == 1 ? tr(" αντίπαλος", " rival") : tr(" αντίπαλοι", " rivals")) + tr(", κλειστός δρόμος. 2ος 60 %, τελευταίος 20 %", ", closed road. 2nd 60 %, last 20 %");
                 else if (j.kind == JobKind::Food) note = tr("Τρεις στάσεις, προλαβαίνεις ζεστά μέχρι ", "Three stops, still hot until ") + clockText(j.express) + ".  " + note;
                 else if (j.kind == JobKind::Urgent) note += tr(".  Έχεις μόνο ", ".  You only have ") + clockText(j.express);
@@ -366,9 +423,9 @@ void UIManager::work(UiContext& c, float dt) {
             if (!j.rivals) k = m.time() < j.gold ? kAmber : (m.time() < j.silver ? kWhite : (m.time() < j.bronze ? Colour::hex(0xD08B55) : kSoft));
         } else if (m.phase() == Phase::Under) {
             const JobKind kind = m.job().kind;
-            const bool people = kind == JobKind::Passenger || kind == JobKind::Taxi, clock = kind == JobKind::Food || kind == JobKind::Urgent;
-            right = people ? format("%.0f %%", double(m.comfort() * 100)) : (kind == JobKind::Fragile ? format("%.0f %%", double(m.state() * 100)) : (clock ? (m.timeLeft() < 0 ? "-" : "") + clockText(std::fabs(m.timeLeft())) : clockText(m.time())));
-            float good = people ? m.comfort() : (clock ? saturate(m.timeLeft() / (m.job().express * 0.25f)) : m.state());
+            const bool people = m.people(), clock = kind == JobKind::Food || kind == JobKind::Urgent || kind == JobKind::Haul || kind == JobKind::Cash, film = kind == JobKind::Film;
+            right = film ? format("%.0f / %.0f", double(m.shown()), double(m.job().points)) : people ? format("%.0f %%", double(m.comfort() * 100)) : (kind == JobKind::Fragile ? format("%.0f %%", double(m.state() * 100)) : (clock ? (m.timeLeft() < 0 ? "-" : "") + clockText(std::fabs(m.timeLeft())) : clockText(m.time())));
+            float good = film ? 1.0f : people ? m.comfort() : (clock ? saturate(m.timeLeft() / (m.job().express * 0.25f)) : m.state());
             k = good > 0.7f ? kWhite : (good > 0.4f ? kAmber : kRed);
         }
         if (!right.empty()) m_draw.digits(Font::Head, 34 * s, x + w - 26 * s, y + 22 * s, right, k, Align::Right);

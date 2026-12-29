@@ -6,7 +6,8 @@
 
 namespace gcs {
 
-enum class JobKind { Parcel, Passenger, Race, Food, Urgent, Fragile, Taxi, Cup, Legend, Story }; // Story: a race of the story, see app/GameStory.cpp
+enum class JobKind { Parcel, Passenger, Race, Food, Urgent, Fragile, Taxi, Cup, Legend, Story, // Story: a race of the story, see app/GameStory.cpp
+                     Vip, Cash, Film, Haul };                                                     // a rich customer, bags of money, a car chase for the cinema, a load for another town
 inline bool isRace(JobKind k) { return k == JobKind::Race || k == JobKind::Cup || k == JobKind::Legend || k == JobKind::Story; }
 
 struct JobStage { // what follows after the first way
@@ -26,6 +27,8 @@ struct Job {
     int rivals = 0;                          // races: 0 against the clock, otherwise the number of other drivers
     float express = 0;                       // s, parcels: faster than this gives more; Food and Urgent: the time there is
     std::vector<JobStage> more;              // rounds, shifts, cups
+    int stake = 0;                           // races: money that is put on oneself; the winner gets it three times
+    float points = 0;                        // Film: points for the driving that the director wants
     int legend = -1;                         // race against this one, see activities/Discoveries.h
     uint32_t seed = 0;                       // cups: the same drivers in every race
     float length() const {
@@ -66,7 +69,12 @@ public:
     bool clocked() const { return active() && (isRace(m_job.kind) || m_job.kind == JobKind::Urgent || m_job.kind == JobKind::Food); } // every metre must be driven
     int stage() const { return m_stage; }
     int stages() const { return int(m_job.more.size()) + 1; }
-    float timeLeft() const { return m_job.express - m_time; } // Food, Urgent
+    bool people() const { return m_job.kind == JobKind::Passenger || m_job.kind == JobKind::Taxi || m_job.kind == JobKind::Vip; } // somebody is on board and wants a calm ride
+    float timeLeft() const { return m_job.express - m_time; } // Food, Urgent, Vip, Cash, Haul
+    float style = 0;                                          // points for the driving so far, told by Game
+    float shown() const { return std::max(style - m_styleFrom, 0.0f); } // Film: points since the camera runs
+    int run() const { return m_run; }                         // good jobs in a row
+    float bonus() const { return 0.05f * float(std::min(m_run, 10)); } // for them, share of the pay
     struct Score {
         std::string name; // empty: the player
         int points = 0;
@@ -107,7 +115,8 @@ private:
     Job m_job;
     Phase m_phase = Phase::None;
     float m_time = 0, m_wait = 0, m_comfort = 1, m_state = 1, m_away = 0;
-    int m_stage = 0, m_calls = -1;
+    float m_styleFrom = 0;
+    int m_stage = 0, m_calls = -1, m_run = 0;
     std::vector<Score> m_scores;
     double m_stopX = 0, m_stopZ = 0; // where the next ones are picked up
     DVec3 m_line;

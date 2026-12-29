@@ -316,6 +316,7 @@ void Game::career(float dt) {
     m_missions.starters = m_rivals.count();
     m_missions.order.clear();
     for (int k = 1; k <= m_rivals.count(); k++) m_missions.order.push_back(m_rivals.name(k));
+    m_missions.style = float(m_log.value(Stat::DriftPoints) + 300 * m_log.value(Stat::NearMisses) + 200 * m_log.value(Stat::Overtakes) + 400 * m_log.value(Stat::Jumps));
     m_missions.update(place, p.speed(), p.acceleration(), dt, m_navigation, m_garage);
     if (m_missions.place) { // to the start line
         m_missions.place = false;

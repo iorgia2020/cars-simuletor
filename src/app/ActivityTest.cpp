@@ -147,7 +147,7 @@ int testActivities() {
     // The last chapter gives a car
     {
         DriverLog all;
-        for (int i = 0; i < kStats; i++) all.add(Stat(i), 5e6);
+        for (int i = 0; i < kStats; i++) all.add(Stat(i), 2e7);
         for (int i = 0; i < 40; i++) all.settle(g);
         check("everything can be done", all.chapter() == int(chapters().size()) && all.achieved() == int(achievements().size()) && all.presents.size() == 1);
         check("present", g.gift(all.presents[0], 0, 1) && g.owns(all.presents[0]) && !g.gift("no_such_car", 0, 1));

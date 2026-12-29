@@ -51,4 +51,5 @@ class Chatterbox:
         else:
             return None
         tokens = np.concatenate([prompt, np.array([out[1:]], np.int64)], 1)
+        tokens = np.where(tokens >= START, 0, tokens)  # a word that is not a sound: silence
         return self.decoder.run(None, {'speech_tokens': tokens, 'speaker_embeddings': person, 'speaker_features': sound})[0][0].astype(float)

@@ -56,6 +56,12 @@ const StatInfo kInfo[kStats] = {
     {"weeklies", "Προκλήσεις εβδομάδας", "Weekly challenges", "", false},
     {"repairs", "Επισκευές με τα χέρια σου", "Repairs by hand", "", false},
     {"refuels", "Γεμίσματα", "Refuels", "", false},
+    {"vips", "Επίσημοι πελάτες", "Important customers", "", false},
+    {"cash_runs", "Χρηματαποστολές", "Money transports", "", false},
+    {"films", "Γυρίσματα ταινιών", "Film shoots", "", false},
+    {"hauls", "Μεταφορές σε άλλη πόλη", "Loads to another town", "", false},
+    {"bets", "Στοιχήματα που κέρδισες", "Bets won", "", false},
+    {"flipped", "Κέρδος από μεταχειρισμένα", "Profit from used cars", "€", true},
 };
 std::string number(double v) {
     std::string s = euro(std::floor(v + 1e-6));
@@ -178,6 +184,18 @@ const std::vector<Achievement>& achievements() {
         {"income1", S::Income, 20000, "Δουλεύουν άλλοι για σένα", "Others work for you", 900, 3000},
         {"day1", S::Days, 7, "Μια εβδομάδα παρέα", "A week together", 500, 1500},
         {"day2", S::Days, 30, "Ένας μήνας παρέα", "A month together", 1500, 6000},
+        {"vip1", S::Vips, 5, "Οδηγός των αστέρων", "Driver of the stars", 500, 2000},
+        {"cash1", S::CashRuns, 5, "Ούτε σεντ δεν χάθηκε", "Not a cent was lost", 600, 2500},
+        {"film1", S::Films, 3, "Κασκαντέρ", "Stunt driver", 500, 2000},
+        {"film2", S::Films, 15, "Το Χόλιγουντ παίρνει τηλέφωνο", "Hollywood is calling", 1500, 8000},
+        {"haul1", S::Hauls, 3, "Νταλίκα δεν χρειάζεται", "Who needs a lorry", 600, 2500},
+        {"haul2", S::Hauls, 20, "Όλη η Ελλάδα ένας δρόμος", "All of Greece is one road", 2000, 15000},
+        {"bet1", S::Bets, 3, "Όλα ή τίποτα", "All or nothing", 500, 2000},
+        {"flip1", S::Flipped, 5000, "Έμπορος", "Trader", 500, 2000},
+        {"flip2", S::Flipped, 100000, "Βασιλιάς της μάντρας", "King of the car lot", 2000, 15000},
+        {"money3", S::Earned, 1000000, "Εκατομμυριούχος", "Millionaire", 3000, 25000},
+        {"money4", S::Earned, 10000000, "Ο πλουσιότερος στην πόλη", "The richest in town", 6000, 100000},
+        {"shop2", S::Businesses, 8, "Μεγιστάνας", "Tycoon", 2500, 20000},
         {"repair1", S::Repairs, 5, "Λαδωμένα χέρια", "Greasy hands", 300, 600},
     };
     return list;
@@ -192,6 +210,15 @@ const std::array<Business, kBusinesses>& businesses() {
         {"fuel", "Βενζινάδικο", "Petrol station", "Τέσσερις αντλίες στην εθνική.", "Four pumps on the motorway.", 60000, 18, 9000},
         {"tuning", "Βελτιωτήριο", "Tuning shop", "Εκεί στέλνουν όλοι τα αμάξια τους.", "Where everybody sends their cars.", 110000, 24, 15000},
         {"track", "Πίστα αγώνων", "Race track", "Μέρες πίστας κάθε Σαββατοκύριακο.", "Track days every weekend.", 220000, 32, 27000},
+        {"kiosk", "Περίπτερο", "Kiosk", "Νερά, τσίχλες και εφημερίδες, ανοιχτό όλη νύχτα.", "Water, gum and newspapers, open all night.", 1400, 1, 380},
+        {"courier", "Εταιρεία κούριερ", "Courier company", "Πέντε μηχανάκια που ξέρουν κάθε στενό.", "Five scooters that know every alley.", 4500, 4, 1050},
+        {"bakery", "Φούρνος", "Bakery", "Κουλούρια από τις πέντε το πρωί.", "Sesame rings from five in the morning.", 11000, 7, 2200},
+        {"rental", "Ενοικιάσεις στη Σαντορίνη", "Car rental on Santorini", "Κάμπριο για ζευγάρια που κυνηγάνε το ηλιοβασίλεμα.", "Convertibles for couples who chase the sunset.", 380000, 36, 44000},
+        {"beach", "Μπιτς μπαρ στη Μύκονο", "Beach bar on Mykonos", "Μουσική από το μεσημέρι, ουρά από το απόγευμα.", "Music from noon, a queue from the afternoon.", 650000, 42, 72000},
+        {"hotel", "Ξενοδοχείο στην Κέρκυρα", "Hotel on Corfu", "Εκατό δωμάτια με θέα στη θάλασσα.", "A hundred rooms with a view of the sea.", 1200000, 48, 128000},
+        {"marina", "Μαρίνα στον Φλοίσβο", "Marina at Flisvos", "Κάθε κότερο πληρώνει τη θέση του.", "Every yacht pays for its berth.", 2200000, 55, 225000},
+        {"ferries", "Ακτοπλοϊκή εταιρεία", "Ferry company", "Από τον Πειραιά για όλο το Αιγαίο.", "From Piraeus to all of the Aegean.", 4000000, 62, 420000},
+        {"team", "Ομάδα αγώνων", "Racing team", "Το δικό σου όνομα πάνω στα αμάξια.", "Your own name on the cars.", 8000000, 70, 850000},
     }};
     return list;
 }
@@ -233,7 +260,7 @@ void DriverLog::settle(GarageSystem& garage) {
     reach(Stat::Earned, garage.career() ? garage.earned() : 0);
     m_free = !garage.career();
     if (garage.mode() != GarageSystem::Mode::None) {
-        if (!m_free) reach(Stat::Cars, double(garage.cars().size()));
+        if (!m_free) reach(Stat::Cars, double(garage.cars().size())), reach(Stat::Flipped, garage.flipped());
         int most = 0;
         for (const OwnedCar& c : garage.cars()) {
             int n = 0;

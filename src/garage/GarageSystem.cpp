@@ -99,28 +99,71 @@ bool GarageSystem::buy(const std::string& id, int paint) {
     const CarOffer& o = m_cars->get(id);
     if (!m_cars->has(id) || !can(o.price)) return false;
     pay(o.price, tr("Αγορά: ", "Bought: ") + o.title);
-    m_owned.push_back({id, paint, 0, o.usedKilometres(), o.usedKilometres(), 1, 1});
+    m_owned.push_back({id, paint, 0, o.usedKilometres(), o.usedKilometres(), 0, 1, 1});
     m_active = int(m_owned.size()) - 1;
     return true;
 }
 bool GarageSystem::gift(const std::string& id, int paint, float condition) {
     if (!m_cars->has(id) || !career()) return false;
     const CarOffer& o = m_cars->get(id);
-    m_owned.push_back({id, paint, 0, o.usedKilometres(), o.usedKilometres(), condition < 0.9f ? 0.12f : 1.0f, clamp(condition, 0.05f, 1)});
+    m_owned.push_back({id, paint, 0, o.usedKilometres(), o.usedKilometres(), 0, condition < 0.9f ? 0.12f : 1.0f, clamp(condition, 0.05f, 1)});
     return true;
 }
 double GarageSystem::value(const OwnedCar& c) const {
     const CarOffer& o = m_cars->get(c.id);
     double driven = std::max(c.kilometres - c.bought, 0.0);
     double v = o.price * 0.85 * std::max(1 - driven / 60000, 0.35) + tuneWorth(c.tuning, o.data) - repairPrice(c) * 1.1;
+    if (c.paid > 0 && c.condition < 0.9f) v = std::min(v, c.paid * 0.95); // a tired one that was just bought: nobody pays more before it is repaired
     return std::max(std::floor(v / 10) * 10, 150.0);
 }
 bool GarageSystem::sell(int index) {
     if (m_owned.size() < 2 || index < 0 || index >= int(m_owned.size())) return false;
     const OwnedCar c = m_owned[size_t(index)];
     earn(value(c), tr("Πώληση: ", "Sold: ") + m_cars->get(c.id).title);
+    if (c.paid > 0) m_flipped += std::max(value(c) - c.paid, 0.0);
     m_owned.erase(m_owned.begin() + index);
     if (m_active >= index) m_active = std::max(m_active - 1, 0);
+    return true;
+}
+
+void GarageSystem::advertise() {
+    if (!m_used.empty() || !m_cars || m_cars->all().empty()) return;
+    Random r{m_usedSeed * 2654435761u + uint32_t(m_usedDate) * 31u + 5};
+    const auto& all = m_cars->all();
+    for (int i = 0; i < 6; i++) {
+        UsedCar u;
+        const CarOffer* o = nullptr;
+        for (int tries = 0; tries < 40; tries++) { // two that everybody can pay, two in the middle, two expensive ones
+            o = &all[size_t(r.next() % uint32_t(all.size()))];
+            const bool fits = i < 2 ? o->price < 15000 : (i < 4 ? o->price >= 12000 && o->price < 60000 : o->price >= 45000);
+            bool twice = false;
+            for (const UsedCar& q : m_used) twice |= q.id == o->id;
+            if (fits && !twice) break;
+        }
+        u.id = o->id;
+        u.paint = int(r.next() % 9u);
+        if (!CarCatalogue::detailed(u.id)) u.paint = int(r.next() % uint32_t(streetPaints().size()));
+        u.condition = r.range(0.25f, 0.8f);
+        u.kilometres = o->usedKilometres() + std::floor(double(r.range(20, 160))) * 1000;
+        OwnedCar c;
+        c.id = u.id, c.condition = u.condition, c.kilometres = c.bought = u.kilometres;
+        u.repair = repairPrice(c);
+        const double tired = value(c);
+        c.condition = 1;
+        u.worth = value(c);
+        u.price = std::max(std::floor(tired * double(r.range(0.66f, 0.95f)) / 50) * 50, 200.0);
+        m_used.push_back(u);
+    }
+}
+bool GarageSystem::buyUsed(int number) {
+    if (number < 0 || number >= int(m_used.size()) || m_used[size_t(number)].sold) return false;
+    UsedCar& u = m_used[size_t(number)];
+    if (!can(u.price)) return false;
+    pay(u.price, tr("Μεταχειρισμένο: ", "Used car: ") + m_cars->get(u.id).title);
+    OwnedCar c;
+    c.id = u.id, c.paint = u.paint, c.condition = u.condition, c.kilometres = c.bought = u.kilometres, c.fuel = 0.3f, c.paid = u.price;
+    m_owned.push_back(c);
+    u.sold = true;
     return true;
 }
 
@@ -202,6 +245,7 @@ void GarageSystem::progress(Challenge kind, float amount) {
     }
 }
 void GarageSystem::drive(float metres, bool clean, bool night, bool dirt) {
+    if ((m_usedKm += metres / 1000) >= 25) m_usedKm = 0, m_usedSeed = m_usedSeed % 1000000 + 1, m_used.clear(); // other cars are for sale now
     float km = metres * 0.001f;
     progress(Challenge::Drive, km);
     if (night) progress(Challenge::Night, km);
@@ -218,6 +262,7 @@ void GarageSystem::drive(float metres, bool clean, bool night, bool dirt) {
 void GarageSystem::finishedJob(bool race) { progress(race ? Challenge::Race : Challenge::Jobs, 1); }
 
 void GarageSystem::newDay(int date) {
+    if (date != m_usedDate) m_usedDate = date, m_used.clear();
     if (date == m_date && m_challenges.size() == 3) return;
     m_date = date;
     m_challenges.clear();
@@ -256,6 +301,16 @@ void GarageSystem::load(const Ini& f) {
         m_earned = real("garage", "earned", 0);
         m_spent = real("garage", "spent", 0);
         m_clean = f.number("garage", "clean", 0);
+        m_usedSeed = uint32_t(std::max(f.integer("used", "seed", 1), 1));
+        m_usedKm = std::max(f.number("used", "kilometres", 0), 0.0f);
+        m_flipped = std::max(real("used", "flipped", 0), 0.0);
+        m_used.clear();
+        const int gone = f.integer("used", "sold", 0), of = f.integer("used", "date", 0);
+        if (of) {
+            m_usedDate = of;
+            advertise();
+            for (size_t i = 0; i < m_used.size(); i++) m_used[i].sold = gone >> i & 1;
+        }
         for (int i = 0; i < f.integer("garage", "cars", 0) && i < 500; i++) {
             std::string s = "owned" + std::to_string(i);
             OwnedCar c;
@@ -266,6 +321,7 @@ void GarageSystem::load(const Ini& f) {
             c.leather = std::clamp(f.integer(s, "leather", 0), 0, 3);
             c.kilometres = std::max(real(s, "kilometres", 0), 0.0);
             c.bought = real(s, "bought", c.kilometres);
+            c.paid = real(s, "paid", 0);
             c.fuel = clamp(f.number(s, "fuel", 1), 0, 1);
             c.condition = clamp(f.number(s, "condition", 1), 0, 1);
             if (c.condition < 0.999f) c.damage.load(f, s);
@@ -321,6 +377,10 @@ void GarageSystem::save(Ini& f) const {
     f.set("garage", "earned", format("%.2f", m_earned));
     f.set("garage", "spent", format("%.2f", m_spent));
     f.set("garage", "clean", m_clean);
+    int gone = 0;
+    for (size_t i = 0; i < m_used.size(); i++) gone |= int(m_used[i].sold) << i;
+    f.set("used", "seed", int(m_usedSeed)), f.set("used", "kilometres", m_usedKm), f.set("used", "sold", gone), f.set("used", "date", m_usedDate);
+    f.set("used", "flipped", format("%.2f", m_flipped));
     f.set("garage", "cars", int(m_owned.size()));
     f.set("garage", "active", m_active);
     for (size_t i = 0; i < m_owned.size(); i++) {
@@ -331,6 +391,7 @@ void GarageSystem::save(Ini& f) const {
         f.set(s, "leather", c.leather);
         f.set(s, "kilometres", format("%.3f", c.kilometres));
         f.set(s, "bought", format("%.3f", c.bought));
+        if (c.paid > 0) f.set(s, "paid", format("%.2f", c.paid));
         f.set(s, "fuel", c.fuel);
         f.set(s, "condition", c.condition);
         c.damage.save(f, s);

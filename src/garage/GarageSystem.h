@@ -12,6 +12,7 @@ struct OwnedCar {
     std::string id;
     int paint = 0, leather = 0;
     double kilometres = 0, bought = 0; // on the clock; when it was bought
+    double paid = 0;                   // for a used one
     float fuel = 1, condition = 1;     // share of the tank; 1 like new .. 0 wreck
     CarTuning tuning;
     CarDamage damage; // what can be seen of it
@@ -25,6 +26,14 @@ struct CarLook { // a car to be seen
     CarTuning tuning;
     CarDamage damage;
     bool operator==(const CarLook&) const = default;
+};
+
+struct UsedCar { // an advertisement: cheap, but tired. Repaired it is worth more
+    std::string id;
+    int paint = 0;
+    float condition = 1;
+    double kilometres = 0, price = 0, repair = 0, worth = 0; // worth: what a dealer pays for it after the repair
+    bool sold = false;
 };
 
 struct Booking {
@@ -77,6 +86,13 @@ public:
     double value(const OwnedCar& c) const;      // what the dealer pays
     bool sell(int index);                       // never the last one
 
+    // Used cars: six of them, new ones every day and after every 25 km
+    const std::vector<UsedCar>& used() const { return m_used; }
+    void advertise();         // makes the list, when there is none
+    bool buyUsed(int number); // it stands in the garage from now on
+    float nextUsed() const { return std::max(25 - m_usedKm, 0.0f); } // km until there are new ones
+    double flipped() const { return m_flipped; }                      // earned with cars that were bought used
+
     float worth() const; // better cars are paid better, 0.8 .. 2
 
     double fuelPrice(const OwnedCar& c) const;                  // of one litre or kWh
@@ -109,6 +125,11 @@ private:
     Mode m_mode = Mode::None;
     double m_money = 0, m_earned = 0, m_spent = 0, m_owed = 0;
     std::vector<OwnedCar> m_owned;
+    std::vector<UsedCar> m_used;
+    uint32_t m_usedSeed = 1;
+    float m_usedKm = 0;
+    int m_usedDate = 0;
+    double m_flipped = 0;
     std::vector<EcuPreset> m_presets;
     int m_active = 0, m_date = 0;
     std::deque<Booking> m_bookings;

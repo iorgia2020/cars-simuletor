@@ -18,6 +18,7 @@ void Game::jumped() { // the car was put to another place
 }
 
 void Game::workDone(const MissionSystem::Result& r) {
+    log::info("work done: %s; %s; %.0f euro", r.title.c_str(), r.text.c_str(), r.money);
     raceSaid(r);
     const double km = double(r.metres) / 1000;
     if (isRace(r.kind)) {
@@ -25,6 +26,7 @@ void Game::workDone(const MissionSystem::Result& r) {
         const bool alone = r.kind == JobKind::Race && !m_missions.job().rivals;
         if (r.win && (r.kind != JobKind::Cup || !r.last)) m_log.add(Stat::Wins);
         if (r.medal == 1 && alone) m_log.add(Stat::Golds);
+        if (r.kind == JobKind::Race && r.win && m_missions.job().stake) m_log.add(Stat::Bets);
         double xp = r.win ? 260 : (r.good ? 140 : 50);
         if (r.kind == JobKind::Cup && r.last && r.metres > 0) {
             if (r.win) m_log.add(Stat::Cups);
@@ -47,6 +49,10 @@ void Game::workDone(const MissionSystem::Result& r) {
         case JobKind::Urgent: m_log.add(Stat::Urgent); break;
         case JobKind::Fragile: m_log.add(Stat::Fragile); break;
         case JobKind::Taxi: m_log.add(Stat::TaxiShifts); break;
+        case JobKind::Vip: m_log.add(Stat::Vips); break;
+        case JobKind::Cash: m_log.add(Stat::CashRuns); break;
+        case JobKind::Film: m_log.add(Stat::Films); break;
+        case JobKind::Haul: m_log.add(Stat::Hauls); break;
         default: break;
     }
     m_log.experience(120 + 45 * km, tr("Δουλειά", "Job"));

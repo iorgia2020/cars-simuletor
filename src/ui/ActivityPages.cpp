@@ -80,6 +80,7 @@ void UIManager::activityPage(UiContext& c, float x, float y, float w, float bott
                 if (c.missions.offers().empty()) send(Event::Look);
                 to(Page::Work);
             }
+            if (career && m_menu.button(tr("Μεταχειρισμένα αυτοκίνητα", "Used cars"), tr("αγόρασε, επισκεύασε, πούλησε", "buy, repair, sell"))) to(Page::Ads);
             if (m_menu.button(tr("Θρύλοι των δρόμων", "Legends of the streets"), of(size_t(beaten), legends().size()))) to(Page::Legends);
             if (m_menu.button(tr("Αξιοθέατα της Ελλάδας", "Sights of Greece"), of(size_t(seen), sights().size()))) to(Page::Sights);
             if (m_menu.button(tr("Κάμερες, ζώνες ταχύτητας και ντριφτ", "Speed cameras, speed and drift zones"), statText(Stat::FullStars, log.value(Stat::FullStars)) + tr(" με 3 αστέρια", " with 3 stars"))) to(Page::RoadSpots);
@@ -197,7 +198,10 @@ void UIManager::activityPage(UiContext& c, float x, float y, float w, float bott
                     send(Event::Saved);
                 }
             }
-            for (int i = 0; i < kBusinesses; i++) {
+            std::array<int, kBusinesses> order;
+            for (int i = 0; i < kBusinesses; i++) order[size_t(i)] = i;
+            std::stable_sort(order.begin(), order.end(), [](int a, int b) { return businesses()[size_t(a)].price < businesses()[size_t(b)].price; });
+            for (const int i : order) {
                 const Business& b = businesses()[size_t(i)];
                 const int size = log.owns(i);
                 const bool locked = log.level() < b.level, full = size >= kBusinessLevels;

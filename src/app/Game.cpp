@@ -371,6 +371,7 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
             }
             case Event::Look: m_missions.look(m_vehicle.pose().position, m_garage.worth()); break;
             case Event::Job:
+                if (const auto& all = m_missions.offers(); size_t(m_ui.place) < all.size() && all[size_t(m_ui.place)].stake) m_garage.pay(all[size_t(m_ui.place)].stake, tr("Στοίχημα", "Bet"));
                 m_missions.accept(size_t(m_ui.place), m_navigation);
                 enter(State::Driving);
                 m_firstDrive = false;

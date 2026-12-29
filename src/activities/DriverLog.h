@@ -19,6 +19,7 @@ enum class Stat {
     Sights, Towns, Islands, Coins, Barns,
     Traps, TrapStars, ZoneStars, DriftStars, FullStars,
     Escapes, Caught, Photos, Earned, Cars, Tuned, Businesses, Income, Days, Dailies, Weeklies, Repairs, Refuels,
+    Vips, CashRuns, Films, Hauls, Bets, Flipped,
     Count
 };
 constexpr int kStats = int(Stat::Count);
@@ -58,7 +59,7 @@ struct Business {
     int price, level;  // level of the driver that is needed
     double perHour;    // euro in an hour of play
 };
-constexpr int kBusinesses = 7, kBusinessLevels = 3;
+constexpr int kBusinesses = 16, kBusinessLevels = 3;
 const std::array<Business, kBusinesses>& businesses();
 
 struct WeekGoal {
