@@ -193,11 +193,12 @@ void Game::storyStep(float dt) {
             if (t.time > t.limit) return endMission(false, tr("Τέλειωσε ο χρόνος", "The time is over"));
             break;
     }
-    if (t.radio < q.radio.size() && share >= q.radio[t.radio].at && t.said > 5) {
+    if (t.radio < q.radio.size() && share >= q.radio[t.radio].at && t.said > std::max(5.0f, t.voiced + 0.8f)) {
         const StoryLine& l = q.radio[t.radio++].line;
         t.radioWho = nameOf(l.who), t.radioText = text(l), t.radioColour = storyPerson(l.who).colour;
         t.said = 0;
         m_audio.cue(Cue::Move);
+        t.voiced = say(storyVoice(l.who), l.greek, l.english, l.who == Who::You ? AudioScene::Talk::Near : AudioScene::Talk::Phone, 0, 0.9f);
     }
 }
 
@@ -373,6 +374,7 @@ void Game::endScene() {
     for (const uint32_t b : m_scene.bodies) m_vehicle.physicsWorld().removeVehicle(b);
     if (!m_venue || m_venue->kind != int(VenueKind::Dealer)) setStand(1, "", 0);
     m_scene = SceneRun();
+    hush();
     m_cut = true;
 }
 
@@ -395,8 +397,15 @@ void Game::sceneShot() {
     for (auto& [who, b] : s.people) {
         const Bystander* to = &b == speaker ? listener : speaker;
         if (to) b.look(headingOf(Vec3(to->feet() - b.feet())));
-        b.act(&b == speaker ? "talk" : idleOf(who));
+        b.act(idleOf(who));
+        const DVec3 eyes = to ? to->feet() + Vec3{0, 1.62f, 0} : DVec3{};
+        b.watch(to ? &eyes : nullptr);
+        b.feel(who == Who::Aris ? -0.35f : (who == Who::Vlachou ? -0.1f : 0.12f));
     }
+    sceneVoice();
+    if (speaker && s.voiced <= 0)
+        for (auto& [who, b] : s.people)
+            if (&b == speaker) b.act("talk");
     const Vec3 f = ahead(s.heading), right{-f.z, 0, f.x};
     const float half = (m_vehicle.physics().data().rear - m_vehicle.physics().data().front) * 0.5f;
     const Vec3 up{0, 1, 0};
@@ -530,7 +539,7 @@ void Game::sceneStep(float dt) {
     const std::string now = text(s.scene->lines[s.line]);
     size_t letters = 0;
     for (const char c : now) letters += (uint8_t(c) & 0xC0) != 0x80;
-    const float enough = 1.6f + float(letters) * 0.062f;
+    const float enough = s.voiced > 0 ? s.voiced + 0.65f : 1.6f + float(letters) * 0.062f;
     if ((next && s.said > 0.35f) || s.said > enough + (s.line == 0 ? 1.2f : 0.0f)) {
         if (s.line + 1 < s.scene->lines.size()) s.line++, s.said = 0, sceneShot();
         else over();

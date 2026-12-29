@@ -308,6 +308,7 @@ void UIManager::page(UiContext& c, float dt) {
             m_menu.slider(tr("Λάστιχα, αέρας, αυτοκίνητο", "Tyres, wind, car"), t.sound.car, 0, 1, 0.05f, percent);
             m_menu.slider(tr("Περιβάλλον", "Surroundings"), t.sound.world, 0, 1, 0.05f, percent);
             m_menu.slider(tr("Μουσική στο αυτοκίνητο", "Music in the car"), t.sound.music, 0, 1, 0.05f, percent);
+            m_menu.slider(tr("Φωνές ανθρώπων", "Voices of people"), t.sound.voice, 0, 1, 0.05f, percent);
             m_menu.slider(tr("Μενού", "Menu"), t.sound.menu, 0, 1, 0.05f, percent);
             break;
         }
@@ -585,6 +586,7 @@ void UIManager::frame(UiContext& c, float dt) {
     m_draw.begin(m_w, m_h);
     m_count = damp(m_count, c.pictures, 0.25f, dt);
     m_messageTime = std::max(m_messageTime - dt, 0.0f);
+    if (m_page == Page::None || c.shop) m_saidTime = std::max(m_saidTime - dt, 0.0f), m_saidAge += dt;
     c.online.look(m_page == Page::Online && !c.online.on() && !c.online.busy());
     m_black = approach(m_black, 0, dt * 1.6f);
     if (hidden) return;
@@ -661,6 +663,11 @@ void UIManager::frame(UiContext& c, float dt) {
         float a = saturate(m_messageTime * 3), w = m_draw.width(Font::Strong, 24 * s, m_message) + 56 * s, y = (m_page == Page::None && c.missions.active() ? 168 : 60) * s;
         m_draw.box(m_w / 2 - w / 2, y, w, 56 * s, kPanel.fade(a), 12 * s);
         m_draw.text(Font::Strong, 24 * s, m_w / 2, y + 20 * s, m_message, kWhite.fade(a), Align::Centre);
+    }
+    if (m_saidTime > 0 && !m_said.empty() && (m_page == Page::None || c.shop) && !c.story.scene) {
+        const float a = saturate(m_saidTime * 4) * saturate(m_saidAge * 6), w = m_draw.width(Font::Strong, 28 * s, m_said), y = m_h - 236 * s;
+        m_draw.shadow(m_w / 2 - w / 2 - 28 * s, y - 10 * s, w + 56 * s, 54 * s, Colour{0, 0, 0, 0.55f * a}, 22 * s, 40 * s);
+        m_draw.text(Font::Strong, 28 * s, m_w / 2, y, m_said, kWhite.fade(a), Align::Centre);
     }
     if (c.settings.view.counter) m_draw.digits(Font::Strong, 22 * s, m_w - 40 * s, 36 * s, format("%.0f fps", double(m_count)), kGreen, Align::Right);
     if (m_black > 0) {

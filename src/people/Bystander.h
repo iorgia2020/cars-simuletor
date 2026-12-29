@@ -1,10 +1,20 @@
 // Somebody who works at a place: stands there, talks to the player, walks along points, works
 #pragma once
+#include "audio/VoiceBank.h"
 #include "people/People.h"
 #include <deque>
 #include <functional>
 
 namespace gcs {
+
+class HeadTurn { // The head goes towards what a person looks at, and moves a little while speaking; the eyes do the rest
+public:
+    // eyes: the place to look at, nullptr: straight ahead. Changes the pose; mouth: its place in the world
+    void update(const PeopleData& data, int person, Pose& pose, DVec3 feet, Quat rotation, const DVec3* eyes, LivingFace& face, bool speaks, Speech::Mouth m, float mood, float dt, DVec3* mouth);
+
+private:
+    float m_yaw = 0, m_pitch = 0;
+};
 
 class Bystander {
 public:
@@ -17,6 +27,13 @@ public:
     void act(const std::string& move); // now, at this place
     void face(const DVec3* somebody) { m_to = somebody ? *somebody : DVec3{}, m_faces = somebody != nullptr; } // turns to the player and talks
     void carry(bool on, const DVec3* target = nullptr) { m_carries = on, m_reaches = target != nullptr, m_hand = target ? *target : DVec3{}; }
+
+    void speak(const SpeechPtr& s) { m_speech = s, m_spoken = -0.05f; } // the sound needs a moment
+    bool speaks() const { return m_speech && m_spoken < m_speech->seconds(); }
+    void watch(const DVec3* eyes) { m_watch = eyes ? *eyes : DVec3{}, m_watches = eyes != nullptr; } // looks there with head and eyes
+    void feel(float mood) { m_mood = mood; } // -1 angry .. 1 glad
+    DVec3 mouth() const { return m_mouth; }
+    int steps() const { return m_steps; }    // that touched the ground
 
     void update(float dt, const std::function<double(DVec3)>& ground);
     PersonView view() const;
@@ -35,6 +52,13 @@ private:
     bool m_faces = false, m_turned = true, m_carries = false, m_reaches = false;
     Pose m_pose, m_from;
     Vec3 m_tint{1, 1, 1};
+    LivingFace m_face;
+    HeadTurn m_head;
+    SpeechPtr m_speech;
+    float m_spoken = 0, m_mood = 0.12f, m_gone = 0;
+    DVec3 m_watch, m_mouth;
+    bool m_watches = false;
+    int m_steps = 0, m_stand = 0;
 };
 
 // The right hand holds something: at the target, or before the body

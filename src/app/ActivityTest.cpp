@@ -6,6 +6,9 @@
 #include "core/Files.h"
 #include "core/Log.h"
 #include "garage/GarageSystem.h"
+#include "audio/VoiceBank.h"
+#include "people/Face.h"
+#include "people/Talk.h"
 #include "story/Story.h"
 #include "weather/WeatherSystem.h"
 #include <set>
@@ -49,6 +52,68 @@ int testActivities() {
         for (const auto& m : mainland)
             for (const Island& i : islands())
                 if (std::string(i.english) == m.name) check("mainland near an island", std::hypot(i.x - m.x, i.z - m.z) > double(i.reach));
+    }
+
+    // Voices: every line has been spoken, in both languages, and the mouth moves with it
+    {
+        std::string list; // for tools/build_voices.py
+        VoiceBank bank[2];
+        const bool there[2] = {bank[0].load(files::data("voices/greek.bin")), bank[1].load(files::data("voices/english.bin"))};
+        check("voices, Greek", there[0]), check("voices, English", there[1]);
+        double seconds = 0;
+        int lines = 0;
+        auto line = [&](const std::string& who, const char* greek, const char* english) {
+            for (int k = 0; k < 2; k++) {
+                const std::string t = k ? english : greek;
+                list += who + (k ? "\ten\t" : "\tel\t") + t + "\n";
+                if (!there[k]) continue;
+                const SpeechPtr s = bank[k].get(who, t);
+                check("spoken by " + who + ": " + t, s && s->seconds() > 0.3f && s->seconds() < 22);
+                if (!s) continue;
+                float loud = 0, open = 0;
+                for (const float v : s->x) loud = std::max(loud, std::fabs(v));
+                for (const auto& m : s->mouth) open = std::max(open, m.open);
+                check("voice is heard: " + t, loud > 0.15f && loud < 1.3f && open > 0.4f && s->at(s->seconds() + 1).open == 0);
+                seconds += double(s->seconds()), lines++;
+            }
+        };
+        for (const StoryLine& l : storyLines()) line(storyVoice(l.who), l.greek, l.english);
+        for (const TalkLine& l : talkLines()) line(l.who, l.greek, l.english);
+        for (size_t i = 0; i < legends().size(); i++) line(legendVoice(int(i)), legends()[i].text, legends()[i].textEnglish);
+        files::writeSafely(files::saveFolder() + "voices.txt", list.data(), list.size());
+        log::info("voices: %d lines, %.1f minutes", lines, seconds / 60);
+        TalkPicker p;
+        const TalkLine *a = p.pick("woman", Moment::Welcome), *b = p.pick("woman", Moment::Welcome);
+        check("another greeting the second time", a && b && a != b && !p.pick("woman", Moment::Halt));
+    }
+
+    { // The face: an open mouth goes down, closed lids too, eyes look up and to the right
+        Vec3 pivot[kFaceParts];
+        for (Vec3& p : pivot) p = {0, 1.6f, -0.05f};
+        pivot[int(FacePart::Jaw)] = {0, 1.6f, 0.01f};
+        Mat4 rest[kFaceParts], moved[kFaceParts];
+        moveFace(Face(), pivot, rest);
+        Face f;
+        f.jaw = 1, f.shut[0] = f.shut[1] = 1, f.gazeX = 0.3f;
+        moveFace(f, pivot, moved);
+        auto at = [](const Mat4& m, Vec3 p) { return transformPoint(m, p); };
+        const Vec3 chin{0, 1.56f, -0.08f}, lid{0, 1.61f, -0.067f}, pupil{0, 1.6f, -0.067f};
+        const float jaw = at(moved[int(FacePart::Jaw)], chin).y - at(rest[int(FacePart::Jaw)], chin).y, down = at(moved[int(FacePart::LidLeft)], lid).y - at(rest[int(FacePart::LidLeft)], lid).y;
+        check("mouth opens downwards", jaw < -0.010f && jaw > -0.035f);
+        check("lids close downwards", down < -0.006f && down > -0.016f);
+        check("eyes to the right", at(moved[int(FacePart::EyeLeft)], pupil).x > 0.003f);
+        f = Face(), f.gazeY = 0.3f;
+        moveFace(f, pivot, moved);
+        check("eyes up", at(moved[int(FacePart::EyeLeft)], pupil).y > pupil.y + 0.003f);
+        LivingFace l(5);
+        int blinks = 0;
+        bool shut = false;
+        for (int i = 0; i < 6000; i++) {
+            l.update(0.01f, false, 0, 0, {}, 0);
+            const bool now = l.face().shut[0] > 0.8f;
+            blinks += now && !shut, shut = now;
+        }
+        check("blinks 8 to 40 times a minute", blinks >= 8 && blinks <= 40);
     }
 
     // Levels

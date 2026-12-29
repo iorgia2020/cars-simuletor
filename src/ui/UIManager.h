@@ -137,6 +137,7 @@ public:
     void noToasts() { m_toasts.clear(), m_gains.clear(), m_toastTime = 0, m_levelShown = 0; }
     bool speaking() const { return m_messageTime > 0 || m_resultTime > 0; }
     void message(const std::string& text, float seconds = 3);
+    void says(const std::string& text, float seconds) { m_said = text, m_saidTime = seconds, m_saidAge = 0; } // the words of somebody, at the lower edge
     void help(float seconds) { m_help = seconds; } // the most important keys
     void black(float amount) { m_black = amount; } // then becomes clear by itself
     void journey(const std::string& to, float from, float now, float all, float progress); // the next loading picture shows this way
@@ -231,7 +232,8 @@ private:
     Page m_page = Page::None, m_next = Page::None;
     std::vector<Page> m_path; // pages below this one
     float m_w = 1280, m_h = 720, m_s = 1, m_open = 0, m_black = 1;
-    std::string m_message, m_street;
+    std::string m_message, m_street, m_said;
+    float m_saidTime = 0, m_saidAge = 0;
     float m_messageTime = 0, m_streetTime = 0, m_streetWait = 0, m_help = 0;
     float m_rpm = 0, m_speed = 0, m_boost = 0, m_count = 60;
     bool m_leather = false, m_changed = false;

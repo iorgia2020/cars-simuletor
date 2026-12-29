@@ -4,6 +4,7 @@
 #include "audio/CarMusic.h"
 #include "audio/CarSound.h"
 #include "audio/OtherSound.h"
+#include "audio/TalkSound.h"
 #include "audio/WorldSound.h"
 #include <atomic>
 #include <mutex>
@@ -42,7 +43,7 @@ public:
     Load load() const { return {m_share, m_interruptions}; }
 
 private:
-    static constexpr int kPlaces = 6 + AudioScene::kOthers, kStreams = kPlaces + 3, kMostQueued = 5; // front, rear, four wheels, other cars, cabin, surroundings, menu
+    static constexpr int kPlaces = 6 + AudioScene::kOthers + AudioScene::kTalkers, kStreams = kPlaces + 3, kMostQueued = 5; // front, rear, four wheels, other cars, voices, cabin, surroundings, menu
     struct Event {
         enum Kind { Play, Hit, Scrape, Thunder, Moved } kind;
         float value = 0;
@@ -90,6 +91,8 @@ private:
     WorldSound m_world;
     OtherSound::Clips m_otherClips;
     OtherSound m_other[AudioScene::kOthers];
+    TalkSound m_talk[AudioScene::kTalkers];
+    float m_listen = 0; // somebody speaks: the rest is quieter, 0 .. 1
     Clip m_cue[5];
     Voice m_cueVoice[3];
     int m_nextCue = 0;

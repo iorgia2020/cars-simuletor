@@ -1,6 +1,7 @@
 // People: skeletons, movements and how they are drawn. The data comes from tools/build_people.py
 #pragma once
 #include "assets/AssetManager.h"
+#include "people/Face.h"
 #include "render/GeometryPool.h"
 #include "render/GraphicsPipeline.h"
 #include <map>
@@ -36,6 +37,7 @@ public:
     struct Person {
         std::string name;
         Vec3 rest[kMostBones];
+        Vec3 pivot[kFaceParts]; // of the parts of the face, in the pose of the model
         Mat4 inverse[kMostBones];
         std::vector<Vertex> vertices;
         std::vector<uint32_t> indices;
@@ -86,6 +88,7 @@ struct PersonView { // one person in the picture
     float light = 1;       // share of the light of the sky, less in a car
     bool headless = false; // seen from its own eyes
     Vec3 tint{1, 1, 1};    // of the clothes
+    Face face;
 };
 
 class PeopleRenderer {

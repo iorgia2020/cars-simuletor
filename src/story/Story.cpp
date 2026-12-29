@@ -411,4 +411,25 @@ void StoryProgress::save(Ini& f) const {
     f.set("story", "next", m_next), f.set("story", "flags", m_flags), f.set("story", "fails", fails), f.set("story", "ended", ended);
 }
 
+const char* storyVoice(Who w) {
+    static const char* const names[] = {"narrator", "you", "stelios", "dina", "aris", "vlachou", "nikitas", "tasos", "leonidas", "rea"};
+    static_assert(std::size(names) == size_t(Who::Count));
+    return names[size_t(w)];
+}
+
+std::vector<StoryLine> storyLines() {
+    std::vector<StoryLine> all;
+    auto add = [&](const StoryLine& l) {
+        if (std::none_of(all.begin(), all.end(), [&](const StoryLine& o) { return o.who == l.who && std::string(o.greek) == l.greek && std::string(o.english) == l.english; })) all.push_back(l);
+    };
+    for (const StoryMission& m : storyMissions()) {
+        for (const StoryLine& l : m.before.lines) add(l);
+        for (const StoryRadio& r : m.radio) add(r.line);
+        for (const StoryLine& l : m.after.lines) add(l);
+    }
+    for (int f = 0; f < 8; f++)
+        for (const StoryLine& l : storyEnding(f).lines) add(l);
+    return all;
+}
+
 } // namespace gcs

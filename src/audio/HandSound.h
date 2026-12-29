@@ -19,7 +19,7 @@ private:
     };
     void knock(float late, float tone, float toneLevel, float toneFall, float noise, float noiseLevel, float noiseFall, float side);
     Knock m_knocks[10];
-    int m_next = 0, m_steps = -1, m_opened = -1, m_shut = -1;
+    int m_next = 0, m_steps = -1, m_opened = -1, m_shut = -1, m_theirs = -1;
     float m_side = 1, m_pump = 0, m_lift = 0, m_click = 0, m_burst = 0;
     double m_phase[3] = {};
     Filter m_flow, m_motor, m_valve;

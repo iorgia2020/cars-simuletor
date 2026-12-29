@@ -15,6 +15,7 @@ struct Person_ {
     uint32_t colour;   // of the name
 };
 const Person_& storyPerson(Who w);
+const char* storyVoice(Who w); // of tools/build_voices.py
 
 struct StoryLine {
     Who who;
@@ -76,6 +77,7 @@ int storyChapterOf(int mission);
 // The end depends on what was chosen
 enum StoryFlag { kTrustsPolice = 1, kJustice = 2, kSpared = 4 };
 const StoryScene& storyEnding(int flags);
+std::vector<StoryLine> storyLines(); // everything that is said in it, every line once
 
 class StoryProgress {
 public:

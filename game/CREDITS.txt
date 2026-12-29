@@ -30,7 +30,12 @@ Licence: https://creativecommons.org/licenses/by/4.0/
 
 PEOPLE
 Microsoft Rocketbox Avatar Library, (c) Microsoft, MIT License: models, textures and movements of all people.
-  https://github.com/microsoft/Microsoft-Rocketbox   Changes made: smoother meshes, one skeleton for everybody, smaller textures.
+  https://github.com/microsoft/Microsoft-Rocketbox   Changes made: smoother meshes, one skeleton for everybody, smaller textures,
+  other measures of the bodies, faces that move.
+VOICES
+No real person speaks in this game. All voices are machine generated with Supertonic 3 (c) Supertone Inc., OpenRAIL-M licence,
+  https://huggingface.co/Supertone/supertonic-3   Changes made: mixed from its preset voices, filtered.
+
 Car makers' names, model names and badges are trademarks of their owners and are used here only to identify the cars.
 This game is not made, licensed or endorsed by any car maker.
 
@@ -100,7 +105,7 @@ The names on made-up shop signs are common Greek words and do not stand for real
 
 PROGRAM LIBRARIES
 SDL 3 (zlib), Jolt Physics (MIT), OpenAL Soft (LGPL 2 or later, in the separate file OpenAL32.dll, which may be replaced;
-  source: https://openal-soft.org), Zstandard (BSD), libwebp (BSD), Dear ImGui (MIT), stb (MIT), DirectX-Headers (MIT),
+  source: https://openal-soft.org), Zstandard (BSD), libwebp (BSD), Opus (BSD, (c) Xiph.Org, Skype Limited and others), Dear ImGui (MIT), stb (MIT), DirectX-Headers (MIT),
   runtime of GCC and MinGW-w64.
 
 Everything else (the engine, the road and town builder, the other models, the pictures of signs) was made for this game.

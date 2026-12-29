@@ -48,6 +48,7 @@ template <class F> void otherFields(Settings& s, F&& f) {
     f("sound", "world", s.sound.world, 0.0f, 1.0f);
     f("sound", "menu", s.sound.menu, 0.0f, 1.0f);
     f("sound", "music", s.sound.music, 0.0f, 1.0f);
+    f("sound", "voice", s.sound.voice, 0.0f, 1.0f);
     f("sound", "song", s.sound.song, -1, 5);
     f("driving", "automatic", s.driving.automatic, false, true);
     f("driving", "programme", s.driving.programme, 0, 2);

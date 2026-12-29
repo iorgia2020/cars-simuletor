@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(GreeceCarSimulator VERSION 0.23.0 LANGUAGES C CXX RC)
+project(GreeceCarSimulator VERSION 0.24.0 LANGUAGES C CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -78,6 +78,13 @@ file(GLOB WEBP_SRC ${TP}/libwebp/src/dec/*.c ${TP}/libwebp/src/dsp/*.c ${TP}/lib
 add_library(webpdec STATIC ${WEBP_SRC})
 target_include_directories(webpdec PUBLIC ${TP}/libwebp ${TP}/libwebp/src)
 
+# Opus, for the voices: only what decodes is linked
+file(GLOB OPUS_SRC ${TP}/opus/celt/*.c ${TP}/opus/silk/*.c ${TP}/opus/silk/float/*.c ${TP}/opus/src/*.c)
+list(FILTER OPUS_SRC EXCLUDE REGEX "_demo|opus_compare|dump_modes")
+add_library(opusdec STATIC ${OPUS_SRC})
+target_compile_definitions(opusdec PRIVATE OPUS_BUILD USE_ALLOCA HAVE_LRINT HAVE_LRINTF PACKAGE_VERSION="1.5.2")
+target_include_directories(opusdec PUBLIC ${TP}/opus/include PRIVATE ${TP}/opus/celt ${TP}/opus/silk ${TP}/opus/silk/float ${TP}/opus)
+
 add_library(imgui STATIC
     ${TP}/imgui/imgui.cpp ${TP}/imgui/imgui_draw.cpp ${TP}/imgui/imgui_tables.cpp ${TP}/imgui/imgui_widgets.cpp
     ${TP}/imgui/backends/imgui_impl_sdl3.cpp)
@@ -96,7 +103,7 @@ target_include_directories(GreeceCarSimulator PRIVATE
     ${CMAKE_SOURCE_DIR}/shaders
     ${CMAKE_SOURCE_DIR}/src ${TP}/DirectX-Headers/include/directx ${TP}/DirectX-Headers/include ${TP}/stb ${TP}/JoltPhysics ${TP}/openal-soft/include)
 target_link_libraries(GreeceCarSimulator PRIVATE
-    SDL3::SDL3-static Jolt OpenAL imgui zstddec webpdec meshopt d3d12 dxgi dxguid user32 shell32 ole32 dbghelp winmm ws2_32 iphlpapi winhttp)
+    SDL3::SDL3-static Jolt OpenAL imgui zstddec webpdec opusdec meshopt d3d12 dxgi dxguid user32 shell32 ole32 dbghelp winmm ws2_32 iphlpapi winhttp)
 target_compile_definitions(GreeceCarSimulator PRIVATE
     GAME_VERSION="${PROJECT_VERSION}" $<$<CONFIG:Debug>:GAME_DEBUG=1>)
 if(MSVC)

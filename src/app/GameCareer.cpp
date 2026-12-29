@@ -404,6 +404,7 @@ void Game::bought() { // the new car stands before the dealer
     save();
     enter(State::Driving);
     m_ui.black(1);
+    if (m_venue) say("saleswoman", Moment::Bought, AudioScene::Talk::World, 101);
     m_ui.message(tr("Δικό σου! Σε περιμένει έξω: ", "It is yours! It waits outside: ") + m_catalogue.get(m_shown.id).title, 6);
 }
 

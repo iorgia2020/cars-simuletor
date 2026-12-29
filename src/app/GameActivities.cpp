@@ -18,6 +18,7 @@ void Game::jumped() { // the car was put to another place
 }
 
 void Game::workDone(const MissionSystem::Result& r) {
+    raceSaid(r);
     const double km = double(r.metres) / 1000;
     if (isRace(r.kind)) {
         m_log.add(Stat::Races);
@@ -146,6 +147,7 @@ void Game::activities(float dt) {
         m_ui.message(m_police.began ? tr("Αστυνομία! Σταμάτα, ή χάσε τους.", "Police! Stop, or lose them.") : tr("Ήρθε κι άλλο περιπολικό!", "Another patrol car has come!"), 4);
         m_audio.cue(Cue::Back);
     }
+    if (m_police.escaped || m_police.caught) say("police", m_police.escaped ? Moment::Lost : Moment::Caught, m_police.escaped ? AudioScene::Talk::Phone : AudioScene::Talk::World, 2, m_police.escaped ? 0.7f : 1.4f), m_policeWait = 12;
     if (m_police.escaped) {
         const int heat = m_police.heat();
         m_log.add(Stat::Escapes);

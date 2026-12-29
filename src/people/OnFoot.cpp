@@ -315,6 +315,8 @@ void OnFoot::update(VehicleSystem& car, const CarPlaces& c, const WalkInput& in,
         PeopleData::blend(m_pose, m_from, k, m_data->bones());
         m_pose.root = root;
     }
+    if (m_stage == Stage::Walking) m_turnHead.update(*m_data, m_person, m_pose, m_feet, upright(m_heading), m_watches ? &m_watch : nullptr, m_face, false, {}, 0.05f, dt, nullptr);
+    else m_face.update(dt, false, 0, 0, {}, 0);
 }
 
 bool OnFoot::view(PersonView& v, const VehicleSystem& car) const {
@@ -326,6 +328,7 @@ bool OnFoot::view(PersonView& v, const VehicleSystem& car) const {
     const float in = m_stage == Stage::Seated ? 1.0f : (inside ? 1 - smoothstep(0.25f, 0.7f, m_t) : 0.0f);
     v.light = lerp(1.0f, 0.32f, in);
     v.headless = false;
+    v.face = m_face.face();
     return true;
 }
 

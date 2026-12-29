@@ -47,16 +47,17 @@ void PeopleData::load() {
     Bytes b;
     if (!files::read(files::data("people/people.bin"), b)) fatal("data/people/people.bin is missing. Unpack the whole folder of the game again.");
     Reader r{b};
-    if (std::memcmp(r.block(4), "GCPE", 4) != 0 || r.get<uint32_t>() != 1) fatal("data/people/people.bin is damaged. Unpack the whole folder of the game again.");
+    if (std::memcmp(r.block(4), "GCPE", 4) != 0 || r.get<uint32_t>() != 2) fatal("data/people/people.bin is damaged. Unpack the whole folder of the game again.");
     m_bones = int(r.get<uint32_t>());
     const uint32_t people = r.get<uint32_t>(), moves = r.get<uint32_t>();
-    if (m_bones > kMostBones) fatal("data/people/people.bin belongs to another version of the game.");
+    if (m_bones + kFaceParts > kMostBones) fatal("data/people/people.bin belongs to another version of the game.");
     for (int i = 0; i < m_bones; i++) m_name[i] = r.name(), m_parent[i] = r.get<int32_t>();
     for (uint32_t k = 0; k < people; k++) {
         Person p;
         p.name = r.name();
         const uint32_t nv = r.get<uint32_t>(), ni = r.get<uint32_t>();
         for (uint32_t& c : p.counts) c = r.get<uint32_t>();
+        for (Vec3& v : p.pivot) v = r.get<Vec3>();
         for (int i = 0; i < m_bones; i++) p.rest[i] = r.get<Vec3>();
         for (int i = 0; i < m_bones; i++) {
             float f[12];
@@ -69,7 +70,6 @@ void PeopleData::load() {
         std::memcpy(p.indices.data(), r.block(size_t(ni) * 4), size_t(ni) * 4);
         m_people.push_back(std::move(p));
     }
-    for (Person& p : m_people) p.size = p.rest[0].y / m_people[0].rest[0].y;
     for (uint32_t k = 0; k < moves; k++) {
         Move m;
         m.name = r.name();
@@ -88,6 +88,7 @@ void PeopleData::load() {
         }
         m_moves.push_back(std::move(m));
     }
+    for (Person& p : m_people) p.size = p.rest[0].y / m_moves[size_t(move("idle"))].root[0].y; // the movements were recorded with other legs
     log::info("people: %d models, %d movements, %d bones", int(people), int(moves), m_bones);
 }
 
@@ -223,6 +224,10 @@ void PeopleRenderer::add(uint32_t number, const PersonView& v) {
     Placed q;
     m_data->place(v.model, v.pose, q);
     for (int i = 0; i < m_data->bones(); i++) s.now[i] = toMatrix(q.turn[i], q.at[i]) * m_data->person(v.model).inverse[i];
+    Mat4 face[kFaceParts]; // these come after the bones and go with the head
+    moveFace(v.face, m_data->person(v.model).pivot, face);
+    const Mat4 head = s.now[m_data->bone("Bip01 Head")];
+    for (int i = 0; i < kFaceParts; i++) s.now[m_data->bones() + i] = head * face[i];
     if (jump) {
         std::memcpy(s.before, s.now, sizeof s.now);
         s.positionBefore = v.position, s.rotationBefore = v.rotation;
@@ -235,9 +240,10 @@ void PeopleRenderer::bind(const Seen& s, DVec3 origin, int part) {
         uint32_t textures[4];
         Vec4 look; // light, headless
         Vec4 tint; // of the clothes
+        Vec4 head;
     } c;
     const Mat4 now = toMatrix(s.view.rotation, s.view.position - origin), was = toMatrix(s.rotationBefore, s.positionBefore - origin);
-    for (int i = 0; i < m_data->bones(); i++)
+    for (int i = 0; i < m_data->bones() + kFaceParts; i++)
         for (int k = 0; k < 2; k++) {
             const Mat4 m = transpose(k ? was * s.before[i] : now * s.now[i]);
             for (int r = 0; r < 3; r++) (k ? c.before : c.bone)[i * 3 + r] = m.c[r];
@@ -248,6 +254,8 @@ void PeopleRenderer::bind(const Seen& s, DVec3 origin, int part) {
     c.textures[2] = uint32_t(part), c.textures[3] = uint32_t(m_data->bone("Bip01 Head"));
     c.look = {s.view.light, s.view.headless ? 1.0f : 0.0f, 0, 0};
     c.tint = Vec4(s.view.tint, 0);
+    const Vec3 eyes = (m_data->person(s.view.model).pivot[int(FacePart::EyeLeft)] + m_data->person(s.view.model).pivot[int(FacePart::EyeRight)]) * 0.5f;
+    c.head = Vec4(eyes + Vec3{0, 0.015f, 0.075f}, 0);
     m_device->setObject(&c, sizeof c);
 }
 

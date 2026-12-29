@@ -47,6 +47,7 @@ struct Legend {
     const char *text, *textEnglish;
 };
 const std::vector<Sight>& sights();
+const char* legendVoice(int legend); // of tools/build_voices.py
 const std::vector<Island>& islands();
 const std::vector<BarnFind>& barnFinds();
 const std::vector<Legend>& legends();

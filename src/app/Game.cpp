@@ -64,6 +64,7 @@ void Game::start() {
     for (CarRenderer& c : m_detailed) c.reduce();
     m_particles.init(m_device, m_pipelines);
     m_people.load();
+    loadVoices();
     m_foot.init(m_people);
     m_peoplePicture.init(m_device, m_pipelines, m_assets, m_world.geometry(), m_people);
     m_vehicle.init(m_world);
@@ -725,8 +726,9 @@ void Game::sound(float dt) {
             if (!m_heardCars[k]) s.other[k] = near.front().second, m_heardCars[k] = s.other[k].number, near.erase(near.begin());
     }
     const SoundSettings& v = m_settings.sound;
-    s.volume = {v.master, v.engine, v.car, v.world, v.menu, v.music};
+    s.volume = {v.master, v.engine, v.car, v.world, v.menu, v.music, v.voice};
     hear(s);
+    talkSound(s);
     m_audio.update(s);
     if (!m_options.sound.empty()) m_audio.film(double(dt), m_filmSound);
 }
@@ -899,6 +901,7 @@ void Game::frame() {
     }
     onFoot(dt);
     places(dt);
+    voices(dt);
     drive(dt);
     sceneStep(dt);
     m_struck = m_vehicle.takeCollision();
@@ -919,6 +922,7 @@ void Game::frame() {
     else if (m_state == State::Paused && m_foot.outside()) (void)0;
     else if (m_state == State::Paused) m_view.update(m_input.camera, m_vehicle, seat(), m_world, {}, {}, false, 0.0001f);
     else if (!m_cameraOnCar) updateFreeCamera(dt);
+    if (m_portrait.who >= 0) portrait();
     sound(dt);
     if (m_state != State::Paused) m_particles.update(dt, m_weather.view());
 
@@ -1264,6 +1268,15 @@ void Game::registerCommands() {
         m.y = k == "down" ? 1 : (k == "up" ? -1 : m.y), m.x = k == "right" ? 1 : (k == "left" ? -1 : m.x);
         m.accept |= k == "ok", m.back |= k == "back";
     });
+    m_script.add("portrait", [this](const Script::Arguments& a) { // number of the person (0: the player, see showPeople), degrees, metres [field of view, height]
+        m_portrait = {int(Script::number(a, 0, -1)), Script::number(a, 1), Script::number(a, 2, 0.7f), Script::number(a, 3, 30), Script::number(a, 4)};
+        m_cut = true;
+    });
+    m_script.add("voices", [this](const Script::Arguments&) { // who is near, who speaks
+        log::info("voices: state %d, on foot %d, attendant %d at %.1f m, venue %d, clerk at %.1f m, pumps %d, aboard %d, police at %.0f m", int(m_state), int(m_foot.outside()), int(m_attendant.there()), double(length(m_attendant.feet() - player())), int(m_venue != nullptr),
+                  double(length(m_staff[0].feet() - player())), int(m_pumps.size()), int(m_aboard), double(length(m_policeNear - player())));
+    });
+    m_script.add("order", [this](const Script::Arguments& a) { order(int(Script::number(a, 0, 1))); }); // tests: 1 repair, 2 parts, as from the page of the workshop
     m_script.add("vcam", [this](const Script::Arguments& a) { // x y z, looks at x y z [field of view]: in that building
         if (!m_testVenue) return;
         const DVec3 p = m_world.places().world(*m_testVenue, {Script::number(a, 0), Script::number(a, 1), Script::number(a, 2)}), q = m_world.places().world(*m_testVenue, {Script::number(a, 3), Script::number(a, 4), Script::number(a, 5)});

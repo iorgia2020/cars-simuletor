@@ -18,7 +18,7 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 GAME, NAME = os.path.join(ROOT, 'game'), 'GreeceCarSimulator/'
 WHEN = (2026, 12, 27, 4, 0, 0)
 SMALL = ('asphalt_pale_a', 'concrete_a', 'concrete_n', 'sand_a', 'sand_n', 'asphalt_pale_n', 'asphalt_old_a', 'asphalt_old_n', 'outcrop_a', 'outcrop_n', 'soil_a', 'soil_n')  # down to 1024
-TINY = ('roofflat_n', 'roofflat_a', 'litter_n', 'litter_a', 'car_carpet_n', 'car_carpet_a', 'cliff_grey_n', 'cliff_grey_a', 'scree_n', 'scree_a', 'car_cloth_n', 'car_grain_n', 'slate_n', 'sheet_n', 'cladding_n')  # and the bumps of far trees: down to 512
+TINY = ('roofflat_n', 'roofflat_a', 'litter_n', 'litter_a', 'car_carpet_n', 'car_carpet_a', 'cliff_grey_n', 'cliff_grey_a', 'scree_n', 'scree_a', 'car_cloth_n', 'car_grain_n', 'slate_n', 'sheet_n', 'cladding_n', 'slate_a', 'cladding_a', 'sheet_a', 'soil_n', 'plaster_mossy_n')  # and the bumps of far trees: down to 512
 AREA = '''Ο ΧΑΡΤΗΣ ΣΕ ΑΥΤΟ ΤΟ ZIP
 Όλη η Αττική με Πόρο και Αίγινα, η Μύκονος, η Σαντορίνη, και περίπου 22 x 22 χλμ γύρω από κάθε άλλη πόλη της λίστας:
 Θεσσαλονίκη (38 x 38), Πάτρα, Ρίο - Αντίρριο, Λάρισα, Βόλος, Ιωάννινα, Καλαμάτα, Ηράκλειο, Χανιά, Ρόδος, Κέρκυρα, Καβάλα, Ναύπλιο, Μετέωρα, Μέτσοβο, Αράχωβα - Δελφοί, Μονεμβασιά.

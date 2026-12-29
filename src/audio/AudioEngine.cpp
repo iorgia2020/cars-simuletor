@@ -109,9 +109,10 @@ bool AudioEngine::open(std::string& error) {
     for (int s = 0; s < kStreams; s++) {
         ALuint q = m_source[s];
         if (s < kPlaces) {
-            alSourcef(q, AL_REFERENCE_DISTANCE, 5);
+            const bool talks = s >= 6 + AudioScene::kOthers;
+            alSourcef(q, AL_REFERENCE_DISTANCE, talks ? 2.6f : 5.0f);
             alSourcef(q, AL_ROLLOFF_FACTOR, 1);
-            if (wide) alSourcef(q, AL_SOURCE_RADIUS, s < 2 || s > 5 ? 1.2f : 0.7f);
+            if (wide) alSourcef(q, AL_SOURCE_RADIUS, talks ? 0.25f : (s < 2 || s > 5 ? 1.2f : 0.7f));
             if (m_slot) alSource3i(q, AL_AUXILIARY_SEND_FILTER, int(m_slot), 0, AL_FILTER_NULL);
         } else {
             alSourcei(q, AL_SOURCE_RELATIVE, AL_TRUE);
@@ -206,7 +207,13 @@ void AudioEngine::mix() {
     }
     auto curve = [](float v) { return v * v; }; // half of the way on the slider sounds half as loud
     SoundVolumes& v = m_scene.volume;
-    v = {curve(v.master) * 2.2f, curve(v.engine), curve(v.car), curve(v.world), curve(v.menu), curve(v.music)};
+    v = {curve(v.master) * 2.2f, curve(v.engine), curve(v.car), curve(v.world), curve(v.menu), curve(v.music), curve(v.voice)};
+    { // whoever speaks is understood
+        float speaks = 0;
+        for (const TalkSound& t : m_talk) speaks = std::max(speaks, saturate(t.heard()));
+        m_listen += (speaks - m_listen) * (speaks > m_listen ? 0.10f : 0.018f);
+        v.engine *= 1 - 0.50f * m_listen, v.car *= 1 - 0.42f * m_listen, v.world *= 1 - 0.40f * m_listen, v.music *= 1 - 0.55f * m_listen;
+    }
     m_scene.music.level *= v.music;
     std::memset(&m_buses, 0, sizeof m_buses);
     for (const Event& e : m_events) {
@@ -232,13 +239,18 @@ void AudioEngine::mix() {
     m_beat = m_music.beat();
     for (int i = 0; i < 8; i++) m_band[i] = m_music.bands()[i];
     for (int k = 0; k < AudioScene::kOthers; k++) m_other[k].render(m_buses.other[k], kSoundBlock, m_scene, m_scene.other[k]);
+    float near[2][kSoundBlock] = {};
+    for (int k = 0; k < AudioScene::kTalkers; k++) m_talk[k].render(m_buses.talk[k], near, kSoundBlock, m_scene.talk[k], m_scene.talk[k].hold ? 0.0f : v.voice * 1.5f);
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < kSoundBlock; i++) m_buses.menu[k][i] += near[k][i];
     float bell[kSoundBlock] = {};
     for (Voice& q : m_cueVoice) q.add(bell, kSoundBlock);
     for (int i = 0; i < kSoundBlock; i++) m_buses.menu[0][i] += bell[i] * v.menu, m_buses.menu[1][i] += bell[i] * v.menu;
     // The master volume, without a step
     float step = (v.master - m_volume) / float(kSoundBlock), all = m_volume;
-    float* lines[12 + AudioScene::kOthers] = {m_buses.front, m_buses.rear, m_buses.wheel[0], m_buses.wheel[1], m_buses.wheel[2], m_buses.wheel[3], m_buses.cabin[0], m_buses.cabin[1], m_buses.world[0], m_buses.world[1], m_buses.menu[0], m_buses.menu[1]};
+    float* lines[12 + AudioScene::kOthers + AudioScene::kTalkers] = {m_buses.front, m_buses.rear, m_buses.wheel[0], m_buses.wheel[1], m_buses.wheel[2], m_buses.wheel[3], m_buses.cabin[0], m_buses.cabin[1], m_buses.world[0], m_buses.world[1], m_buses.menu[0], m_buses.menu[1]};
     for (int k = 0; k < AudioScene::kOthers; k++) lines[12 + k] = m_buses.other[k];
+    for (int k = 0; k < AudioScene::kTalkers; k++) lines[12 + AudioScene::kOthers + k] = m_buses.talk[k];
     for (int i = 0; i < kSoundBlock; i++) {
         all += step;
         for (float* l : lines) l[i] *= all;
@@ -250,6 +262,7 @@ void AudioEngine::queue(unsigned slot) {
     mix();
     const float* mono[kPlaces] = {m_buses.front, m_buses.rear, m_buses.wheel[0], m_buses.wheel[1], m_buses.wheel[2], m_buses.wheel[3]};
     for (int k = 0; k < AudioScene::kOthers; k++) mono[6 + k] = m_buses.other[k];
+    for (int k = 0; k < AudioScene::kTalkers; k++) mono[6 + AudioScene::kOthers + k] = m_buses.talk[k];
     float (*pairs[3])[kSoundBlock] = {m_buses.cabin, m_buses.world, m_buses.menu};
     float f[kSoundBlock * 2];
     int16_t h[kSoundBlock * 2];
@@ -281,6 +294,7 @@ void AudioEngine::places() {
         const Vec3 p = m_other[k].place();
         alSource3f(m_source[6 + k], AL_POSITION, p.x, p.y, p.z);
     }
+    for (int k = 0; k < AudioScene::kTalkers; k++) alSource3f(m_source[6 + AudioScene::kOthers + k], AL_POSITION, s.talk[k].place.x, s.talk[k].place.y, s.talk[k].place.z);
     echo();
 }
 

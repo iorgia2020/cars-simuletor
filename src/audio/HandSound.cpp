@@ -23,6 +23,18 @@ void HandSound::render(float* left, float* right, int n, const AudioScene& s, fl
         knock(0, m_random.range(78, 96), 0.095f * loud * (1 - 0.4f * soft), 0.028f, lerp(m_random.range(1500, 2100), 700, soft), 0.135f * loud * hall * (1 - 0.3f * soft), lerp(0.012f, 0.030f, soft), 0.18f * m_side);
         knock(s.running ? 0.035f : 0.075f, 120, 0.014f * loud, 0.02f, lerp(m_random.range(2600, 3600), 1100, soft), 0.070f * loud * hall, lerp(0.020f, 0.055f, soft), 0.18f * m_side);
     }
+    // Somebody else walks there
+    if (m_theirs < 0 || s.theirSteps < m_theirs) m_theirs = s.theirSteps;
+    if (s.theirSteps > m_theirs) {
+        m_theirs = s.theirSteps;
+        const float far = std::max(length(s.theirPlace), 1.5f), loud = 2.2f / far * (s.hall ? 1.3f : 1.0f) * m_random.range(0.8f, 1.1f);
+        const Vec3 right = normalize(cross(s.forward, s.up));
+        const float side = clamp(dot(s.theirPlace, right) / far, -1, 1) * 0.8f;
+        if (far < 25) {
+            knock(0, m_random.range(74, 92), 0.075f * loud, 0.028f, m_random.range(1400, 1900), 0.115f * loud, 0.012f, side);
+            knock(0.080f, 120, 0.010f * loud, 0.02f, m_random.range(2400, 3300), 0.055f * loud, 0.020f, side);
+        }
+    }
     // Doors, hood, boot
     if (m_opened < 0) m_opened = s.opened, m_shut = s.shut;
     if (s.opened > m_opened) {

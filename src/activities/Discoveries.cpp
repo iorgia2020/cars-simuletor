@@ -24,6 +24,11 @@ const std::vector<Island>& islands() { static const auto list = listOf(kIslands)
 const std::vector<BarnFind>& barnFinds() { static const auto list = listOf(kBarns); return list; }
 const std::vector<Legend>& legends() { static const auto list = listOf(kLegends); return list; }
 
+const char* legendVoice(int legend) { // of activities/Sights.inc
+    static const char* const names[] = {"dina", "tasos", "manolios", "vasiliki", "stratis", "rea", "leonidas", "aris"};
+    return names[size_t(legend) % std::size(names)];
+}
+
 struct LineSearch {
     std::mutex mutex;
     bool ready = false;

@@ -196,6 +196,8 @@ void Game::order(int kind) { // 1 repair, 2 parts and paint
         m_foot.put(m_vehicle, s.place, s.heading);
     }
     m_ui.black(1);
+    m_met |= 1, m_noCar = true, m_talkWait = 8;
+    say("woman", kind == 1 ? Moment::Repair : Moment::Parts, AudioScene::Talk::World, 101);
     m_ui.message(tr("Το αυτοκίνητο πάει στο ανυψωτικό", "The car goes on the lift"), 3);
 }
 
@@ -230,6 +232,7 @@ void Game::workshopJob(float dt) {
     if (m_job.stage == 4) {
         if (m_venue) places.lift(m_venue, 0);
         m_vehicle.hoist = 0;
+        if (m_venue && flat(m_staff[2].feet(), player()) < 14) say("mechanic", Moment::Done, AudioScene::Talk::World, 103);
         m_job = ShopJob();
         m_ui.message(tr("Έτοιμο! Το αυτοκίνητό σου σε περιμένει.", "Done! Your car is waiting for you."), 4);
         m_audio.cue(Cue::Accept);
@@ -283,12 +286,15 @@ bool Game::startAttendant() {
     m_fuel.pump = *best;
     if (!m_attendant.there()) m_attendant.place(m_people, "mechanic", best->stand, best->heading, "idle");
     m_attendant.go({best->stand}, best->heading, "idle");
+    m_metAttendant = true;
+    say("mechanic", Moment::Fill, AudioScene::Talk::World, 150);
     m_vehicle.startEngine();
     if (m_vehicle.physics().engine().running()) m_vehicle.toggleEngine();
     return true;
 }
 
 void Game::endFuel() {
+    if (m_fuel.who == 2 && m_fuel.litres > 0.01f) say("mechanic", Moment::Filled, AudioScene::Talk::World, 150);
     if (m_fuel.litres > 0.01f) {
         m_log.add(Stat::Refuels);
         const double price = double(m_fuel.litres) * litrePrice();

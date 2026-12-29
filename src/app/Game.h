@@ -18,6 +18,7 @@
 #include "navigation/Journey.h"
 #include "missions/RoadsideRepair.h"
 #include "people/Bystander.h"
+#include "people/Talk.h"
 #include "people/OnFoot.h"
 #include "render/ParticleSystem.h"
 #include "render/Renderer.h"
@@ -134,7 +135,7 @@ private:
         StoryKind kind = StoryKind::Drive;
         std::shared_ptr<const Route> route;
         std::string to;
-        float time = 0, limit = 0, near = 0, far = 0, close = 0, wait = 0, gap = 0, said = 99;
+        float time = 0, limit = 0, near = 0, far = 0, close = 0, wait = 0, gap = 0, said = 99, voiced = 0;
         size_t radio = 0;
         double points = 0;
         int own = -1;       // the player's car while another one is lent
@@ -145,7 +146,7 @@ private:
     struct SceneRun {
         const StoryScene* scene = nullptr;
         size_t line = 0;
-        float time = 0, said = 0, leave = -1; // s since it began, since this line; until it is over
+        float time = 0, said = 0, voiced = 0, leave = -1; // s since it began, since this line; until it is over
         bool dark = false, choosing = false, drivers = false;
         int option = 0;
         DVec3 at;           // of the car
@@ -157,6 +158,39 @@ private:
         Vec3 drift;         // m/s of the eye
         float fov = 40;
     } m_scene;
+    // GameVoices.cpp: people speak
+    struct Portrait {
+        int who = -1;
+        float angle = 0, far = 0.7f, fov = 30, up = 0;
+    } m_portrait; // tests
+    void portrait();
+    void loadVoices();
+    Bystander* somebody(uint32_t number); // of the people in the picture
+    float say(const std::string& voice, const char* greek, const char* english, AudioScene::Talk::Way way, uint32_t who, float level = 1); // seconds; 0: nobody has spoken this
+    float say(const std::string& voice, Moment m, AudioScene::Talk::Way way, uint32_t who, float level = 1);
+    void hush();
+    bool anybodySpeaks() const;
+    void sceneVoice();
+    void voices(float dt);
+    void raceSaid(const MissionSystem::Result& r);
+    void talkSound(AudioScene& s) const;
+    VoiceBank m_voices[2]; // Greek, English
+    struct Talking {
+        SpeechPtr speech;
+        uint32_t number = 0;
+        AudioScene::Talk::Way way = AudioScene::Talk::World;
+        uint32_t who = 0;
+        float level = 1, left = 0;
+    };
+    std::array<Talking, AudioScene::kTalkers> m_talks;
+    TalkPicker m_picker;
+    uint32_t m_talkNumber = 0, m_met = 0, m_offered = 0;
+    DVec3 m_talkVenue;
+    float m_apart = 0;
+    int m_talkedTo = -1, m_chats = 0, m_greetings = 0, m_rides = 0, m_aboardStage = 0, m_halted = 0;
+    float m_idle = 0, m_talkWait = 0, m_bangWait = 0, m_fear = 0, m_policeWait = 0;
+    bool m_metAttendant = false, m_noCar = false, m_aboard = false, m_arrived = false, m_atLine = false;
+    DVec3 m_policeNear;
     // GameActivities.cpp: levels, things to find, points for the driving, the police
     void activities(float dt);
     void prizes();

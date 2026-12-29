@@ -224,10 +224,16 @@ float3 shade(Surface s, float3 p, float3 v, Lighting g) {
     // Sun
     float nl = saturate(dot(n, fSunDir));
     float3 h = normalize(v + fSunDir), sun = fSunColour * g.shadow;
-    if (nl > 0) light += sun * (diffuse * rest * (1 - s.shade) * burley(nv, nl, saturate(dot(v, h)), s.roughness) * nl + (s.glint ? 1 : 1 - s.shade) * sunSpecular(f0, s.roughness, n, v, fSunDir, fSunSize));
+    const bool skin = abs(s.kind - kSkin) < 0.02;
+    if (skin) { // light goes into the skin and comes out beside: red the farthest, so the edge of a shadow is warm and never hard
+        const float3 far = float3(0.18, 0.10, 0.07), lit = saturate((dot(n, fSunDir) + far) / (1 + far)), soft = pow(max(g.shadow, 1e-4), float3(0.92, 1.01, 1.04));
+        light += fSunColour * soft * diffuse * rest * lit / ((1 + far * 0.5) * PI);
+        // Oil on the skin: a wide shine and a small sharp one
+        if (nl > 0) light += sun * (0.80 * sunSpecular(f0, s.roughness, n, v, fSunDir, fSunSize) + 0.20 * sunSpecular(f0, s.roughness * 0.62, n, v, fSunDir, fSunSize));
+    } else if (nl > 0) light += sun * (diffuse * rest * (1 - s.shade) * burley(nv, nl, saturate(dot(v, h)), s.roughness) * nl + (s.glint ? 1 : 1 - s.shade) * sunSpecular(f0, s.roughness, n, v, fSunDir, fSunSize));
     if (s.translucency > 0) { // leaves glow when the sun is behind them
         float back = saturate(dot(-n, fSunDir) * 0.6 + 0.4) * (0.35 + 0.65 * pow(saturate(dot(-v, fSunDir)), 4));
-        light += sun * diffuse * float3(1.0, 1.08, 0.45) * s.translucency * back / PI;
+        light += sun * diffuse * (skin ? float3(0.75, 0.30, 0.18) : float3(1.0, 1.08, 0.45)) * s.translucency * back / PI;
     }
 
     // Sky and ground

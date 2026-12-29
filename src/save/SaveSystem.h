@@ -16,7 +16,7 @@ struct ScreenSettings {
     int preset = 2; // 0 low, 1 medium, 2 high, 3 highest, 4 own
 };
 struct SoundSettings {
-    float master = 0.8f, engine = 0.9f, car = 0.9f, world = 0.8f, menu = 0.6f, music = 0.8f;
+    float master = 0.8f, engine = 0.9f, car = 0.9f, world = 0.8f, menu = 0.6f, music = 0.8f, voice = 0.9f;
     int song = -1; // that was on last, -1: silence
 };
 struct ViewSettings {

@@ -1,11 +1,12 @@
 // What the sound knows about the picture: once per frame from the game
 #pragma once
+#include "audio/VoiceBank.h"
 #include "core/Math.h"
 
 namespace gcs {
 
 struct SoundVolumes {
-    float master = 1, engine = 1, car = 1, world = 1, menu = 1, music = 1;
+    float master = 1, engine = 1, car = 1, world = 1, menu = 1, music = 1, voice = 1;
 };
 
 struct EngineVoice { // what makes one engine sound different from another one
@@ -66,13 +67,26 @@ struct AudioScene {
         int cylinders = 4;       // 0: electric
         bool hard = false, horn = false, siren = false; // hard: in a race
     } other[kOthers];
+    // People who speak; a new number begins a new sentence
+    static constexpr int kTalkers = 3;
+    struct Talk {
+        enum Way { World, Phone, Near } way = World; // Near: the one who tells, or the player
+        SpeechPtr speech;
+        uint32_t number = 0;
+        Vec3 place;        // of the mouth, relative to the listener
+        float level = 1;
+        bool hold = false; // the game is paused
+        bool dull = false; // behind the windows of the car
+    } talk[kTalkers];
+    int theirSteps = 0;    // of somebody else on foot: a number that grows
+    Vec3 theirPlace;       // relative to the listener
     SoundVolumes volume;
 };
 
 constexpr int kSoundBlock = 480; // samples that are made at once, 10 ms
 
 struct SoundBuses { // what goes to the loudspeakers: places in the world and three pairs
-    float front[kSoundBlock], rear[kSoundBlock], wheel[4][kSoundBlock], other[AudioScene::kOthers][kSoundBlock];
+    float front[kSoundBlock], rear[kSoundBlock], wheel[4][kSoundBlock], other[AudioScene::kOthers][kSoundBlock], talk[AudioScene::kTalkers][kSoundBlock];
     float cabin[2][kSoundBlock], world[2][kSoundBlock], menu[2][kSoundBlock];
 };
 

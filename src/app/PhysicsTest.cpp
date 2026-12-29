@@ -599,6 +599,8 @@ int testCars(int part) { // 1: as from the factory and with parts, 2: other engi
 
 #include "audio/CarMusic.h"
 #include "audio/OtherSound.h"
+#include "audio/TalkSound.h"
+#include "people/Talk.h"
 
 namespace gcs {
 
@@ -782,6 +784,42 @@ int testSound() {
         check("open doors: louder by, dB", open - factory > 4, open - factory);
         check("loudspeakers in body and roof: louder by, dB", all - factory > 9, all - factory);
         check("in the cabin with a woofer: more by, dB", full - cabin > 1, full - cabin);
+    }
+    { // People who speak
+        VoiceBank bank;
+        const TalkLine& l = talkLines()[0];
+        const bool there = bank.load(files::data("voices/greek.bin"));
+        const SpeechPtr speech = there ? bank.get(l.who, l.greek) : nullptr;
+        check("voice: a line is there, s", speech && speech->seconds() > 0.5f, speech ? double(speech->seconds()) : 0);
+        if (speech) {
+            auto heard = [&](AudioScene::Talk::Way way, bool dull, float& seconds) { // dB where it belongs; how long it is heard
+                TalkSound t;
+                AudioScene::Talk q;
+                q.speech = speech, q.number = 1, q.way = way, q.dull = dull;
+                double sum = 0;
+                seconds = 0;
+                for (int k = 0; k < int(speech->seconds() * 100) + 150; k++) {
+                    q.hold = k >= 40 && k < 90; // the game is paused for half a second
+                    float mono[kSoundBlock] = {}, both[2][kSoundBlock] = {};
+                    t.render(mono, both, kSoundBlock, q, 1);
+                    double block = 0, wrong = 0;
+                    for (int i = 0; i < kSoundBlock; i++) {
+                        const bool world = way == AudioScene::Talk::World;
+                        block += sqr(double(world ? mono[i] : both[0][i])), wrong += sqr(double(world ? both[0][i] : mono[i]));
+                    }
+                    if (wrong > 0 || (k > 46 && k < 90 && block > 1e-4) || !std::isfinite(block)) sum += 1e9;
+                    sum += block;
+                    if (block > 1e-3) seconds = float(k) / 100;
+                }
+                return 10 * std::log10(sum / double(speech->x.size()) + 1e-12);
+            };
+            float a = 0, b = 0, c = 0;
+            const double world = heard(AudioScene::Talk::World, false, a), phone = heard(AudioScene::Talk::Phone, false, b), behind = heard(AudioScene::Talk::World, true, c);
+            check("voice in the world, dB", world > -26 && world < -12, world);
+            check("voice on the telephone, dB", phone > -28 && phone < -10, phone);
+            check("voice behind the windows: quieter by, dB", world - behind > 2 && world - behind < 20, world - behind);
+            check("after a pause the whole line is heard, s", a > speech->seconds() + 0.25f && a < speech->seconds() + 0.65f, double(a));
+        }
     }
     log::info("sound: %d checks, %d failed", checks, failed);
     return failed;

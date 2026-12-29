@@ -46,6 +46,7 @@ void cs(uint3 id : SV_DispatchThreadID) {
     s.glint = own > 127.5;
     s.shade = (own - (s.glint ? 128 : 0)) / 127;
     s.emission = 0;
+    s.kind = b.w;
     float3 p = worldFromDepth(uv, d), toEye = fCamera - p;
     float distance = length(toEye), depth = linearDepth(d);
     float3 v = toEye / distance;
