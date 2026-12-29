@@ -85,6 +85,7 @@ struct PersonView { // one person in the picture
     Pose pose;
     float light = 1;       // share of the light of the sky, less in a car
     bool headless = false; // seen from its own eyes
+    Vec3 tint{1, 1, 1};    // of the clothes
 };
 
 class PeopleRenderer {

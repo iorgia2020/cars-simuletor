@@ -6,6 +6,8 @@
 #include "core/Files.h"
 #include "core/Log.h"
 #include "garage/GarageSystem.h"
+#include "story/Story.h"
+#include "weather/WeatherSystem.h"
 #include <set>
 
 namespace gcs {
@@ -197,6 +199,49 @@ int testActivities() {
                 check("goals rise", goal[0] > 0 && goal[1] > goal[0] && goal[2] > goal[1]);
                 check("goals can be reached", kind == SpotKind::Drift || goal[2] <= 245);
             }
+    }
+
+    // The story
+    {
+        ids.clear();
+        const auto& all = storyMissions();
+        check("missions", all.size() >= 20 && storyChapters().size() == 6);
+        static_assert(int(Weather::Cloudy) == 2 && int(Weather::Rain) == 5 && int(Weather::Drizzle) == 4);
+        auto scene = [&](const std::string& name, const StoryScene& q) {
+            for (const StoryLine& l : q.lines) check(name + ": a line in both languages", *l.greek && *l.english && l.who < Who::Count);
+            for (const StoryCar& c : q.cars) check(name + ": car " + c.car, cars.has(c.car));
+            for (const StoryActor& a : q.actors) check(name + ": stands before the car", a.ahead > 1.5f && a.ahead < 6 && a.who != Who::Nobody);
+            for (size_t i = 0; i < q.actors.size(); i++)
+                for (size_t k = 0; k < i; k++) check(name + ": nobody stands in another", std::hypot(q.actors[i].right - q.actors[k].right, q.actors[i].ahead - q.actors[k].ahead) > 0.6f);
+        };
+        for (const StoryMission& q : all) {
+            const std::string n = q.id;
+            check(n + ": once", ids.insert(n).second);
+            const bool way = q.kind != StoryKind::Escape && q.kind != StoryKind::Skill;
+            check(n + ": where to", way ? q.toX != 0 || q.kind == StoryKind::Drive : q.toX == 0);
+            check(n + ": rivals", (q.kind != StoryKind::Race || (q.rivals > 0 && q.rivals <= 5)) && (q.kind != StoryKind::Duel || (q.rival != Who::Nobody && cars.has(q.rivalCar) && !cars.get(q.rivalCar).model.empty())));
+            check(n + ": chase", (q.kind != StoryKind::Tail && q.kind != StoryKind::Catch) || (q.limit > 10 && cars.has(q.rivalCar) && !cars.get(q.rivalCar).model.empty()));
+            check(n + ": police", (q.kind == StoryKind::Escape) == (q.heat > 0));
+            check(n + ": points", (q.kind == StoryKind::Skill) == (q.points > 0));
+            check(n + ": lent car", !q.loan || cars.has(q.loan));
+            check(n + ": reward and weather", q.money > 0 && q.xp > 0 && q.weather >= 0 && q.weather < int(Weather::Count) && q.hour >= 0 && q.hour < 24);
+            float before = -1;
+            for (const StoryRadio& r : q.radio) check(n + ": radio in order", r.at > before && r.at < 1 && *r.line.greek && *r.line.english), before = r.at;
+            scene(n, q.before), scene(n + " after", q.after);
+        }
+        for (int f = 0; f < 8; f++) check("an end", storyEnding(f).lines.size() >= 6), scene("end", storyEnding(f));
+        StoryProgress p;
+        p.done(3);
+        check("nothing is left out", p.next() == 0);
+        p.done(0), p.done(1), p.set(kSpared, true), p.fails = 2;
+        Ini f;
+        p.save(f);
+        StoryProgress q;
+        q.load(f);
+        check("the story is saved", q.next() == 2 && q.flags() == kSpared && q.fails == 2 && !q.told());
+        for (size_t i = 0; i < all.size(); i++) q.done(int(i));
+        check("it can be told", q.told());
+        check("chapters", storyChapterOf(0) == 0 && storyChapterOf(int(all.size()) - 1) == 5);
     }
 
     // Saving

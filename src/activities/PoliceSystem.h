@@ -37,6 +37,7 @@ public:
     float catching() const { return saturate(m_catching); }   // 1: caught
     float nearest() const { return m_nearest; }      // m
     float time() const { return m_time; }
+    float trail() const { return m_trail.empty() ? 0 : m_end - m_trail.front().s; } // m that they can follow
     // What has just happened, once
     bool began = false, more = false, escaped = false, caught = false; // more: another patrol car has come
 

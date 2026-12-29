@@ -86,10 +86,11 @@ void Game::showCar(const CarLook& look) {
 
 void Game::beginMode(int mode, bool again) {
     if (m_state != State::Test) save();
+    leaveStory();
     m_missions.cancel(m_navigation);
     m_navigation.stop();
-    if (again || !m_save.loadGarage(mode, m_garage, m_log, m_finds)) {
-        m_log.begin(), m_finds.begin();
+    if (again || !m_save.loadGarage(mode, m_garage, m_log, m_finds, m_story)) {
+        m_log.begin(), m_finds.begin(), m_story.begin();
         OwnedCar before = m_garage.active();
         bool first = m_garage.mode() == GarageSystem::Mode::None;
         m_garage.begin(mode == 1 ? GarageSystem::Mode::Career : GarageSystem::Mode::Free);
@@ -203,7 +204,7 @@ void Game::crash(Vec3 place, Vec3 across, Vec3 way, float speed) {
 // A long way: when a part of it has been driven, the next one begins further on
 void Game::travel() {
     const Route* r = m_navigation.route();
-    if (!r || !m_settings.driving.shortTrips || m_missions.closedRoad() || m_missions.clocked() || m_foot.outside()) return m_journey.clear();
+    if (!r || !m_settings.driving.shortTrips || m_missions.closedRoad() || m_missions.clocked() || storyRuns() || m_foot.outside()) return m_journey.clear();
     if (!m_journey.of(r)) {
         m_journey.plan(m_navigation.shared(), m_navigation.driven());
         m_travelTime = 0;
@@ -327,19 +328,25 @@ void Game::career(float dt) {
             const float pace = o.t100 * (1 - 0.07f * float(m_shown.tuning[Tune::Engine])) * (1 - 0.02f * float(m_shown.tuning[Tune::Tyres]));
             RivalSystem::Champion champion;
             const int l = m_missions.job().legend;
+            const bool story = m_missions.job().kind == JobKind::Story && m_tale.mission >= 0;
+            if (story) {
+                const StoryMission& q = storyMissions()[size_t(m_tale.mission)];
+                const float ease = 0.03f * float(std::min(m_story.fails, 8));
+                champion = {q.kind == StoryKind::Duel ? tr(storyPerson(q.rival).greek, storyPerson(q.rival).english) : "", q.kind == StoryKind::Duel ? q.rivalCar : "", std::max(q.skill - ease, 0.08f), q.pace + ease, true, 200, -1};
+            }
             if (l >= 0) {
                 const Legend& q = legends()[size_t(l)];
                 champion = {tr(q.greek, q.english), q.car, q.skill, q.tuned};
             }
             const uint32_t seed = m_missions.job().seed ? m_missions.job().seed : uint32_t(m_garage.earned()) * 7919u + uint32_t(int(r.points[0].x));
-            m_rivals.line(m_map, r, count, m_shown.id, pace, seed, m_vehicle.physicsWorld(), l >= 0 ? &champion : nullptr);
+            m_rivals.line(m_map, r, count, m_shown.id, pace, seed, m_vehicle.physicsWorld(), l >= 0 || story ? &champion : nullptr);
         }
         m_ui.black(1);
         m_cut = true;
     }
     // The other drivers
     if (m_rivals.present()) {
-        const bool racing = m_missions.closedRoad();
+        const bool racing = m_missions.closedRoad() || storyClears();
         if (m_missions.phase() == MissionSystem::Phase::Race) m_rivals.go();
         m_rivalsLeft = racing ? 0 : m_rivalsLeft + dt;
         if (!racing) m_rivals.end();
@@ -350,6 +357,12 @@ void Game::career(float dt) {
     }
     if (m_missions.result.fresh) {
         m_missions.result.fresh = false;
+        if (m_missions.result.kind == JobKind::Story) {
+            workDone(m_missions.result);
+            const bool win = m_missions.result.win;
+            const std::string why = m_missions.result.text.empty() ? tr("Τερμάτισες ", "You finished ") + std::to_string(m_missions.position) + tr("ος", ".") : m_missions.result.text;
+            return endMission(win, why);
+        }
         m_ui.result(m_missions.result);
         workDone(m_missions.result);
         log::info("job done: %s, %s, %.0f euro; balance %.0f, fuel %.0f %%, condition %.0f %%", m_missions.result.title.c_str(), m_missions.result.text.c_str(), m_missions.result.money, m_garage.money(), double(m_vehicle.fuel * 100), double(m_garage.active().condition * 100));
@@ -361,6 +374,8 @@ void Game::career(float dt) {
         m_garage.news.erase(m_garage.news.begin());
     }
     activities(dt);
+    storyStep(dt);
+    if (m_state != State::Driving && m_state != State::Test) return; // a scene has begun
     // Petrol pumps
     m_stationWait -= dt;
     if (m_stationWait <= 0) {

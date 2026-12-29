@@ -69,7 +69,7 @@ const std::vector<MusicBox::Song>& MusicBox::songs() {
             }
             return r;
         };
-        std::vector<Song> s(kSongs);
+        std::vector<Song> s(kAllSongs);
         { // club, a minor
             Song& q = s[0];
             q.bpm = 126;
@@ -132,8 +132,27 @@ const std::vector<MusicBox::Song>& MusicBox::songs() {
             q.drums = {"x.......x.x.....", "....x.......x...", "", "x.x.x.x.x.x.x.x.", "", "", ""};
             q.leadSound = kLeadSoft, q.padSound = kPadStrings, q.bassSound = kBassArp, q.room = 0.40f, q.echo = 0.34f;
         }
-        static const float gains[kSongs] = {0.96f, 1.17f, 0.82f, 1.62f, 0.72f, 1.07f};
-        for (int k = 0; k < kSongs; k++) s[size_t(k)].gain = gains[k];
+        { // the theme of the story: slow, a minor, one bouzouki in the night
+            Song& q = s[kStoryCalm];
+            q.bpm = 58;
+            q.chords = chords({"A2 E3 A3 C4", "F2 C3 F3 A3", "D3 A3 D4 F4", "E3 G#3 B3 E4", "A2 E3 A3 C4", "C3 G3 C4 E4", "D3 A3 D4 F4", "E3 B3 E4 G#4"});
+            q.lead = line("E5 - - - - - D5 - C5 - - - B4 - A4 -  C5 - - - - - - - . . A4 - B4 - C5 -  D5 - - - - - E5 - F5 - - - E5 - D5 -  E5 - - - - - - - - - - - . . . . "
+                          "A5 - - - - - G5 - E5 - - - D5 - C5 -  E5 - - - - - D5 - C5 - - - . . . .  F5 - - - E5 - D5 - C5 - - - D5 - C5 -  B4 - - - - - - - G#4 - - - - - - -");
+            q.bass = line("A1 - - - - - - - - - - - - - - -  F1 - - - - - - - - - - - - - - -  D2 - - - - - - - - - - - - - - -  E1 - - - - - - - - - - - - - - -  A1 - - - - - - - - - - - - - - -  C2 - - - - - - - - - - - - - - -  D2 - - - - - - - - - - - - - - -  E1 - - - - - - - - - - - - - - -");
+            q.drums = {"", "", "", "", "", "", ""};
+            q.leadSound = kLeadBouzouki, q.padSound = kPadStrings, q.bassSound = kBassRound, q.room = 0.55f, q.echo = 0.30f;
+        }
+        { // when it becomes serious: e minor, low pulse
+            Song& q = s[kStoryDark];
+            q.bpm = 84;
+            q.chords = chords({"E2 B2 E3 G3", "E2 B2 E3 G3", "C3 G3 C4 E4", "B2 F#3 B3 D#4"});
+            q.lead = line("B4 - - - - - - - - - - - G4 - F#4 -  E4 - - - - - - - - - - - . . . .  G4 - - - - - - - - - - - A4 - B4 -  F#4 - - - - - - - D#4 - - - - - - - ");
+            q.bass = line("E1 . . E1 . . E1 . E1 . . E1 . . G1 .  E1 . . E1 . . E1 . E1 . . E1 . . D1 .  C1 . . C1 . . C1 . C1 . . C1 . . E1 .  B0 . . B0 . . B0 . B0 . . B0 . . D#1 .");
+            q.drums = {"x...............", "", "", "....x.......x...", "", "x.....x...x.....", "............x..."};
+            q.leadSound = kLeadBell, q.padSound = kPadStrings, q.bassSound = kBassRound, q.room = 0.50f, q.echo = 0.34f;
+        }
+        static const float gains[kAllSongs] = {0.96f, 1.17f, 0.82f, 1.62f, 0.72f, 1.07f, 1.5f, 1.2f};
+        for (int k = 0; k < kAllSongs; k++) s[size_t(k)].gain = gains[k];
         return s;
     }();
     return all;

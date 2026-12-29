@@ -234,6 +234,7 @@ void PeopleRenderer::bind(const Seen& s, DVec3 origin, int part) {
         Vec4 bone[kMostBones * 3], before[kMostBones * 3];
         uint32_t textures[4];
         Vec4 look; // light, headless
+        Vec4 tint; // of the clothes
     } c;
     const Mat4 now = toMatrix(s.view.rotation, s.view.position - origin), was = toMatrix(s.rotationBefore, s.positionBefore - origin);
     for (int i = 0; i < m_data->bones(); i++)
@@ -246,6 +247,7 @@ void PeopleRenderer::bind(const Seen& s, DVec3 origin, int part) {
     c.textures[1] = m_textures[t + size_t(part == 0 ? 1 : 3)]->srv;
     c.textures[2] = uint32_t(part), c.textures[3] = uint32_t(m_data->bone("Bip01 Head"));
     c.look = {s.view.light, s.view.headless ? 1.0f : 0.0f, 0, 0};
+    c.tint = Vec4(s.view.tint, 0);
     m_device->setObject(&c, sizeof c);
 }
 

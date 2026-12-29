@@ -88,6 +88,8 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             logo(98 * s, 110 * s, 84 * s);
             m_menu.area(x, 250 * s, w, bottom);
             m_menu.heading(tr("ΠΩΣ ΘΕΛΕΙΣ ΝΑ ΠΑΙΞΕΙΣ;", "HOW DO YOU WANT TO PLAY?"));
+            if (m_menu.button(tr("Ιστορία: Νύχτες Ασφάλτου", "Story: Nights of Asphalt"), tr("καριέρα με σενάριο", "career with a plot"))) send(Event::NewStory);
+            m_menu.note(tr("Γυρίζεις στην Αθήνα να βρεις ποιος πρόδωσε τον αδερφό σου. Αγώνες, καταδιώξεις, σκηνές, και όλη η καριέρα μαζί.", "You return to Athens to find out who betrayed your brother. Races, pursuits, scenes, and the whole career with it."));
             if (m_menu.button(tr("Καριέρα", "Career"), euro(GarageSystem::kStart))) send(Event::Career);
             m_menu.note(tr("Ξεκινάς με ένα μεταχειρισμένο Nissan Micra και λίγα χρήματα. Με δουλειές και αγώνες αγοράζεις καλύτερα αυτοκίνητα. Η βενζίνη και οι ζημιές κοστίζουν.",
                            "You start with a used Nissan Micra and a little money. With work and races you buy better cars. Petrol and damage cost money."));

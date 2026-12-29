@@ -103,6 +103,10 @@ void Game::activities(float dt) {
         using Kind = Discoveries::Event::Kind;
         UIManager::Toast t;
         t.title = e.title, t.text = e.text, t.money = m_garage.career() ? e.money : 0, t.xp = e.xp, t.stars = e.stars;
+        if (storyRuns() && (e.kind == Kind::Sight || e.kind == Kind::Island || e.kind == Kind::Trap || e.kind == Kind::Zone)) { // not over the task of the story
+            m_ui.gain(e.title, e.xp, t.money);
+            continue;
+        }
         switch (e.kind) {
             case Kind::Coin:
                 m_ui.gain(e.title, e.xp, t.money);
@@ -128,9 +132,16 @@ void Game::activities(float dt) {
     w.place = place, w.velocity = velocity, w.speed = p.speed(), w.limit = float(m_mapView.limit), w.hit = m_struck.speed;
     w.top = m_catalogue.get(m_shown.id).top / 3.6f * (1 + 0.03f * float(m_shown.tuning[Tune::Engine]));
     w.allowed = m_settings.driving.police && !m_missions.closedRoad() && !m_online.on() && !m_race.on && (m_state == State::Driving || m_policeTest);
+    if (m_tale.stage == Tale::Stage::Playing) w.allowed = m_tale.kind == StoryKind::Escape;
     w.night = m_sky.night > 0.12f, w.wet = m_weather.view().wetness > 0.35f;
     if (m_finds.over > 0 && w.allowed) m_police.cameraFlash(m_finds.over);
     m_police.update(w, m_vehicle.physicsWorld(), dt);
+    if (storyRuns() && m_tale.kind == StoryKind::Escape && (m_police.escaped || m_police.caught)) {
+        const bool away = m_police.escaped;
+        if (away) m_log.add(Stat::Escapes);
+        m_police.began = m_police.more = m_police.escaped = m_police.caught = false;
+        return endMission(away, tr("Σε έπιασαν", "They caught you"));
+    }
     if (m_police.began || m_police.more) {
         m_ui.message(m_police.began ? tr("Αστυνομία! Σταμάτα, ή χάσε τους.", "Police! Stop, or lose them.") : tr("Ήρθε κι άλλο περιπολικό!", "Another patrol car has come!"), 4);
         m_audio.cue(Cue::Back);
@@ -196,7 +207,7 @@ void Game::prizes() {
     for (const std::string& car : m_log.presents)
         if (m_garage.gift(car, 0, 1)) log::info("present: %s", car.c_str());
     m_log.presents.clear();
-    if (m_state == State::Menu || (m_state == State::Paused && m_log.news.empty())) return; // shown when the player drives
+    if (m_state == State::Menu || (m_state == State::Paused && m_log.news.empty()) || m_state == State::Scene || m_tale.stage != Tale::Stage::None) return; // shown when the player drives, after a mission of the story
     for (const DriverLog::News& n : m_log.news) {
         using Kind = DriverLog::News::Kind;
         UIManager::Toast t;

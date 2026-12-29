@@ -48,6 +48,7 @@ struct Progress {
 
 class DriverLog;
 class Discoveries;
+class StoryProgress;
 
 class SaveSystem {
 public:
@@ -55,8 +56,8 @@ public:
     void saveSettings(const Settings& s, const InputManager& input);
     void loadProgress(Progress& p);
     void saveProgress(const Progress& p);
-    bool loadGarage(int mode, GarageSystem& g, DriverLog& log, Discoveries& finds); // false: this way to play was never begun
-    void saveGarage(const GarageSystem& g, const DriverLog& log, const Discoveries& finds);
+    bool loadGarage(int mode, GarageSystem& g, DriverLog& log, Discoveries& finds, StoryProgress& story); // false: this way to play was never begun
+    void saveGarage(const GarageSystem& g, const DriverLog& log, const Discoveries& finds, const StoryProgress& story);
 
 private:
     Ini m_settings, m_progress;

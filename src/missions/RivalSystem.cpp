@@ -18,6 +18,7 @@ void RivalSystem::clear() {
         for (Rival& r : m_rivals)
             if (r.body != UINT32_MAX) m_physics->removeVehicle(r.body);
     m_rivals.clear();
+    m_hurry = 1;
     m_drawn.clear();
     m_line.clear();
     m_running = false;
@@ -106,8 +107,7 @@ void RivalSystem::line(const MapFile& map, const Route& way, int count, const st
         if (!o.model.empty() && o.id != playersCar) list.push_back(&o);
     std::sort(list.begin(), list.end(), [&](const CarOffer* a, const CarOffer* b) { return std::fabs(std::log(a->t100 / pace)) < std::fabs(std::log(b->t100 / pace)); });
     if (champion) {
-        list.assign(1, &m_cars->get(champion->car));
-        count = 1;
+        if (!champion->car.empty()) list.insert(list.begin(), &m_cars->get(champion->car));
     }
     const auto& models = m_world->carModels();
     const uint32_t first = random.next() % uint32_t(std::size(kNames));
@@ -115,8 +115,12 @@ void RivalSystem::line(const MapFile& map, const Route& way, int count, const st
     for (int i = 0; i < count; i++) {
         const CarOffer& o = *list[size_t(i)];
         Rival r;
-        const auto& name = kNames[(first + uint32_t(i) * 5) % std::size(kNames)];
-        r.name = champion ? champion->name : tr(name[0], name[1]);
+        const Champion* own = champion && !champion->name.empty() && i == 0 ? champion : nullptr; // this one has a name
+        const bool story = champion && champion->even;
+        uint32_t who = (first + uint32_t(i) * 5) % uint32_t(std::size(kNames));
+        if (champion && champion->even && std::string(kNames[who][1]) == "Stelios") who = (first + uint32_t(count) * 5) % uint32_t(std::size(kNames)); // he is somebody else in the story
+        const auto& name = kNames[who];
+        r.name = own ? own->name : tr(name[0], name[1]);
         r.car = o.title;
         r.cylinders = o.electric ? 0 : o.cylinders;
         bool known = false;
@@ -127,12 +131,16 @@ void RivalSystem::line(const MapFile& map, const Route& way, int count, const st
         const auto& paints = streetPaints();
         r.paint = paints[random.next() % uint32_t(paints.size())].colour;
         // Their cars are tuned a little towards the player's, so that it is a race
-        const float skill = champion ? 1.0f : count > 1 ? float(count - 1 - i) / float(count - 1) : 0.6f; // 1 the best
-        const float hundred = std::exp(lerp(std::log(o.t100), std::log(pace), champion ? 0.0f : 0.6f)) * (champion ? champion->tuned : lerp(1.10f, 0.98f, skill));
+        if (own && own->paint >= 0) r.paint = paints[size_t(own->paint) % paints.size()].colour;
+        const float skill = own ? 1.0f : count > 1 ? float(count - 1 - i) / float(count - 1) : 0.6f; // 1 the best
+        const float hundred = std::exp(lerp(std::log(o.t100), std::log(pace), story ? 1.0f : (own ? 0.0f : 0.6f))) * (story ? champion->tuned * (own ? 1.0f : lerp(1.16f, 1.0f, skill)) : (own ? own->tuned : lerp(1.10f, 0.98f, skill)));
         r.power = 27.8f * 27.8f / (2 * hundred * 0.86f);
         r.pull = std::min(27.8f / hundred * 1.7f, 8.0f);
         r.top = o.top / 3.6f * std::min(std::sqrt(o.t100 / hundred), 1.2f);
-        r.courage = champion ? lerp(5.5f, 9.2f, champion->skill) : lerp(5.4f, 8.0f, skill) * random.range(0.97f, 1.03f);
+        if (story) r.top = std::max(r.top, 27.8f * std::pow(9.5f / hundred, 0.33f) * 1.75f); // no car of the story is slower on a straight than the player's need be
+        const float brave = champion ? clamp(champion->skill - (own ? 0.0f : (1 - skill) * 0.22f), 0.02f, 1) : 0;
+        const bool set = own || story;
+        r.courage = set ? lerp(5.5f, 9.2f, brave) : lerp(5.4f, 8.0f, skill) * random.range(0.97f, 1.03f);
         r.brakes = lerp(5.5f, 7.5f, skill);
         r.base = m.rear.z - m.front.z, r.half = (m.hi.z - m.lo.z) * 0.5f, r.wide = m.hi.x, r.radius = m.radius;
         r.speeds.resize(n);
@@ -140,9 +148,22 @@ void RivalSystem::line(const MapFile& map, const Route& way, int count, const st
         // Nobody drives a street without a mistake at the limit: a time that a good human can beat
         float ideal = 0;
         for (float v : r.speeds) ideal += kStep / std::max(v * 0.92f, 2.0f);
-        const float careful = clamp(ideal / (way.time * lerp(0.82f, 0.63f, skill) * std::pow(clamp(pace / 7.5f, 0.5f, 2), 0.12f)), 0.45f, 1);
-        for (float& v : r.speeds) v *= champion ? lerp(0.62f, 0.93f, champion->skill) : careful;
+        // Story: a share of the time of a calm driver, as the medals of the races against the clock (gold 0.58, silver 0.72)
+        const float careful = clamp(ideal / (way.time * (story ? lerp(0.94f, 0.62f, brave) : lerp(0.82f, 0.63f, skill)) * std::pow(clamp(pace / 7.5f, 0.5f, 2), 0.12f)), 0.45f, 1);
+        for (float& v : r.speeds) v = std::min(v * (own && !story ? lerp(0.62f, 0.93f, brave) : careful), champion ? champion->most : 200.0f);
         for (size_t k = n - 1; k-- > 0;) r.speeds[k] = std::min(r.speeds[k], std::sqrt(sqr(r.speeds[k + 1]) + 2 * r.brakes * kStep));
+        if (story) { // not faster than somebody of this skill should be on this road
+            const float aim = std::min(way.time * lerp(0.80f, 0.56f, brave) * std::pow(clamp(pace / 7.5f, 0.5f, 2), 0.12f), way.length / lerp(12.5f, 17.0f, brave));
+            float t = 0;
+            for (int round = 0; round < 3; round++) {
+                float v = 0;
+                t = 0;
+                for (size_t k = 0; k < n; k++) v = std::min(std::sqrt(v * v + 2 * std::min(r.pull, r.power / std::max(v, 1.0f)) * kStep), r.speeds[k]), t += kStep / std::max(v, 0.5f);
+                if (t >= aim * 0.99f || round == 2) break;
+                for (float& q : r.speeds) q *= t / aim;
+            }
+            log::info("story race: %s needs %.0f s, a calm driver %.0f s, share %.2f, %.0f km/h", r.name.c_str(), double(t), double(way.time), double(t / way.time), double(way.length / t * 3.6f));
+        }
         r.s = r.start = 9.0f + float(i) * 8.0f;
         r.side = clamp((i & 1 ? 1.0f : -1.0f) * 1.7f, m_line[5].left, m_line[5].right);
         r.patience = random.range(0.05f, 0.35f); // until it reacts to the start
@@ -189,6 +210,7 @@ void RivalSystem::find(DVec3 p, size_t& index, float& s, float& side) const {
 void RivalSystem::drive(Rival& r, size_t number, float playerSide, float playerSpeed, bool wet, float dt) {
     const size_t i = std::min(size_t(std::max(r.s, 0.0f) / kStep), m_line.size() - 1), soon = std::min(i + size_t(r.v * 0.15f / kStep) + 1, m_line.size() - 1);
     float wish = std::min(r.speeds[i], r.speeds[soon]) * (wet ? 0.84f : 1.0f);
+    wish *= m_hurry;
     if (!m_running || r.finished) wish = 0;
     if (m_running && m_clock < r.patience) wish = 0;
     // Others in front: past them where there is room, otherwise behind them

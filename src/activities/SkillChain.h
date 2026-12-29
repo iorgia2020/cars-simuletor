@@ -35,6 +35,7 @@ public:
     bool open() const { return m_points > 0; }
     float points() const { return m_points; }
     float factor() const { return m_factor; }
+    double total = 0; // all that was counted since the start of the game
     float rest() const { return saturate(m_rest / kWait); } // until it is counted, 1 .. 0
     float drift() const { return m_drift; }                 // points of the drift that goes on
     struct Line {

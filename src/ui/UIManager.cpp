@@ -150,12 +150,15 @@ void UIManager::pausePage(UiContext& c) {
     float s = m_s;
     title(tr("Παύση", "Paused"));
     m_menu.area(100 * s, 210 * s, 620 * s, m_h - 100 * s);
-    const bool busy = c.missions.active(), career = c.garage.career();
+    const bool story = c.story.playing, busy = c.missions.active() || story, career = c.garage.career();
     if (m_menu.large(tr("Συνέχεια", "Continue"))) send(Event::Resume);
-    if (busy && m_menu.large(tr("Ακύρωση δουλειάς", "Cancel the job"))) send(Event::CancelJob);
+    if (story && m_menu.large(tr("Αποστολή από την αρχή", "Mission from the start"))) send(Event::StoryAgain);
+    if (story && m_menu.large(tr("Παράτησε την αποστολή", "Give up the mission"))) send(Event::StoryLeave);
+    if (busy && !story && m_menu.large(tr("Ακύρωση δουλειάς", "Cancel the job"))) send(Event::CancelJob);
     if (m_menu.large(tr("Επιστροφή στον δρόμο", "Back to the road"))) send(Event::Reset);
     if (m_menu.large(tr("Χάρτης", "Map"))) to(Page::Map);
-    if (m_menu.large(tr("Πράγματα να κάνεις", "Things to do"))) to(Page::Todo);
+    if (!busy && m_menu.large(tr("Ιστορία", "Story"))) to(Page::Story);
+    if (!story && m_menu.large(tr("Πράγματα να κάνεις", "Things to do"))) to(Page::Todo);
     if (!busy) { // a job is finished with the car it was begun with
         if (m_menu.large(tr("Δουλειές και αγώνες", "Work and races"))) {
             if (c.missions.offers().empty()) send(Event::Look);
@@ -425,6 +428,9 @@ void UIManager::page(UiContext& c, float dt) {
         case Page::Businesses:
         case Page::Week:
         case Page::Statistics: activityPage(c, x, y, w, bottom); break;
+        case Page::Story:
+        case Page::StoryFailed:
+        case Page::StoryDone: storyPage(c, x, y, w, bottom); break;
         case Page::None: break;
         default: careerPage(c, x, y, w, bottom);
     }
@@ -583,6 +589,14 @@ void UIManager::frame(UiContext& c, float dt) {
     m_black = approach(m_black, 0, dt * 1.6f);
     if (hidden) return;
     float s = m_s;
+    if (c.story.scene && m_page == Page::None) {
+        storyScene(c);
+        if (m_black > 0) {
+            Colour k{0, 0, 0, smoothstep(0, 1, m_black)};
+            m_draw.fill(0, 0, m_w, m_h, k, k, k, k);
+        }
+        return;
+    }
     const bool fresh = m_fresh;
     m_fresh = false;
     if (fresh) c.input.menu = InputManager::Navigation();
@@ -590,6 +604,7 @@ void UIManager::frame(UiContext& c, float dt) {
     if (m_page == Page::None) {
         if (!c.foot.outside) instruments(c, dt), analysis(c, dt);
         activityHud(c, dt);
+        storyHud(c);
         if (c.online.on() || c.online.busy()) online(c, dt);
         foot(c);
     } else {
@@ -624,7 +639,9 @@ void UIManager::frame(UiContext& c, float dt) {
         if (m_menu.accepted) send(Event::Accepted);
         if ((m_menu.back() || (m_page == Page::Map && !fresh && c.input.pressed(Action::Map))) && c.input.setup() == InputManager::Setup::Off) { // one page back
             if (m_page == Page::Tune && tuneBack()) {
-            } else if (m_page == Page::Pause || (m_page == Page::Map && m_path.empty()) || (c.shop && m_path.empty())) send(Event::Resume);
+            } else if (m_page == Page::StoryFailed) {
+                send(Event::StoryLeave);
+            } else if (m_page == Page::Pause || m_page == Page::StoryDone || (m_page == Page::Map && m_path.empty()) || (c.shop && m_path.empty())) send(Event::Resume);
             else if (m_page == Page::Main || m_page == Page::Mode) to(Page::Quit);
             else m_next = Page::None;
             send(Event::Back);

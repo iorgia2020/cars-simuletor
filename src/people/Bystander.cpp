@@ -82,6 +82,7 @@ PersonView Bystander::view() const {
     v.position = m_feet;
     v.rotation = upright(m_heading);
     v.pose = m_pose;
+    v.tint = m_tint;
     return v;
 }
 

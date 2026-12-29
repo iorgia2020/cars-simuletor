@@ -10,7 +10,7 @@ namespace gcs {
 using namespace look;
 
 namespace {
-enum class Icon { Drive, People, Work, Map, Pin, Road, Clock, Garage, Car, Rim, Grid, Coin, Screen, Speaker, Pad, Gauge, Camera, Sliders, Info, Power, Star };
+enum class Icon { Drive, People, Work, Map, Pin, Road, Clock, Garage, Car, Rim, Grid, Coin, Screen, Speaker, Pad, Gauge, Camera, Sliders, Info, Power, Star, Book };
 
 // Drawn with lines, so that they are sharp at every size. r: half of the size
 void icon(UiDraw& d, Icon k, float x, float y, float r, Colour c) {
@@ -90,6 +90,10 @@ void icon(UiDraw& d, Icon k, float x, float y, float r, Colour c) {
                 line(a, b, e, f);
             }
             break;
+        case Icon::Book: // a clapper board
+            frame(-0.92f, -0.28f, 1.84f, 1.14f, 0.08f), line(-0.92f, -0.36f, 0.86f, -0.82f), line(-0.86f, -0.60f, 0.80f, -1.02f), line(-0.92f, -0.36f, -0.86f, -0.60f), line(0.86f, -0.82f, 0.80f, -1.02f);
+            line(-0.45f, -0.70f, -0.30f, -0.50f), line(0.05f, -0.84f, 0.20f, -0.64f);
+            break;
         case Icon::Power: ring(0, 0.06f, 0.85f, 0.6f, full - 0.6f), line(0, -0.95f, 0, -0.05f); break;
     }
 }
@@ -142,6 +146,7 @@ void UIManager::mainPage(UiContext& c, float dt) {
     if (m_tab == 0) {
         std::string where = c.map.place.empty() ? c.map.street : c.map.place;
         tiles.push_back({Icon::Drive, tr("Οδήγηση", "Drive"), where.empty() ? car.title : where + (c.map.street.empty() ? "" : "  ·  " + c.map.street), [this] { send(Event::Drive); }, 1.55f});
+        tiles.push_back({Icon::Book, tr("Ιστορία", "Story"), c.progressOfStory->told() ? tr("Νύχτες Ασφάλτου", "Nights of Asphalt") : format("%d / %zu", c.progressOfStory->next(), storyMissions().size()), open_(Page::Story), 1.15f});
         tiles.push_back({Icon::People, "Online", c.online.on() ? format("%zu ", c.online.client.others().size() + 1) + tr("παίκτες μέσα", "players inside") : tr("με άλλους παίκτες", "with other players"), open_(Page::Online), 1.15f});
         tiles.push_back({Icon::Work, tr("Δουλειές και αγώνες", "Work and races"), tr("δέματα, επιβάτες", "parcels, passengers"), [this, &c] {
                              if (c.missions.offers().empty()) send(Event::Look);

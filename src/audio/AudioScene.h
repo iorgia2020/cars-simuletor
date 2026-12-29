@@ -41,6 +41,7 @@ struct AudioScene {
         int song = 0;
         float level = 1, inside = 1, outside = 0.1f, deep = 95, punch = 0; // see CarSpeakers
         float open = 0; // doors, boot: how far they stand open, 0..1
+        bool score = false; // music of a scene: it comes from nowhere, straight to both ears
     } music;
     // Surroundings
     float rain = 0, wetness = 0, wind = 2, gust = 0.5f;

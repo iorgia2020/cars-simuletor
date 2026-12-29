@@ -20,6 +20,8 @@ public:
 
     void update(float dt, const std::function<double(DVec3)>& ground);
     PersonView view() const;
+    void dress(Vec3 tint) { m_tint = tint; }
+    void look(float heading) { m_home = heading; }
     DVec3 feet() const { return m_feet; }
     float heading() const { return m_heading; }
 
@@ -32,6 +34,7 @@ private:
     std::deque<DVec3> m_way;
     bool m_faces = false, m_turned = true, m_carries = false, m_reaches = false;
     Pose m_pose, m_from;
+    Vec3 m_tint{1, 1, 1};
 };
 
 // The right hand holds something: at the target, or before the body

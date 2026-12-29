@@ -46,7 +46,7 @@ void UIManager::gain(const std::string& what, double xp, double money) {
 void UIManager::activityPage(UiContext& c, float x, float y, float w, float bottom) {
     DriverLog& log = *c.log;
     Discoveries& finds = *c.finds;
-    const bool busy = c.missions.active(), career = c.garage.career();
+    const bool busy = c.missions.active() || c.story.playing, career = c.garage.career();
     const DVec3 me = c.car.pose().position;
     auto noWay = [&] { m_menu.note(tr("Έχεις δουλειά τώρα. Το GPS ελευθερώνεται όταν την τελειώσεις.", "You have a job now. The GPS is free when it is done.")); };
     auto navigate = [&](double px, double pz, const std::string& name) {
@@ -75,6 +75,7 @@ void UIManager::activityPage(UiContext& c, float x, float y, float w, float bott
             for (int i = 0; i < kBusinesses; i++) own += log.owns(i) > 0;
             auto of = [](size_t a, size_t b) { return format("%zu / %zu", a, b); };
             m_menu.heading(tr("ΔΙΑΛΕΞΕ", "CHOOSE"));
+            if (!busy && m_menu.button(tr("Ιστορία: Νύχτες Ασφάλτου", "Story: Nights of Asphalt"), of(size_t(c.progressOfStory->next()), storyMissions().size()))) to(Page::Story);
             if (!busy && m_menu.button(tr("Δουλειές, αγώνες, κύπελλα", "Work, races, cups"), " ")) {
                 if (c.missions.offers().empty()) send(Event::Look);
                 to(Page::Work);
@@ -236,7 +237,7 @@ void UIManager::activityPage(UiContext& c, float x, float y, float w, float bott
 void UIManager::activityHud(UiContext& c, float dt) {
     const float s = m_s;
     const DriverLog& log = *c.log;
-    const bool shown = c.settings.view.instruments > 0 || !c.inside, busy = c.missions.active(), race = c.missions.closedRoad();
+    const bool shown = c.settings.view.instruments > 0 || !c.inside, busy = c.missions.active() || c.story.playing, race = c.missions.closedRoad();
     if (c.flash > 0) { // of a speed camera
         const Colour f{1, 1, 1, saturate(c.flash / 0.22f) * 0.55f};
         m_draw.fill(0, 0, m_w, m_h, f, f, f, f);

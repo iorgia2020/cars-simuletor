@@ -94,7 +94,7 @@ void Game::start() {
         OwnedCar& first = m_garage.active(); // the M4 of a player who did not choose yet
         first.paint = m_progress.paint, first.leather = m_progress.leather, first.fuel = m_progress.fuel;
         if (m_progress.saved) first.kilometres = first.bought = m_progress.odometer;
-        if (m_progress.mode && !m_save.loadGarage(m_progress.mode, m_garage, m_log, m_finds)) m_progress.mode = 0;
+        if (m_progress.mode && !m_save.loadGarage(m_progress.mode, m_garage, m_log, m_finds, m_story)) m_progress.mode = 0;
         showCar(activeLook());
     }
     m_view.view = CameraView(m_settings.view.camera);
@@ -211,7 +211,7 @@ void Game::save() {
     } else {
         m_save.saveProgress(m_progress);
     }
-    m_save.saveGarage(m_garage, m_log, m_finds);
+    if (!m_tale.lent) m_save.saveGarage(m_garage, m_log, m_finds, m_story); // a lent car is not written down
     m_save.saveSettings(m_settings, m_controls);
     m_saveTime = 0;
 }
@@ -222,7 +222,7 @@ void Game::enter(State s) {
     m_controls.stopTyping(InputManager::Typed::Cancelled); // a name that was being written: the keys drive again
     m_state = s;
     m_running = s == State::Driving;
-    m_cameraOnCar = s == State::Driving || s == State::Paused || s == State::Shop;
+    m_cameraOnCar = s == State::Driving || s == State::Paused || s == State::Shop || s == State::Scene;
     if (s != State::Shop) m_shopKind = 0;
     m_cut = true;
     if (s == State::Menu) {
@@ -230,6 +230,8 @@ void Game::enter(State s) {
         m_ui.black(1);
     } else if (s == State::Paused) {
         m_ui.open(UIManager::Page::Pause);
+    } else if (s == State::Scene) {
+        m_view.cut();
     } else if (s == State::Shop) {
         m_audio.cue(Cue::Accept); // the caller opens the page
     } else {
@@ -374,6 +376,16 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
                 enter(State::Driving);
                 m_ui.message(tr("Ψάχνω δρόμο για την κόντρα…", "Looking for a road for the race…"), 3);
                 m_firstDrive = false;
+                break;
+            case Event::NewStory:
+                beginMode(1, false);
+                if (!m_story.told()) startStory(m_story.next());
+                break;
+            case Event::StoryPlay: startStory(m_ui.place); break;
+            case Event::StoryAgain: startStory(m_tale.mission, false); break;
+            case Event::StoryLeave:
+                leaveStory();
+                enter(State::Driving);
                 break;
             case Event::CancelJob: m_missions.cancel(m_navigation); break;
             case Event::Navigate:
@@ -879,6 +891,7 @@ void Game::frame() {
     m_sky.haze = m_weather.haze();
     m_sky.update();
     float traffic = m_state == State::Test ? m_trafficTest : m_settings.driving.traffic;
+    if (m_state == State::Scene || storyClears()) traffic = 0;
     if (m_state != State::Paused && traffic >= 0) {
         DVec3 eye = m_input.camera.position;
         bool own = m_vehicle.ready() && (m_state != State::Test || m_cameraOnCar || m_running);
@@ -887,6 +900,7 @@ void Game::frame() {
     onFoot(dt);
     places(dt);
     drive(dt);
+    sceneStep(dt);
     m_struck = m_vehicle.takeCollision();
     career(dt);
     playOnline(dt);
@@ -896,10 +910,12 @@ void Game::frame() {
     for (const auto& [id, r] : m_remotes)
         if (r.there && !r.first) m_moving.push_back(r.shown);
     showCars();
+    showScene();
     showActivities(m_state == State::Paused ? 0.0f : dt);
     prizes();
     if (m_state == State::Menu || (m_state == State::Paused && m_ui.page() == UIManager::Page::Car)) menuCamera(dt);
     else if (m_state == State::Shop) shopCamera(dt);
+    else if (m_state == State::Scene) sceneCamera(dt);
     else if (m_state == State::Paused && m_foot.outside()) (void)0;
     else if (m_state == State::Paused) m_view.update(m_input.camera, m_vehicle, seat(), m_world, {}, {}, false, 0.0001f);
     else if (!m_cameraOnCar) updateFreeCamera(dt);
@@ -944,6 +960,8 @@ void Game::frame() {
         for (const OnlinePlay::Tag& t : m_online.tags) m_mapView.marks.push_back({t.place, t.colour});
         activityMarks();
         c.log = &m_log, c.finds = &m_finds, c.skill = &m_skill, c.police = &m_police;
+        c.progressOfStory = &m_story;
+        fillStory(c.story);
         c.flash = m_flash, m_flash = std::max(m_flash - dt, 0.0f);
         c.shown = m_shown;
         c.m4 = !other();
@@ -973,7 +991,7 @@ void Game::frame() {
     m_input.dt = dt;
     m_input.cut = m_cut;
     m_input.cabin = !other() && m_vehicle.ready() && inCabin();
-    m_input.finished = m_frames > 4;
+    m_input.finished = m_frames > 4 && !(m_state == State::Scene && m_scene.time < 0.5f); // a scene begins with the right brightness
     DVec3 origin = m_renderer.originFor(m_input.camera.position);
     m_input.lamps.clear();
     if (m_sky.night > 0) m_world.collectLamps(m_input.camera.position, origin, 190, m_input.lamps);
@@ -984,6 +1002,7 @@ void Game::frame() {
     fillStands(origin);
     neonLamps(origin);
     policeLamps(origin);
+    sceneLamps(origin);
     m_traffic.collectLamps(m_moving, m_input.camera.position, origin, m_input.lamps);
     float town = saturate(float(m_input.lamps.size() - rooms) / 130.0f);
     m_input.town = m_cut ? town : damp(m_input.town, town, 1.5f, dt);
@@ -993,7 +1012,7 @@ void Game::frame() {
     m_world.setPlayer(m_input.car.present && other() ? &m_otherCar : nullptr);
     m_peoplePicture.upload();
     m_peoplePicture.begin(m_cut);
-    if (m_vehicle.ready() && m_input.car.present && m_state != State::Menu && m_shopKind != 1 && (m_cameraOnCar || m_foot.outside() || m_running)) {
+    if (m_vehicle.ready() && m_input.car.present && m_state != State::Menu && m_shopKind != 1 && !m_scene.drivers && (m_cameraOnCar || m_foot.outside() || m_running)) {
         PersonView v;
         if (m_foot.view(v, m_vehicle)) {
             v.headless = inCabin();
@@ -1159,6 +1178,7 @@ bool Game::savePicture(const std::string& path) {
 
 void Game::registerCommands() {
     activityCommands();
+    storyCommands();
     m_script.add("camera", [this](const Script::Arguments& a) { // x z height yaw pitch [field of view]
         double x = Script::real(a, 0), z = Script::real(a, 1);
         loadWorldAround({x, 0, z});

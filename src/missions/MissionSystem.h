@@ -6,8 +6,8 @@
 
 namespace gcs {
 
-enum class JobKind { Parcel, Passenger, Race, Food, Urgent, Fragile, Taxi, Cup, Legend };
-inline bool isRace(JobKind k) { return k == JobKind::Race || k == JobKind::Cup || k == JobKind::Legend; }
+enum class JobKind { Parcel, Passenger, Race, Food, Urgent, Fragile, Taxi, Cup, Legend, Story }; // Story: a race of the story, see app/GameStory.cpp
+inline bool isRace(JobKind k) { return k == JobKind::Race || k == JobKind::Cup || k == JobKind::Legend || k == JobKind::Story; }
 
 struct JobStage { // what follows after the first way
     std::shared_ptr<const Route> route;
@@ -50,6 +50,7 @@ public:
     void collect(); // every frame: takes finished offers
 
     void accept(size_t offer, NavigationSystem& navigation);
+    void start(Job job, NavigationSystem& navigation); // a race whose road is known: the car is put to its start at once
     void cancel(NavigationSystem& navigation);
     bool active() const { return m_phase != Phase::None; }
     Phase phase() const { return m_phase; }

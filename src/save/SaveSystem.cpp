@@ -1,6 +1,7 @@
 #include "save/SaveSystem.h"
 #include "activities/Discoveries.h"
 #include "activities/DriverLog.h"
+#include "story/Story.h"
 #include "core/Files.h"
 #include "core/Log.h"
 
@@ -131,18 +132,18 @@ void SaveSystem::loadProgress(Progress& p) {
 namespace {
 std::string garageFile(bool career) { return files::saveFolder() + (career ? "career.ini" : "free.ini"); }
 } // namespace
-bool SaveSystem::loadGarage(int mode, GarageSystem& g, DriverLog& log, Discoveries& finds) {
+bool SaveSystem::loadGarage(int mode, GarageSystem& g, DriverLog& log, Discoveries& finds, StoryProgress& story) {
     Ini f;
     if (mode < 1 || !f.load(garageFile(mode == 1))) return false;
     g.load(f);
-    log.load(f), finds.load(f);
+    log.load(f), finds.load(f), story.load(f);
     return g.mode() != GarageSystem::Mode::None;
 }
-void SaveSystem::saveGarage(const GarageSystem& g, const DriverLog& log, const Discoveries& finds) {
+void SaveSystem::saveGarage(const GarageSystem& g, const DriverLog& log, const Discoveries& finds, const StoryProgress& story) {
     if (g.mode() == GarageSystem::Mode::None) return;
     Ini f;
     g.save(f);
-    log.save(f), finds.save(f);
+    log.save(f), finds.save(f), story.save(f);
     if (!f.save(garageFile(g.career()))) log::error("the garage could not be saved in %s", files::saveFolder().c_str());
 }
 

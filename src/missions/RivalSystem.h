@@ -16,10 +16,15 @@ public:
     struct Champion { // one driver with a name and a car of its own
         std::string name, car; // car: id
         float skill = 0.8f, tuned = 1; // tuned: its 0-100 km/h against that of a car from the factory
+        bool even = false;             // story: against that of the player's car instead, so that every car can win; the others in the race too
+        float most = 200;              // m/s, somebody who does not hurry
+        int paint = -1;
     };
     void line(const MapFile& map, const Route& way, int count, const std::string& playersCar, float pace, uint32_t seed, PhysicsWorld& physics, const Champion* champion = nullptr);
     void go() { m_running = true; }
+    void hurry(float share) { m_hurry = share; } // of its speed: somebody who is followed waits at a crossing, or tires
     void end() { m_running = false; } // they slow down and stop
+    bool arrived() const { return !m_rivals.empty() && m_rivals[0].finished; } // the first one is at the end
     void clear();
     bool present() const { return !m_rivals.empty(); }
     void update(const VehicleSystem& player, bool night, bool wet, float dt);
@@ -79,6 +84,7 @@ private:
     std::vector<Rival> m_rivals;
     std::vector<MovingCar> m_drawn;
     bool m_running = false;
+    float m_hurry = 1;
     float m_length = 0, m_clock = 0;
     size_t m_index = 0;
     float m_player = 0; // place of the player along the line

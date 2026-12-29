@@ -11,6 +11,12 @@ void Game::nextSong() { // after the last one comes silence
 }
 
 void Game::hear(AudioScene& s) const {
+    if (m_state == State::Scene) { // the theme of the story
+        s.music.on = m_scene.scene != nullptr && m_scene.time > 0.4f;
+        s.music.song = m_scene.dark ? kStoryDark : kStoryCalm;
+        s.music.score = true;
+        return;
+    }
     const bool shop = m_state == State::Shop && m_ui.lookSound(); // the loudspeakers are being chosen: they play
     const int song = m_state == State::Test ? m_testSong : m_settings.sound.song;
     s.music.on = m_vehicle.ready() && m_state != State::Menu && (song >= 0 || shop);

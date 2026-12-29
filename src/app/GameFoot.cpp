@@ -199,7 +199,7 @@ bool Game::repairSpot(DVec3& at, float& heading) const {
 }
 
 void Game::onFoot(float dt) {
-    if (!m_vehicle.ready() || m_state == State::Menu || m_state == State::Paused || m_state == State::Shop) return;
+    if (!m_vehicle.ready() || m_state == State::Menu || m_state == State::Paused || m_state == State::Shop || m_state == State::Scene) return;
     auto pressed = [&](Action a) { return m_controls.pressed(a); };
     const bool out = m_foot.outside(), idle = m_controls.device() != InputDevice::Gamepad;
     const float speed = std::fabs(m_vehicle.physics().speed());

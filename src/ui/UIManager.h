@@ -6,6 +6,7 @@
 #include "missions/RivalSystem.h"
 #include "render/FrameData.h"
 #include "save/SaveSystem.h"
+#include "story/Story.h"
 #include "ui/CarScreens.h"
 #include "ui/MapView.h"
 #include "ui/Menu.h"
@@ -37,6 +38,21 @@ struct FootView { // the player on foot and the small menu
     int chosen = 0, step = 0, steps = 0;
     float progress = -1;
     DVec3 spot;
+};
+
+struct StoryView { // the story: a scene, or a mission that is driven
+    bool scene = false, choosing = false, playing = false, warn = false, known = false; // known: the player has a career or free game
+    std::string speaker, text, question, option[2];
+    uint32_t colour = 0xFFFFFF;
+    float age = 0, open = 1, bar = -1; // s since this line; how far the black bars are in; of the goal, 0..1
+    int chosen = 0;
+    std::string card, cardText;        // chapter and title, at the start
+    float cardAge = 99;
+    std::string title, goal, value;
+    std::string radioWho, radioText;
+    uint32_t radioColour = 0;
+    float radioAge = 99;
+    int mission = -1;
 };
 
 struct UiContext { // what the pages show and change
@@ -71,17 +87,19 @@ struct UiContext { // what the pages show and change
     const SkillChain* skill = nullptr;
     const PoliceSystem* police = nullptr;
     float flash = 0; // of a speed camera
+    StoryView story;
+    StoryProgress* progressOfStory = nullptr;
 };
 
 class UIManager {
 public:
     enum class Page { None, Main, Pause, Places, Car, World, Settings, Graphics, View, Sound, Driving, Controls, Keys, Wheel, Credits, Quit,
                       Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer, Tune, Collection, Map, Workshop, Ecu, Online, Player,
-                      Todo, Sights, RoadSpots, Barns, Legends, Achievements, Businesses, Week, Statistics };
+                      Todo, Sights, RoadSpots, Barns, Legends, Achievements, Businesses, Week, Statistics, Story, StoryFailed, StoryDone };
     enum class Side { Free, Front, Flank, Wheel, Rear, Cabin }; // from where the car is seen while its parts are chosen
     enum class Event { Drive, Resume, Place, MainMenu, Reset, Quit, Screen, Graphics, Weather, Moved, Accepted, Back,
                        Career, Free, NewCareer, Traded, Look, Job, CancelJob, Navigate, StopNavigation,
-                       Bought, RepairHere, TyresHere, ToDealer, ToWorkshop, ToFuel, Saved, Legend };
+                       Bought, RepairHere, TyresHere, ToDealer, ToWorkshop, ToFuel, Saved, Legend, StoryPlay, StoryAgain, StoryLeave, NewStory };
 
     void init(Device& device, GraphicsPipeline& pipelines);
     void pictures(AssetManager& assets); // of the parts, for the workshop
@@ -123,6 +141,10 @@ public:
     void black(float amount) { m_black = amount; } // then becomes clear by itself
     void journey(const std::string& to, float from, float now, float all, float progress); // the next loading picture shows this way
     void loading(Texture& target, float width, float height, float progress, const std::string& text);
+    int storyPick = -1;                 // the answer below the mouse
+    std::string storyWhy;               // why the mission failed
+    double storyMoney = 0, storyXp = 0;  // of the mission that was done
+    std::string storyCar;
     bool hidden = false;                // for photos
 
 private:
@@ -170,6 +192,10 @@ private:
         float age;
     };
     std::vector<Gain> m_gains;
+    // StoryPages.cpp
+    void storyPage(UiContext& c, float x, float y, float w, float bottom);
+    void storyScene(UiContext& c);
+    void storyHud(UiContext& c);
     // TunePage.cpp: cards with pictures, the basket, the payment
     void tunePage(UiContext& c, float dt);
     bool tuneBack();

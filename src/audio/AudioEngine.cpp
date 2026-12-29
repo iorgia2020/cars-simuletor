@@ -234,7 +234,7 @@ void AudioEngine::mix() {
     for (int k = 0; k < AudioScene::kOthers; k++) m_other[k].render(m_buses.other[k], kSoundBlock, m_scene, m_scene.other[k]);
     float bell[kSoundBlock] = {};
     for (Voice& q : m_cueVoice) q.add(bell, kSoundBlock);
-    for (int i = 0; i < kSoundBlock; i++) m_buses.menu[0][i] = m_buses.menu[1][i] = bell[i] * v.menu;
+    for (int i = 0; i < kSoundBlock; i++) m_buses.menu[0][i] += bell[i] * v.menu, m_buses.menu[1][i] += bell[i] * v.menu;
     // The master volume, without a step
     float step = (v.master - m_volume) / float(kSoundBlock), all = m_volume;
     float* lines[12 + AudioScene::kOthers] = {m_buses.front, m_buses.rear, m_buses.wheel[0], m_buses.wheel[1], m_buses.wheel[2], m_buses.wheel[3], m_buses.cabin[0], m_buses.cabin[1], m_buses.world[0], m_buses.world[1], m_buses.menu[0], m_buses.menu[1]};

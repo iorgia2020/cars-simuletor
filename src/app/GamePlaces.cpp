@@ -97,7 +97,7 @@ void Game::drawStand(int pass, DVec3 origin) {
 
 void Game::showCars() { // into the picture
     m_standDetail = -1;
-    if (m_state != State::Shop && m_stands[1].id == m_shown.id && m_stands[1].model < 0) setStand(1, otherDetailed(0), 1); // there is one model of it, and the player has it
+    if (m_state != State::Shop && m_state != State::Scene && m_stands[1].id == m_shown.id && m_stands[1].model < 0) setStand(1, otherDetailed(0), 1); // there is one model of it, and the player has it
     for (Stand& s : m_stands) {
         if (s.id.empty()) continue;
         const Quat q = axisAngle({0, 1, 0}, -(s.heading + s.turn));
@@ -468,7 +468,7 @@ void Game::places(float dt) { // every frame
     const DVec3 me = player();
     const gr::Venue* v = nullptr;
     if (!near.empty() && std::hypot(near[0]->x - me.x, near[0]->z - me.z) < 110) v = near[0];
-    if (v != m_venue && m_state != State::Shop) setVenue(v);
+    if (v != m_venue && m_state != State::Shop && m_state != State::Scene) setVenue(v);
     for (Bystander& b : m_staff) {
         if (!b.there()) continue;
         const bool close = m_foot.outside() && flat(b.feet(), me) < 2.7 && !(m_job.kind && &b == &m_staff[2]);
@@ -486,6 +486,7 @@ void Game::showPeople() {
         if (b.there()) m_peoplePicture.add(number, b.view());
     }
     if (m_attendant.there()) m_peoplePicture.add(150, m_attendant.view());
+    for (size_t i = 0; i < m_scene.people.size(); i++) m_peoplePicture.add(300u + uint32_t(m_scene.people[i].first), m_scene.people[i].second.view());
     for (const auto& [id, r] : m_remotes)
         if (r.there && r.person.there()) m_peoplePicture.add(200u + id, r.person.view());
 }

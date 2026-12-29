@@ -242,6 +242,20 @@ void MissionSystem::accept(size_t offer, NavigationSystem& navigation) {
     result = Result();
     navigation.go(m_job.x, m_job.z, m_job.from);
 }
+void MissionSystem::start(Job job, NavigationSystem& navigation) {
+    m_job = std::move(job);
+    m_phase = Phase::Countdown;
+    m_time = m_away = 0;
+    m_wait = 4;
+    m_comfort = m_state = 1;
+    m_stage = 0;
+    m_scores.clear();
+    result = Result();
+    place = true;
+    m_line = {1e18, 0, 0};
+    navigation.take(m_job.route, m_job.to);
+    navigation.stay(true);
+}
 void MissionSystem::cancel(NavigationSystem& navigation) {
     if (!active()) return;
     m_phase = Phase::None;
@@ -341,6 +355,13 @@ void MissionSystem::finish(NavigationSystem& navigation, GarageSystem& garage) {
     result.fresh = true;
     result.kind = m_job.kind;
     result.metres = m_job.length();
+    if (m_job.kind == JobKind::Story) {
+        result.win = result.good = position == 1;
+        result.medal = position <= 3 ? position : 0;
+        m_phase = Phase::None;
+        navigation.stop();
+        return;
+    }
     if (m_job.kind == JobKind::Race) {
         result.medal = m_time <= m_job.gold ? 1 : (m_time <= m_job.silver ? 2 : (m_time <= m_job.bronze ? 3 : 0));
         static const char* const names[4][2] = {{"Χωρίς μετάλλιο", "No medal"}, {"Χρυσό μετάλλιο", "Gold medal"}, {"Ασημένιο μετάλλιο", "Silver medal"}, {"Χάλκινο μετάλλιο", "Bronze medal"}};

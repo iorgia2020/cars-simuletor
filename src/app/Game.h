@@ -22,6 +22,7 @@
 #include "render/ParticleSystem.h"
 #include "render/Renderer.h"
 #include "save/SaveSystem.h"
+#include "story/Story.h"
 #include "traffic/TrafficSystem.h"
 #include "ui/UIManager.h"
 #include "vehicle/CarCamera.h"
@@ -39,7 +40,7 @@ public:
     void run();
 
 private:
-    enum class State { Test, Menu, Driving, Paused, Shop }; // Shop: at the counter of a dealer or workshop
+    enum class State { Test, Menu, Driving, Paused, Shop, Scene }; // Shop: at the counter of a dealer or workshop
 
     void start();
     void stop();
@@ -108,6 +109,54 @@ private:
     CarDamage::Body body() const;
     void crash(Vec3 place, Vec3 across, Vec3 way, float speed); // in the car: dents, parts that come off
     void career(float dt);                  // while driving
+    // GameStory.cpp: the story and its scenes
+    void startStory(int mission, bool scene = true);
+    void beginMission();                       // after the scene
+    void storyStep(float dt);                  // while driving
+    void endMission(bool good, const std::string& why = "");
+    void leaveStory();                         // the mission is given up
+    void storyReward();
+    void beginScene(const StoryScene& s, DVec3 at, float heading, bool onRoad);
+    void sceneStep(float dt);
+    void sceneCamera(float dt);
+    void sceneShot();
+    void endScene();
+    void showScene();                          // its people and cars into the picture
+    void sceneLamps(DVec3 origin);
+    void fillStory(StoryView& v) const;
+    void storyCommands();
+    bool storyRuns() const { return m_tale.stage == Tale::Stage::Playing; }
+    bool storyClears() const { return storyRuns() && (m_tale.kind == StoryKind::Tail || m_tale.kind == StoryKind::Catch); } // no traffic
+    StoryProgress m_story;
+    struct Tale {
+        enum class Stage { None, Before, Playing, After, Ending } stage = Stage::None;
+        int mission = -1;
+        StoryKind kind = StoryKind::Drive;
+        std::shared_ptr<const Route> route;
+        std::string to;
+        float time = 0, limit = 0, near = 0, far = 0, close = 0, wait = 0, gap = 0, said = 99;
+        size_t radio = 0;
+        double points = 0;
+        int own = -1;       // the player's car while another one is lent
+        bool lent = false, hunted = false;
+        std::string radioWho, radioText;
+        uint32_t radioColour = 0;
+    } m_tale;
+    struct SceneRun {
+        const StoryScene* scene = nullptr;
+        size_t line = 0;
+        float time = 0, said = 0, leave = -1; // s since it began, since this line; until it is over
+        bool dark = false, choosing = false, drivers = false;
+        int option = 0;
+        DVec3 at;           // of the car
+        float heading = 0;
+        std::vector<std::pair<Who, Bystander>> people;
+        std::vector<MovingCar> cars;
+        std::vector<uint32_t> bodies;
+        DVec3 eye, look;    // of this shot
+        Vec3 drift;         // m/s of the eye
+        float fov = 40;
+    } m_scene;
     // GameActivities.cpp: levels, things to find, points for the driving, the police
     void activities(float dt);
     void prizes();

@@ -6,6 +6,7 @@ cbuffer Person : register(b3) { // must match PeopleRenderer::bind
     float4 pBefore[192]; // in the last frame
     uint4 pTex;          // colour, bumps, part: 0 clothes, 1 head, 2 hair; number of the bone of the head
     float4 pLook;        // light of the sky, 1: without a head
+    float4 pTint;        // of the clothes
 };
 struct PersonVertex {
     float3 position : POSITION;
@@ -77,6 +78,7 @@ GBuffer ps(PersonPixel i, bool front : SV_IsFrontFace) {
         // Skin shines a little and lets some light through; cloth does not
         float warm = saturate((c.r - c.b) * 3.5) * step(c.b, c.g) * smoothstep(0.03, 0.12, c.r);
         float skin = pTex.z == 1 ? warm : 0;
+        if (pTex.z == 0) s.albedo = min(s.albedo * lerp(pTint.rgb, 1, warm * 0.85), 0.85); // hands keep their colour
         s.roughness = lerp(0.84, 0.48, skin);
         s.translucency = 0.10 * skin;
         s.specular = lerp(0.35, 0.45, skin);

@@ -15,6 +15,11 @@ void CarMusic::render(SoundBuses& out, int n, const AudioScene& s) {
     }
     float left[kSoundBlock], right[kSoundBlock];
     m_box.render(left, right, n);
+    if (q.score) {
+        const float loud = q.level * m_gain * s.quiet * 0.55f;
+        for (int i = 0; i < n; i++) out.menu[0][i] += left[i] * loud, out.menu[1][i] += right[i] * loud;
+        return;
+    }
     m_in += ((s.inside ? 1.0f : 0.0f) - m_in) * std::min(seconds / 0.08f, 1.0f);
     // Small loudspeakers have no deep notes; a woofer has more of them than the record
     for (Filter& f : m_deep) f.set(q.deep, 0.75f);

@@ -6,7 +6,7 @@
 namespace gcs {
 
 struct SongName { const char *greek, *english; };
-constexpr int kSongs = 6;
+constexpr int kSongs = 6, kStoryCalm = 6, kStoryDark = 7, kAllSongs = 8; // the last two only for the scenes of the story
 const SongName& songName(int k);
 
 class MusicBox {

@@ -21,6 +21,7 @@ void SkillChain::add(const std::string& what, float points, float factor) {
 
 void SkillChain::bank(DriverLog& log) {
     const float all = m_points * m_factor, xp = std::min(all / 40, 1500.0f);
+    total += double(all);
     m_last = {all, xp, 0, false};
     log.reach(Stat::BestChain, all);
     log.experience(xp);
