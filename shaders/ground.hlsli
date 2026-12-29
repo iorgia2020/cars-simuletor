@@ -282,7 +282,16 @@ Surface groundSurface(WorldVertex i) {
                 float y = 1 - smoothstep(pavement + lerp(3, 9, city), pavement + lerp(9, 24, city), toRoad + (middle.r - 0.5) * 5 * city);
                 y *= lerp(0.55, 0.94, city) * (1 - saturate(laid * 8));
                 float3 concrete = look(T_CONCRETE, p, 2731).rgb / mean_concrete_a;
-                colour = lerp(colour, float3(0.27, 0.255, 0.235) * concrete * (1 - 0.3 * middle.g * fine.r), y);
+                float3 poured = float3(0.27, 0.255, 0.235) * concrete * (1 - 0.3 * middle.g * fine.r);
+                if (city > 0) { // the yards of Athens: poured in squares of three metres, every one of another year, weeds in the joints, old repairs
+                    float2 plate_;
+                    float near_ = 1 - smoothstep(35, 80, distance), gap = joints(q, float2(3.2, 3.2), 0.018, plate_) * near_, age = hash21(plate_ + 7), oil = smoothstep(0.62, 0.80, middle.b * 0.6 + fine.b * 0.4);
+                    poured = lerp(float3(0.255, 0.245, 0.228), float3(0.335, 0.315, 0.285), age) * (0.35 + 0.65 * concrete) * (1 - 0.28 * middle.g * fine.r) * (1 - 0.30 * oil);
+                    if (age > 0.86) poured = lerp(float3(0.40, 0.375, 0.335), float3(0.30, 0.17, 0.12), step(0.93, age)) * (0.5 + 0.5 * concrete) * (1 - 0.35 * joints(q, float2(0.4, 0.4), 0.010, plate_) * near_); // small tiles
+                    poured *= 1 - 0.55 * gap;
+                    poured = lerp(poured, float3(0.075, 0.095, 0.035) * (0.6 + 0.8 * fine.r), gap * smoothstep(0.48, 0.66, fine.g * 0.5 + middle.r * 0.5) * 0.85);
+                }
+                colour = lerp(colour, poured, y);
                 bump = lerp(bump, float3(0, 0, 1), y * city);
                 roughness = lerp(roughness, 0.84, y);
             }
