@@ -1511,6 +1511,24 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
                 if (std::min({L.bil(L.sd, near_.x, near_.z), L.bil(L.sd, far.x, far.z), L.bil(L.sd, last.x, last.z)}) > 2.6f) continue; // no street up there
                 const int k = ((int)std::floor(near_.z / L.st + .5f) + L.m) * L.N + (int)std::floor(near_.x / L.st + .5f) + L.m;
                 if (L.hole[(size_t)k] & 5 || L.houses.distance(near_.x, near_.z, 3) < .3f) continue;
+                bool stands = true; // not across another road, and only on the edge of the street up there
+                for (int o = 0; o < (int)E.size() && stands; o++) {
+                    const Edge& g = E[o];
+                    if (o == ei || g.cls > SERVICE || g.p.empty()) continue;
+                    for (const float reach : {.1f, .4f}) {
+                        const V3 w = at(hw + reach);
+                        if (w.x < g.x0 - g.hw || w.x > g.x1 + g.hw || w.z < g.z0 - g.hw || w.z > g.z1 + g.hw) continue;
+                        const Near r = closest(g, w.x, w.z);
+                        if (r.z < y - 5) continue;
+                        if (r.d < g.hw - (r.z > y + 1.2f ? std::min(1.f, g.hw * .28f) : .3f)) stands = false;
+                    }
+                }
+                for (const float reach : {.1f, .4f}) { // the ground as it is made there: rounded corners of junctions
+                    const V3 w = at(hw + reach);
+                    const float in = -L.bil(L.sd, w.x, w.z);
+                    if (in > (L.bil(L.z, w.x, w.z) > y + .5f * up ? 1.f : .4f)) stands = false;
+                }
+                if (!stands) continue;
                 top[q] = std::fabs(h1 - h2) < .8f ? h1 : h2;
             }
             for (size_t q = 1; q + 1 < top.size(); q++) // gaps of one piece
@@ -1521,6 +1539,14 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
                 if (!more) continue;
                 const float ha = e.half(l.s[q - 1]), hb = e.half(l.s[q]);
                 const V3 na = l.n[q - 1] * (float)way, nb = l.n[q] * (float)way;
+                bool clear = true;
+                for (float t = 0; t < 1.01f && clear; t += .25f)
+                    for (const float reach : {.1f, .4f}) {
+                        const V3 w = l.p[q - 1] + (l.p[q] - l.p[q - 1]) * t + (na + (nb - na) * t) * (ha + (hb - ha) * t + reach);
+                        const float y = l.p[q - 1].y + (l.p[q].y - l.p[q - 1].y) * t, high = top[q - 1] + (top[q] - top[q - 1]) * t;
+                        if (-L.bil(L.sd, w.x, w.z) > (L.bil(L.z, w.x, w.z) > (y + high) * .5f ? 1.f : .35f)) clear = false;
+                    }
+                if (!clear) continue;
                 walls.push_back({l.p[q - 1] + na * (ha + .1f), l.p[q] + nb * (hb + .1f), na, nb, top[q - 1], top[q], ha, hb, l.s[q - 1], ei, way});
             }
         }
