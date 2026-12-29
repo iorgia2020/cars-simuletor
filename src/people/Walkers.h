@@ -55,6 +55,11 @@ private:
     Walker* partnerOf(const Walker& w);
     const PeopleData* m_data = nullptr;
     std::vector<Walker> m_all;
+    const void* m_net = nullptr;
+    size_t m_netRoads = 0;
+    double m_netX = 0;
+    DVec3 m_nearEye;
+    std::vector<std::pair<int, float>> m_near; // roads around the eye, and the sum of their weights
     Random m_random{90210};
     uint32_t m_number = 0;
     float m_wait = 0, m_quiet = 0;

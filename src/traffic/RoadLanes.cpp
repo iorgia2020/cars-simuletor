@@ -88,12 +88,19 @@ std::shared_ptr<RoadLanes> RoadLanes::load(const gr::Core& map, double x, double
     std::vector<gr::Edge> edges;
     map.edges_in(ox, oz, -radius, -radius, radius, radius, edges);
     for (gr::Edge& e : edges) {
+        if (e.cls == gr::PEDES && !(e.fl & (gr::F_PRIVATE | gr::F_BRIDGE | gr::F_TUNNEL)) && e.hw >= 0.9f && e.p.size() >= 2 && e.len_ > 6) {
+            net->ways[e.a].push_back({int(net->roads.size()), true});
+            net->ways[e.b].push_back({int(net->roads.size()), false});
+            net->roads.push_back({std::move(e), {}});
+            continue;
+        }
         if (e.cls > gr::LIVING || e.fl & (gr::F_PRIVATE | gr::F_DRIVE | gr::F_UNPAVED) || e.hw < 1.5f || e.p.size() < 2 || e.len_ < 0.5f) continue;
         net->numbers[e.id] = int(net->roads.size());
         net->arms[e.a].push_back({int(net->roads.size()), true});
         net->arms[e.b].push_back({int(net->roads.size()), false});
         net->roads.push_back({std::move(e), {}});
     }
+    for (const auto& [node, list] : net->arms) net->ways[node].insert(net->ways[node].end(), list.begin(), list.end());
     auto leaving = [&](Arm arm) { // direction of a road away from the junction
         const gr::Edge& e = net->roads[size_t(arm.road)].edge;
         const float want = std::min(8.0f, e.len_ * 0.5f);
@@ -123,6 +130,7 @@ std::shared_ptr<RoadLanes> RoadLanes::load(const gr::Core& map, double x, double
     for (size_t r = 0; r < net->roads.size(); r++) {
         Road& road = net->roads[r];
         const gr::Edge& e = road.edge;
+        if (e.cls == gr::PEDES) continue;
         const float first = cut(int(r), true), last = e.len_ - cut(int(r), false), limit = limitOf(map, e);
         // Points of the middle line: every bend, and at least every 8 m
         std::vector<float> stations{first};

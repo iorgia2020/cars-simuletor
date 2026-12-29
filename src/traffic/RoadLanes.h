@@ -55,6 +55,7 @@ public:
     std::vector<Road> roads;
     std::unordered_map<uint32_t, int> numbers; // of the roads by their number on the map
     std::unordered_map<uint32_t, std::vector<Arm>> arms; // by junction
+    std::unordered_map<uint32_t, std::vector<Arm>> ways; // the same, with the streets that are only for people: those have no lanes
 
     static std::shared_ptr<RoadLanes> load(const gr::Core& map, double x, double z, float radius);
     // Where a driver can go from the end of a lane: the lane and how likely

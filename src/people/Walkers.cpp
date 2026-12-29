@@ -23,7 +23,8 @@ bool Walkers::strip(const RoadLanes& net, int road, bool left, float s, float of
     const gr::Edge& e = net.roads[size_t(road)].edge;
     const float pave = gr::walk(e, left ? -1.0f : 1.0f);
     // Old quarters and villages have streets without pavements: there they walk at the edge
-    const bool lane = pave < 1.1f && e.fl & gr::F_URBAN && e.cls >= gr::RESID && e.hw >= 2.1f && !(e.fl & (gr::F_ONEWAY | gr::F_LINK) && e.hw < 2.5f);
+    const bool only = e.cls == gr::PEDES; // a street for people: they walk everywhere
+    const bool lane = only || (pave < 1.1f && e.fl & gr::F_URBAN && e.cls >= gr::RESID && e.hw >= 2.1f && !(e.fl & (gr::F_ONEWAY | gr::F_LINK) && e.hw < 2.5f));
     if ((pave < 1.1f && !lane) || e.p.size() < 2) return false;
     s = clamp(s, 0, e.len_);
     size_t i = 0;
@@ -31,11 +32,12 @@ bool Walkers::strip(const RoadLanes& net, int road, bool left, float s, float of
     const float t = (s - e.s[i]) / std::max(e.s[i + 1] - e.s[i], 1e-3f);
     const Vec3 a{e.p[i].x, e.p[i].y, e.p[i].z}, b{e.p[i + 1].x, e.p[i + 1].y, e.p[i + 1].z};
     const Vec3 along = level(b - a), right{-along.z, 0, along.x}, p = a + (b - a) * t;
-    const float middle = std::min(pave * 0.5f, 1.7f), room = lane ? 0.15f : std::min(middle - 0.35f, 1.2f), side = (lane ? e.hw - 0.45f : e.hw + middle) + clamp(off, -room, room);
+    const float middle = std::min(pave * 0.5f, 1.7f), room = only ? std::min(e.hw * 0.35f, 1.6f) : (lane ? 0.15f : std::min(middle - 0.35f, 1.2f));
+    const float side = (only ? std::min(e.hw * 0.45f, 3.0f) : (lane ? e.hw - 0.45f : e.hw + middle)) + clamp(off, -room, room);
     const Vec3 q = p + right * (left ? -side : side);
     out.place = {std::floor(net.x) + double(q.x), double(q.y), std::floor(net.z) + double(q.z)};
     out.along = along;
-    out.room = lane ? 0.9f : pave;
+    out.room = only ? std::max(e.hw, 0.9f) : (lane ? 0.9f : pave);
     return true;
 }
 
@@ -61,10 +63,12 @@ std::vector<DVec3> Walkers::onRoad() const {
 
 bool Walkers::enter(const Around& a, bool anywhere) {
     const RoadLanes& net = *a.net;
-    // A road by chance, long ones more often
-    const int road = int(m_random.next() % uint32_t(net.roads.size()));
+    // A road near the eye by chance, long ones and those that are only for people more often
+    if (m_near.empty()) return false;
+    const float dice = m_random.unit() * m_near.back().second;
+    const int road = std::lower_bound(m_near.begin(), m_near.end(), dice, [](const std::pair<int, float>& q, float v) { return q.second < v; })->first;
     const gr::Edge& e = net.roads[size_t(road)].edge;
-    if (e.len_ < 18 || !(e.fl & gr::F_URBAN) || e.fl & (gr::F_BRIDGE | gr::F_TUNNEL | gr::F_ROUND) || e.cls <= gr::TRUNK || m_random.unit() * 160 > e.len_ + 40) return false;
+    if (e.len_ < 18 || !(e.fl & gr::F_URBAN || e.cls == gr::PEDES) || e.fl & (gr::F_BRIDGE | gr::F_TUNNEL | gr::F_ROUND) || e.cls <= gr::TRUNK) return false;
     const bool left = m_random.next() & 1;
     Walker w;
     w.road = road, w.left = left, w.back = m_random.next() & 1;
@@ -172,7 +176,7 @@ void Walkers::plan(Walker& w, const Around& a) {
     }
     // At the corner: round it, across the street when nobody comes, or back
     const uint32_t node = w.back ? e.a : e.b;
-    const auto arms = net.arms.find(node);
+    const auto arms = net.ways.find(node);
     struct End {
         int road;
         bool left, back;
@@ -184,11 +188,11 @@ void Walkers::plan(Walker& w, const Around& a) {
     };
     std::vector<End> ends;
     const DVec3 from = w.body.last();
-    if (arms != net.arms.end())
+    if (arms != net.ways.end())
         for (const RoadLanes::Arm& arm : arms->second)
             for (const bool left : {false, true}) {
                 const gr::Edge& o = net.roads[size_t(arm.road)].edge;
-                if ((arm.road == w.road && left == w.left) || !(o.fl & gr::F_URBAN) || o.cls <= gr::TRUNK || o.len_ < 14) continue;
+                if ((arm.road == w.road && left == w.left) || !(o.fl & gr::F_URBAN || o.cls == gr::PEDES) || o.cls <= gr::TRUNK || o.len_ < 14) continue;
                 Strip q;
                 const float s = arm.start ? kCorner : o.len_ - kCorner;
                 if (!strip(net, arm.road, left, s, 0, q) || !a.ground(q.place)) continue;
@@ -198,6 +202,7 @@ void Walkers::plan(Walker& w, const Around& a) {
                 bool crosses = false;
                 for (const RoadLanes::Arm& b : arms->second) {
                     const gr::Edge& g = net.roads[size_t(b.road)].edge;
+                    if (g.cls == gr::PEDES) continue;
                     const size_t n = g.p.size();
                     const auto &p0 = b.start ? g.p[0] : g.p[n - 1], &p1 = b.start ? g.p[1] : g.p[n - 2];
                     const DVec3 base{std::floor(net.x) + double(p0.x), 0, std::floor(net.z) + double(p0.z)};
@@ -238,7 +243,22 @@ void Walkers::update(const Around& a, float dt) {
     m_quiet = std::max(m_quiet - dt, 0.0f);
     std::erase_if(m_all, [&](const Walker& w) { return flat(w.body.feet(), a.eye) > kFar + 8 || std::fabs(w.body.feet().y - a.eye.y) > 60; });
     if (!a.net || a.net->roads.empty()) return;
-    const int want = int(a.many * 32);
+    if (a.net != m_net || a.net->roads.size() != m_netRoads || a.net->x != m_netX || flat(a.eye, m_nearEye) > 20) {
+        m_net = a.net, m_netRoads = a.net->roads.size(), m_netX = a.net->x, m_nearEye = a.eye;
+        m_near.clear();
+        const float x = float(a.eye.x - std::floor(a.net->x)), z = float(a.eye.z - std::floor(a.net->z));
+        float sum = 0;
+        for (size_t r = 0; r < a.net->roads.size(); r++) {
+            const gr::Edge& e = a.net->roads[r].edge;
+            if (e.x0 > x + kFar || e.x1 < x - kFar || e.z0 > z + kFar || e.z1 < z - kFar) continue;
+            float inside = 0; // metres of it that are near
+            for (size_t i = 0; i + 1 < e.p.size(); i++)
+                if (std::hypot((e.p[i].x + e.p[i + 1].x) * 0.5f - x, (e.p[i].z + e.p[i + 1].z) * 0.5f - z) < kFar + 20) inside += e.s[i + 1] - e.s[i];
+            if (inside < 6) continue;
+            m_near.push_back({int(r), sum += inside * (e.cls == gr::PEDES ? 1.8f : 1.0f)});
+        }
+    }
+    const int want = int(a.many * 40);
     m_wait -= dt;
     if (int(m_all.size()) < want && (m_wait <= 0 || a.jump)) {
         m_wait = 0.12f;
