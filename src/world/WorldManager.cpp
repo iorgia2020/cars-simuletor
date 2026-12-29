@@ -631,8 +631,10 @@ void WorldManager::collectLamps(DVec3 centre, DVec3 origin, float radius, std::v
             if (dot(d, d) > radius * radius) continue;
             Lamp l;
             l.position = p - origin;
-            l.range = q[3] > 1.5f ? 34.0f : 24.0f;
-            l.colour = Vec3{1.0f, 0.78f, 0.52f} * (q[3] > 1.5f ? 5.0f : 2.6f);
+            const bool tall = q[3] > 1.3f;
+            const uint32_t quarter = hash32(uint32_t(int(std::floor(p.x / 700))) * 73856093u ^ uint32_t(int(std::floor(p.z / 700))) * 19349663u); // the lamps of a quarter are of one kind
+            l.range = tall ? 38.0f : 27.0f;
+            l.colour = (quarter % 5 < 3 ? Vec3{1.0f, 0.87f, 0.68f} : Vec3{1.0f, 0.68f, 0.37f}) * (tall ? 6.0f : 3.7f); // new white ones, old orange ones
             l.cone = 0.12f;
             l.softness = 0.55f;
             out.push_back(l);

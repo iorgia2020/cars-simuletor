@@ -35,6 +35,8 @@ Microsoft Rocketbox Avatar Library, (c) Microsoft, MIT License: models, textures
 VOICES
 No real person speaks in this game. All voices are machine generated with Supertonic 3 (c) Supertone Inc., OpenRAIL-M licence,
   https://huggingface.co/Supertone/supertonic-3   Changes made: mixed from its preset voices, filtered.
+The people in the streets speak Greek with Chatterbox Multilingual (c) Resemble AI, MIT licence, https://github.com/resemble-ai/chatterbox
+  with the made-up voices above as their pattern.
 
 Car makers' names, model names and badges are trademarks of their owners and are used here only to identify the cars.
 This game is not made, licensed or endorsed by any car maker.

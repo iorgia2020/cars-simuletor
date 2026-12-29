@@ -42,6 +42,7 @@ class Chatterbox:
             p[used] = np.where(p[used] < 0, p[used] * 1.3, p[used] / 1.3)
             p = np.exp((p - p.max()) / heat)
             p[p < 0.05] = 0
+            p[START:STOP], p[STOP + 1:] = 0, 0  # only sounds and the end
             token = int(dice.choice(len(p), p=p / p.sum()))
             if token == STOP:
                 break

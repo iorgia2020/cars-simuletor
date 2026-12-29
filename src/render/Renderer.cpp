@@ -281,7 +281,7 @@ void Renderer::render(const FrameInput& in, const SceneCallbacks& scene) {
         float wanted = std::min(0.37f * dark / std::max(light, 1e-6f), 0.86f / std::max(std::exp2(measured[1]), 1e-6f));
         wanted *= 1 + 0.26f * in.white * smoothstep(-1.0f, 2.0f, average); // white towns under the sun of the Aegean are dazzling
         if (in.cabin) wanted *= 0.5f + 0.5f * in.sky.night; // the road outside counts more than the dark dashboard
-        wanted *= 1 - 0.58f * in.sky.night * smoothstep(-14.5f, -11.8f, average); // a street with lamps is still a street at night
+        wanted *= 1 - 0.38f * in.sky.night * smoothstep(-14.5f, -11.8f, average); // a street with lamps is still a street at night
         wanted = clamp(wanted, 0.004f, 380.0f) * m_settings.brightness;
         float seconds = wanted < m_exposure ? 0.25f : 0.55f;
         m_prevExposure = m_exposure;

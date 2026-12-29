@@ -230,6 +230,7 @@ struct Cell { // everything one map cell needs, relative to its origin
     std::vector<float> hf;
     std::vector<int8_t> dbg;
     Mesh ground, road, mark, deck, wall, roof, detail, water, rail;
+    std::vector<V3> lids; // four corners each: slabs over the mouths of tunnels, see retaining_walls
     std::unordered_map<int, Inst> inst;
     std::vector<float> col;
     std::vector<float> cbox;

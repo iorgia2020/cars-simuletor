@@ -1466,7 +1466,7 @@ static void deck(Cell& c, const Core* core, const Lat& L, const std::vector<Edge
                     const uint8_t* colour = road < -.2f ? WAY : CONC;
                     if (norm(cross(v[3] - v[0], v[1] - v[0])).y > 0) qd(c.detail, v[0], v[1], v[2], v[3], colour, 0, 0, 1.6f, 1.1f, 1);
                     else qd(c.detail, v[1], v[0], v[3], v[2], colour, 0, 0, 1.6f, 1.1f, 1);
-                    if (!lod) quad_col(c, v[0], v[1], v[2], v[3]);
+                    if (!lod) quad_col(c, v[0], v[1], v[2], v[3]), c.lids.insert(c.lids.end(), v, v + 4);
                 }
             if (!lod) {
                 if (U > W + .2f) quad_col(c, P(-U, -1), P(-W, -1), P(-W, H), P(-U, H));
@@ -1525,7 +1525,7 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
             }
         }
     }
-    if (walls.empty()) return;
+    if (walls.empty() && c.lids.empty()) return;
     for (const Wall& w : walls)
         for (float t = 0; t <= 1; t += .1f)
             for (float o = -kFront + .1f; o < kBack - .1f; o += .25f) {
@@ -1533,15 +1533,22 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
                 const int i = (int)std::floor(p.x / kStep), j = (int)std::floor(p.z / kStep);
                 if (i >= 0 && j >= 0 && i < side && j < side) strip[(size_t)j * side + i] = std::max<uint8_t>(strip[(size_t)j * side + i], o < .3f ? 2 : 1); // 2: the lower road
             }
+    for (size_t q = 0; q + 3 < c.lids.size(); q += 4)
+        for (float a = .1f; a < 1; a += .2f)
+            for (float b = .1f; b < 1; b += .2f) {
+                const V3 u = c.lids[q] + (c.lids[q + 1] - c.lids[q]) * a, w = c.lids[q + 3] + (c.lids[q + 2] - c.lids[q + 3]) * a, p = u + (w - u) * b;
+                const int i = (int)std::floor(p.x / kStep), j = (int)std::floor(p.z / kStep);
+                if (i >= 0 && j >= 0 && i < side && j < side && !strip[(size_t)j * side + i]) strip[(size_t)j * side + i] = 3;
+            }
     auto tooth = [&](const V3 (&p)[3], bool kerb) {
         const bool steep = std::max({p[0].y, p[1].y, p[2].y}) - std::min({p[0].y, p[1].y, p[2].y}) >= .5f;
         if (!steep && !kerb) return false;
         const float x = (p[0].x + p[1].x + p[2].x) / 3, z = (p[0].z + p[1].z + p[2].z) / 3;
         const int i = (int)std::floor(x / kStep), j = (int)std::floor(z / kStep);
         const int here = i >= 0 && j >= 0 && i < side && j < side ? strip[(size_t)j * side + i] : 0;
-        return here > 0;
+        return here == 3 ? steep && !kerb : here > 0;
     };
-    for (Mesh* m : {&c.road, &c.ground, &c.detail, &c.mark}) {
+    for (Mesh* m : {&c.road, &c.ground, &c.detail, &c.mark}) { // the walls and slabs of the tunnels themselves stay: only what lies on the grid 3 is ground
         size_t to = 0;
         for (size_t i = 0; i + 2 < m->i.size(); i += 3) {
             V3 p[3];
@@ -2295,15 +2302,22 @@ void furniture(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>
                 inst(c, I_CURVE, p, std::atan2(t.x, t.z), 1, 1, 1, out * sg);
             }
         if (!lod && urb && e.cls <= RESID && e.len_ > 14 && !hanging_lamps(c, core, e)) {
-            float gap = e.cls <= SECONDARY ? 30.f : 36.f;
+            float gap = e.cls <= SECONDARY ? 27.f : 25.f;
             float ph = 7 + (hash(e.id) & 7);
             int k = 0;
             for (float s = ph; s < e.len_ - 5; s += gap, k++) {
                 size_t q = std::min(n - 1, (size_t)(s / e.len_ * (n - 1)));
                 float side = (k + (int)(e.id & 1)) % 2 ? 1.f : -1.f;
                 if (e.cls <= SECONDARY && e.fl & F_ONEWAY) side = e.fl & F_REVERSE ? -1.f : 1.f;
-                V3 p = l.p[q] + l.n[q] * (side * (e.half(s) + .45f));
-                if (!own(c, p) || L.bil(L.sd, p.x, p.z) < .2f || L.bil(L.jn, p.x, p.z) > .4f || L.bil(L.side, p.x, p.z) < .9f || L.houses.distance(p.x, p.z, .2f) < .12f) continue;
+                V3 p{};
+                bool room = false; // on this side, else on the other one, else some metres further on
+                for (int tries = 0; tries < 6 && !room; tries++) {
+                    if (tries == 2 || tries == 4) q = std::min(n - 1, (size_t)((s + tries * 1.7f) / e.len_ * (n - 1)));
+                    p = l.p[q] + l.n[q] * (side * (e.half(l.s[q]) + .45f));
+                    room = L.bil(L.sd, p.x, p.z) >= .2f && L.bil(L.jn, p.x, p.z) <= .4f && L.bil(L.side, p.x, p.z) >= .9f && L.houses.distance(p.x, p.z, .2f) >= .12f;
+                    if (!room) side = -side;
+                }
+                if (!room || !own(c, p)) continue;
                 p.y = L.bil(L.z, p.x, p.z) + L.bil(c.raise, p.x, p.z);
                 if (L.under(p.x, p.z, p.y, 9.5f)) continue; // a bridge is in the way
                 float yaw = std::atan2(l.n[q].x * side, l.n[q].z * side); // the arm (-z) reaches over the road

@@ -116,6 +116,19 @@ float3 film(float3 c, float most) { // 1: paper white. The result is ready for a
     return pow(clamp(lerp(each, all_, 0.35), 0, most), 1 / 2.2);
 }
 
+// The colours of a summer in Greece: the shade is not as blue as the sky that lights it, because the eye gets used to it, the sun is a little
+// golden, and quiet colours come out more than those that are strong anyway. White stays white
+float3 graded(float3 c) {
+    float day = 1 - fNight, l = max(luminance(c), 1e-6);
+    float high = max(c.r, max(c.g, c.b)), low = min(c.r, min(c.g, c.b)), strong = saturate((high - low) / max(high, 1e-5));
+    float shade = 1 - smoothstep(0.10, 0.55, l), blue = saturate((c.b - max(c.r, c.g)) / max(high, 1e-5) * 4);
+    c *= lerp(1, float3(1.045, 1.0, 0.925), day * shade * (1 - blue * strong)); // the blue of the sea, of paint and of the sky stays
+    c *= lerp(1, float3(1.022, 1.004, 0.965), day * smoothstep(0.25, 0.8, l) * (1 - smoothstep(0.9, 1.6, l)) * (1 - blue));
+    c *= lerp(1, float3(1.03, 1.0, 0.97), fNight);
+    float grey = max(luminance(c), 1e-6);
+    return max(grey + (1 + 0.16 * (1 - strong) * smoothstep(0.03, 0.25, strong)) * (c - grey), 0);
+}
+
 float3 load(float2 uv) { return gTex[push.source].SampleLevel(sClamp, uv, 0).rgb; }
 
 // The eye sees more in a dark street beside a sunny square than one exposure can show. The brightness of the neighbourhood is
@@ -180,7 +193,7 @@ float4 psFinal(FinalScreen s) : SV_Target {
     c = lerp(c, glow, push.strength) + sunGlare(s);
     float2 q = (s.uv - 0.5) * float2(fOutputSize.x * fOutputSize.w, 1);
     c *= 1 - push.vignette * smoothstep(0.35, 1.3, length(q));
-    c = adapted(c, s.uv);
+    c = graded(adapted(c, s.uv));
     c = film(c * push.size.y, max(push.size.x, 1));
     c += (gTex[fTexBlueNoise].Load(int3(uint2(s.position.xy) & 127, 0)).z - 0.5) * (1.0 / 255 + push.grain);
     return float4(c, 1);
