@@ -7,7 +7,8 @@
 
 namespace gcs {
 
-struct RoadPoint { // a place on a road
+struct RoadPoint {
+    float height = 0; // of the road there // a place on a road
     bool found = false;
     uint32_t edge = 0;
     float distance = 0; // from the wanted point to the middle of the road

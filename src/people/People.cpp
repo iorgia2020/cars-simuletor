@@ -90,6 +90,7 @@ void PeopleData::load() {
         m_moves.push_back(std::move(m));
     }
     for (Person& p : m_people) p.size = p.rest[0].y / m_moves[size_t(move("idle"))].root[0].y; // the movements were recorded with other legs
+    for (int i = 0; i < m_bones; i++) m_rightArm[i] = m_name[i] == "Bip01 R Clavicle" || (m_parent[i] >= 0 && m_rightArm[m_parent[i]]);
     log::info("people: %d models, %d movements, %d bones", int(people), int(moves), m_bones);
 }
 
@@ -119,6 +120,20 @@ void PeopleData::sample(int which, float seconds, Pose& out) const {
     out.root = lerp(m.root[size_t(a)], m.root[size_t(b)], f);
     const Quat *p = &m.turn[size_t(a * m_bones)], *q = &m.turn[size_t(b * m_bones)];
     for (int i = 0; i < m_bones; i++) out.turn[i] = nlerp(p[i], q[i], f);
+}
+
+bool isWoman(const PeopleData& data, int person) {
+    const std::string& n = data.person(person).name;
+    for (const char* w : {"woman", "saleswoman", "rea", "sofia", "eleni", "marina", "katerina", "anna"})
+        if (n == w) return true;
+    return false;
+}
+
+void PeopleData::takeArm(Pose& to, const Pose& from, float weight) const {
+    for (int i = 0; i < m_bones; i++) {
+        const float w = m_rightArm[i] ? weight : (m_name[i] == "Bip01 Neck" || m_name[i] == "Bip01 Head" ? weight * 0.55f : 0.0f);
+        if (w > 0) to.turn[i] = nlerp(to.turn[i], from.turn[i], w);
+    }
 }
 
 void PeopleData::blend(Pose& a, const Pose& b, float t, int bones) {
@@ -199,6 +214,46 @@ void PeopleRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetMana
     m_shadow = pipelines.graphics("people, shadow", d);
 }
 
+// A flat dark box in the hand that holds it at the ear: found from the movement "phone_talk"
+MeshRange PeopleRenderer::makePhone(int person) const {
+    const PeopleData::Person& p = m_data->person(person);
+    Pose pose;
+    m_data->sample(m_data->move("phone_talk"), 2, pose);
+    Placed q;
+    m_data->place(person, pose, q);
+    const int hand = m_data->bone("Bip01 R Hand"), head = m_data->bone("Bip01 Head");
+    const Vec3 eyes = (p.pivot[int(FacePart::EyeLeft)] + p.pivot[int(FacePart::EyeRight)]) * 0.5f;
+    const Mat4 skull = toMatrix(q.turn[head], q.at[head]) * p.inverse[head];
+    const Vec3 ear = transformPoint(skull, eyes + Vec3{0.078f, -0.005f, 0.085f}), mouth = transformPoint(skull, eyes + Vec3{0.045f, -0.085f, 0.0f});
+    const Vec3 fingers = rotate(q.turn[hand], {1, 0, 0}), palm = q.at[hand] + fingers * 0.085f;
+    Vec3 n = ear - palm;
+    n = normalize(n - fingers * dot(n, fingers));
+    Vec3 l = mouth - ear;
+    l = normalize(l - n * dot(l, n));
+    const Vec3 w = cross(n, l), centre = palm + n * 0.030f;
+    const Mat4 back = inverseAffine(toMatrix(q.turn[hand], q.at[hand]) * p.inverse[hand]);
+    std::vector<Vertex> v;
+    std::vector<uint32_t> index;
+    auto face = [&](Vec3 out, Vec3 a, Vec3 b) { // half sizes
+        const uint32_t first = uint32_t(v.size());
+        const Vec3 normal = normalize(transformDir(back, cross(a, b)));
+        for (const auto& [i, j] : {std::pair{-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}}) {
+            const Vec3 at = transformPoint(back, centre + out + a * i + b * j);
+            Vertex q_{};
+            q_.position[0] = at.x, q_.position[1] = at.y, q_.position[2] = at.z;
+            packNormal(normal.x, normal.y, normal.z, q_.normal);
+            q_.colour[0] = 255;
+            q_.uv0[0] = 0.60f, q_.uv0[1] = 0.93f; // black in the pictures of all heads
+            q_.uv1[0] = float(hand), q_.uv1[1] = 64;
+            v.push_back(q_);
+        }
+        for (const uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u}) index.push_back(first + k);
+    };
+    const Vec3 a = w * 0.036f, b = l * 0.074f, c = n * 0.0045f;
+    face(c, a, b), face(c * -1.0f, b, a), face(a, b, c), face(a * -1.0f, c, b), face(b, c, a), face(b * -1.0f, a, c);
+    return m_geometry->add(v.data(), uint32_t(v.size()), index.data(), uint32_t(index.size()));
+}
+
 void PeopleRenderer::upload() {
     if (m_uploaded) return;
     for (int i = 0; i < m_data->people(); i++) {
@@ -219,6 +274,7 @@ void PeopleRenderer::upload() {
             first += p.counts[k];
         }
         m_parts.push_back(parts);
+        m_phone.push_back(makePhone(i));
         m_mesh.push_back(m_geometry->add(p.vertices.data(), uint32_t(p.vertices.size()), all.data(), uint32_t(all.size())));
     }
     m_uploaded = true;
@@ -296,6 +352,7 @@ void PeopleRenderer::draw(DVec3 origin, const Frustum* frustum) {
                 if (p.counts[part] && (part == 2) == (pass == 1)) {
                     bind(s, origin, part);
                     m_geometry->draw(range(s, origin, part, false));
+                    if (part == 1 && s.view.phone) m_geometry->draw(m_phone[size_t(s.view.model)]);
                 }
             }
         }

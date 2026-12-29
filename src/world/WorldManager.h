@@ -16,7 +16,9 @@
 #include "world/WaterSystem.h"
 #include "world/WorldCell.h"
 #include "world/WorldMaterials.h"
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <unordered_map>
 
 namespace gcs {
@@ -84,6 +86,12 @@ public:
 
     GeometryPool& geometry() { return m_geometry; }
     MapFile& map() { return *m_map; }
+    struct LowRoad {
+        double x, z;
+        float height, shore; // m; to the sea, below 0: in it
+        uint32_t road;
+    };
+    std::vector<LowRoad> lowRoads(double x, double z, float radius) const; // that go below the level of the sea, for tests
     TerrainSystem& terrain() { return m_terrain; }
     RoadSystem& roads() { return m_roads; }
     Places& places() { return m_places; }
@@ -120,6 +128,13 @@ private:
     TerrainSystem m_terrain;
     RoadSystem m_roads;
     WaterSystem m_water;
+    struct DryAround {
+        double x = 0, z = 0; // middle
+        WaterSystem::DryLand land;
+    };
+    std::shared_ptr<DryAround> m_dry, m_dryNext;
+    std::mutex m_dryMutex;
+    std::atomic<bool> m_dryWorks{false};
     VegetationSystem m_plants;
     GrassSystem m_grass;
     BuildingSystem m_buildings;

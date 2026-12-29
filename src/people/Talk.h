@@ -18,6 +18,7 @@ enum class Moment {
     Challenge, Beaten, Winner, // a rival: before a race, has lost, has won
     Crashed, Calm, Waiting,    // another driver: was hit, afterwards, stands behind the player
     Hello, Scared, Admires, Chat, Answer, // somebody on the pavement: the player walks past, a car comes too close, a beautiful car, two who talk
+    Phone,                     // at the telephone
     Count
 };
 struct TalkLine {

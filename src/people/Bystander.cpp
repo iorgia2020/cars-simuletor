@@ -43,12 +43,54 @@ void Bystander::place(const PeopleData& data, const std::string& person, DVec3 f
     *this = Bystander();
     m_data = &data;
     m_person = data.person(person);
-    m_habit = m_move = data.move(habit), m_talk = data.move("talk"), m_walk = data.move(habit == "idle_f" ? "walk_f" : "walk"), m_run = data.move(habit == "idle_f" ? "run_f" : "run"), m_stand = data.move(habit == "idle_f" ? "idle_f" : "idle");
+    m_habit = m_move = data.move(habit), m_run = data.move(isWoman(data, m_person) ? "run_f" : "run");
+    m_woman = isWoman(data, m_person);
+    m_plain = habit != "idle" && habit != "idle_f"; // works
+    manner(hash32(uint32_t(int(feet.x * 17) * 7919 + int(feet.z * 17)) + uint32_t(m_person) * 131u));
     m_face = LivingFace(hash32(uint32_t(int(feet.x * 13) * 7919 + int(feet.z * 13)) + uint32_t(m_person) * 31u));
     m_mouth = feet + Vec3{0, 1.6f, 0};
     m_feet = feet;
     m_heading = m_goal = m_home = heading;
     m_time = float(std::fmod(std::fabs(feet.x * 3.7 + feet.z * 1.3), 7.0)); // not all of them move at the same moment
+}
+
+// Nobody moves like the others
+void Bystander::manner(uint32_t dice) {
+    m_dice = dice;
+    auto one = [&](std::initializer_list<const char*> men, std::initializer_list<const char*> women, uint32_t salt) {
+        const auto& list = m_woman ? women : men;
+        return m_data->move(list.begin()[hash32(dice + salt) % list.size()]);
+    };
+    m_talk = one({"talk", "talk2", "talk3", "talk_calm", "talk_lively"}, {"talk_f", "talk2_f", "talk3_f", "talk_calm_f", "talk_lively_f"}, 1);
+    m_stand = one({"idle", "idle2", "idle3"}, {"idle_f", "idle2_f", "idle3_f", "wait_f"}, 2);
+    m_listen = one({"listen", "idle2"}, {"listen_f", "idle2_f"}, 3);
+    m_angry = one({"talk_lively", "angry"}, {"talk_angry_f"}, 4);
+    if (!m_plain) m_habit = m_move = m_stand;
+    pace(m_pace);
+    m_bored = 4 + float(hash32(dice + 5) % 100) * 0.12f;
+}
+
+void Bystander::pace(float speed) {
+    m_pace = speed;
+    if (!m_data || speed > 2.6f) return;
+    static const char* const men[] = {"walk", "walk_cool", "walk_neutral", "walk_other", "walk_slow", "walk_stroll"};
+    static const char* const women[] = {"walk_f", "walk_cool_f", "walk_neutral_f", "walk_other_f", "walk_slow_f", "walk_stroll_f", "walk_proud_f"};
+    const float size = m_data->person(m_person).size;
+    int fits[8], n = 0;
+    float best = 9;
+    for (const char* name : m_woman ? std::vector<const char*>(std::begin(women), std::end(women)) : std::vector<const char*>(std::begin(men), std::end(men))) {
+        const int move = m_data->move(name);
+        const float off = std::fabs(std::log(speed / (m_data->move(move).speed * size)));
+        if (off < 0.20f) fits[n++] = move; // its feet do not slide
+        if (off < best) best = off, m_walk = move;
+    }
+    if (n) m_walk = fits[hash32(m_dice + 6) % uint32_t(n)];
+}
+
+void Bystander::gesture(const std::string& move) {
+    if (!m_data || !m_way.empty()) return;
+    m_once = m_data->move(m_woman ? move + "_f" : move);
+    m_time = 0;
 }
 
 void Bystander::change(int move) {
@@ -62,12 +104,12 @@ void Bystander::go(std::deque<DVec3> way, float heading, const std::string& then
     if (!m_data) return; // nobody is there: has arrived already
     m_way = std::move(way);
     m_goal = m_home = heading;
-    m_habit = m_data->move(then);
+    m_habit = then == "idle" || then == "idle_f" ? m_stand : m_data->move(then);
     m_turned = false, m_free = false;
 }
 
 void Bystander::act(const std::string& move) {
-    if (m_data) m_habit = m_data->move(move);
+    if (m_data) m_habit = move == "idle" || move == "idle_f" ? m_stand : (move == "talk" ? m_talk : m_data->move(move));
 }
 
 void Bystander::update(float dt, const std::function<double(DVec3)>& ground) {
@@ -92,11 +134,19 @@ void Bystander::update(float dt, const std::function<double(DVec3)>& ground) {
         }
     } else if (m_faces) {
         goal = towards(m_feet, m_to);
-        move = m_stand; // listens
+        move = m_stand;
     }
-    if (speaks() && m_way.empty()) {
-        move = m_talk;
-    }
+    if (m_way.empty()) {
+        if (m_listens) move = m_listen;
+        if (speaks()) move = m_mood < -0.5f ? m_angry : m_talk, m_once = -1;
+        else if (!m_plain && !m_faces && !m_listens && !m_phones && m_once < 0 && (m_bored -= dt) < 0) { // stands for a while: scratches the head, looks round
+            const uint32_t k = hash32(m_dice + uint32_t(m_gone * 7) + uint32_t(m_time * 31));
+            m_bored = 7 + float(k % 160) * 0.1f;
+            m_once = m_data->move(m_woman ? (k & 16 ? "hair_f" : "look_f") : (k & 16 ? "scratch" : "look2"));
+            m_time = 0;
+        }
+        if (m_once >= 0) move = m_once;
+    } else m_once = -1;
     m_goal = goal;
     m_heading = wrapAngle(m_heading + wrapAngle(m_goal - m_heading) * (1 - std::exp2(-dt / 0.12f)));
     m_turned = m_way.empty() && std::fabs(wrapAngle(m_goal - m_heading)) < 0.08f;
@@ -112,6 +162,12 @@ void Bystander::update(float dt, const std::function<double(DVec3)>& ground) {
     if (walks) m_time += dt * (m_speed / std::max(m_data->move(m_move).speed * size, 0.5f) - 1);
     m_data->sample(m_move, m_time, m_pose);
     m_pose.root = m_pose.root * size;
+    if (m_once >= 0 && m_move == m_once && m_time > m_data->move(m_once).seconds - 0.05f) m_once = -1;
+    if (m_phones) {
+        Pose p;
+        m_data->sample(m_data->move(speaks() ? "phone_talk" : "phone_listen"), float(m_dice % 97) + m_gone * 0.6f + m_time * (walks ? 0.0f : 1.0f), p);
+        m_data->takeArm(m_pose, p, 1);
+    }
     if (m_carries) holdWithRight(*m_data, m_person, m_pose, m_feet, m_heading, m_reaches && m_way.empty() ? &m_hand : nullptr);
     if (m_fade > 0) {
         const float k = m_fade * m_fade * (3 - 2 * m_fade);
@@ -133,6 +189,7 @@ PersonView Bystander::view() const {
     v.pose = m_pose;
     v.tint = m_tint;
     v.face = m_face.face();
+    v.phone = m_phones;
     return v;
 }
 

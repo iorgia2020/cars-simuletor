@@ -1,6 +1,7 @@
 """The voices of all people: game/data/voices/greek.bin and english.bin. Nobody was recorded: they are made by Supertonic 3 (Supertone Inc., OpenRAIL-M),
 mixed from its ten voices. Every line is listened to by Whisper; a line that it does not understand is spoken again.
-usage: build_voices.py <voices.txt, written by GreeceCarSimulator.exe --test --part economy> <el|en> [folder for the parts that are ready]"""
+People of the streets speak with feeling: the same made-up voices, spoken by Chatterbox (tools/chatterbox.py).
+usage: build_voices.py <voices.txt, written by GreeceCarSimulator.exe --test --part economy> <el|en> [folder for the parts that are ready] [folder of Chatterbox] [part/parts: prepares these lines only]"""
 import difflib
 import hashlib
 import os
@@ -28,6 +29,14 @@ VOICES = {
     'rival': ({'M1': 0.5, 'M3': 0.5}, 1.05), 'rival2': ({'F2': 0.5, 'F5': 0.5}, 1.05)}
 SAID = {'el': [('M3', 'Μ τρία'), ('20.000 €', 'είκοσι χιλιάδες ευρώ'), ('Παραλήπτης: Σ.', 'Παραλήπτης: Σίγμα.'), ('Audi', 'Άουντι'), ('Mercedes', 'Μερσεντές'), ('Patrol', 'Πάτρολ')],
         'en': [('M3', 'M three'), ('20,000 €', 'twenty thousand euros')]}
+
+
+FEELING = {'police': 0.9, 'driver1': 1.0, 'driver2': 1.0, 'driver3': 1.0, 'narrator': None}  # others follow the text
+
+
+def feeling(who, text):
+    calm = FEELING.get(who, 0.7)
+    return calm + (0.15 if text.count('!') else -0.1)
 
 
 def key(voice, text):
@@ -105,11 +114,18 @@ def main():
     tts = TTS(model_dir=None, auto_download=True, intra_op_num_threads=2)
     ear = WhisperModel('small', device='cpu', compute_type='int8', cpu_threads=2, download_root=keep and os.path.join(keep, 'w'))
     base = {}
+    actor = None
+    street = {w for w in VOICES if re.match('driver|walker|passenger|rival|police|woman|mechanic|dealer|saleswoman', w)}
+    share = [int(q) for q in sys.argv[5].split('/')] if len(sys.argv) > 5 else None
+    REFERENCE = {'el': 'Λοιπόν, άκου να δεις τι έγινε χθες το βράδυ. Γύριζα σπίτι με το αμάξι, και ξαφνικά βλέπω μπροστά μου έναν φίλο από το σχολείο!', 'en': 'So, listen to what happened last night. I was driving home, and suddenly I see a friend from school right in front of me!'}
     ready, bad = [], []
     for number, (who, text) in enumerate(lines):
+        lively = who in street and language == 'el' and len(sys.argv) > 4
+        if share and (not lively or number % share[1] != share[0]):
+            continue
         mix, speed = VOICES[who]
         say = spoken(text, language)
-        mark = hashlib.sha1(repr((sorted(mix.items()), speed, say, language, who == 'police', 5)).encode()).hexdigest()[:16]
+        mark = hashlib.sha1(repr((sorted(mix.items()), speed, say, language, who == 'police', 5) + ((feeling(who, text), 'lively') if lively else ())).encode()).hexdigest()[:16]
         path = keep and os.path.join(keep, 'p_' + mark + '.npz')
         if path and os.path.exists(path):
             q = np.load(path)
@@ -119,8 +135,29 @@ def main():
                 if v not in base:
                     base[v] = tts.get_voice_style(voice_name=v)
             style = Style(sum(base[v].ttl * w for v, w in mix.items()).astype(np.float32), sum(base[v].dp * w for v, w in mix.items()).astype(np.float32))
-            best, x, heard = -1, None, ''
-            for attempt in range(5):
+            best, x, heard, rate = -1, None, '', tts.sample_rate
+            hear = lambda w, r: ' '.join(t.text.strip() for t in ear.transcribe(ss.resample_poly(w, 16000 // 100, r // 100).astype(np.float32), language=language, beam_size=1, condition_on_previous_text=False)[0])
+            if lively:
+                if actor is None:
+                    from chatterbox import Chatterbox
+                    actor = Chatterbox(sys.argv[4])
+                if who not in actor.voices:
+                    np.random.seed(7)
+                    w, _ = tts.synthesize(REFERENCE[language], voice_style=style, lang=language, total_steps=16, speed=speed)
+                    actor.voice(who, np.asarray(w[0], float), tts.sample_rate)
+                for attempt in range(6):
+                    w = actor.say(say, language, who, feeling(who, text) - 0.06 * attempt, 0.8 - 0.04 * attempt, int(mark[:7], 16) + attempt)
+                    if w is None or not 0.035 < len(w) / 24000 / len(say) < 0.13:
+                        continue
+                    got = hear(w, 24000)
+                    match = difflib.SequenceMatcher(None, plain(say), plain(got), autojunk=False).ratio()
+                    if match > best:
+                        best, x, heard, rate = match, w, got, 24000
+                    if best > 0.93:
+                        break
+                if best < 0.84:
+                    best = -1  # nobody would understand it: the calm voice
+            for attempt in range(5 if best < 0 else 0):
                 np.random.seed(int(mark[:7], 16) + attempt)
                 w, _ = tts.synthesize(say, voice_style=style, lang=language, total_steps=12, speed=speed * (1 - 0.03 * attempt))
                 w = np.asarray(w[0], float)
@@ -128,10 +165,10 @@ def main():
                 got = ' '.join(t.text.strip() for t in s)
                 match = difflib.SequenceMatcher(None, plain(say), plain(got), autojunk=False).ratio()
                 if match > best:
-                    best, x, heard = match, w, got
+                    best, x, heard, rate = match, w, got, tts.sample_rate
                 if best > 0.9:
                     break
-            x = finish(x, tts.sample_rate, who)
+            x = finish(x, rate, who)
             data, n = packets(x), len(x)
             if path:
                 np.savez(path, data=np.frombuffer(data, np.uint8), n=n, best=best, heard=heard)
@@ -140,6 +177,8 @@ def main():
         ready.append((key(who, text), data, n))
         if number % 20 == 0:
             print(number, 'of', len(lines), flush=True)
+    if share:
+        return
     os.makedirs(OUT, exist_ok=True)
     at = 12 + 20 * len(ready)
     table, body = b'', b''

@@ -1281,6 +1281,15 @@ void Game::registerCommands() {
                   double(length(m_staff[0].feet() - player())), int(m_pumps.size()), int(m_aboard), double(length(m_policeNear - player())));
     });
     m_script.add("order", [this](const Script::Arguments& a) { order(int(Script::number(a, 0, 1))); }); // tests: 1 repair, 2 parts, as from the page of the workshop
+    m_script.add("low_roads", [this](const Script::Arguments& a) { // x z radius: roads below the level of the sea
+        const auto list = m_world.lowRoads(Script::real(a, 0), Script::real(a, 1), Script::number(a, 2, 1500));
+        std::map<uint32_t, WorldManager::LowRoad> deepest;
+        for (const auto& r : list)
+            if (auto [it, fresh] = deepest.try_emplace(r.road, r); !fresh && r.height < it->second.height) it->second = r;
+        log::info("low roads around %.0f %.0f: %d places on %d roads", Script::real(a, 0), Script::real(a, 1), int(list.size()), int(deepest.size()));
+        for (const auto& [id, r] : deepest)
+            if (r.height < 0.05f) log::info("  road %u: %.2f m at %.0f %.0f, %.0f m to the water", id, double(r.height), r.x, r.z, double(r.shore));
+    });
     m_script.add("vcam", [this](const Script::Arguments& a) { // x y z, looks at x y z [field of view]: in that building
         if (!m_testVenue) return;
         const DVec3 p = m_world.places().world(*m_testVenue, {Script::number(a, 0), Script::number(a, 1), Script::number(a, 2)}), q = m_world.places().world(*m_testVenue, {Script::number(a, 3), Script::number(a, 4), Script::number(a, 5)});

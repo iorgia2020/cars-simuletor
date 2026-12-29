@@ -23,12 +23,13 @@ void WaterSystem::init(Device& device, GraphicsPipeline& pipelines, AssetManager
     m_lake = pipelines.graphics("lakes", d);
 }
 
-void WaterSystem::drawSea(float wind) {
+void WaterSystem::drawSea(float wind, const DryLand& dry) {
     m_pipelines->use(m_sea);
     Push p;
     p.waves = m_waves->srv;
     p.wind = waveStrength(wind);
     m_device->push(&p, sizeof p);
+    m_device->setObject(&dry, sizeof dry);
     m_device->cmd()->DrawInstanced(6 * 72 * 128, 1, 0, 0); // rings and sectors as in the shader
 }
 

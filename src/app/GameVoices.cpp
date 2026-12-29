@@ -244,6 +244,7 @@ void Game::talkSound(AudioScene& s) const { // who is heard, and from where
 void Game::portrait() { // the camera before a face
     const Bystander* b = somebody(uint32_t(m_portrait.who));
     DVec3 face = b ? b->mouth() + Vec3{0, 0.05f, 0} : m_foot.feet() + Vec3{0, 1.62f, 0};
+    if (m_portrait.far < 0) face = b ? b->feet() + Vec3{0, 1.62f, 0} : face, m_portrait.far = -m_portrait.far;
     float a = (b ? b->heading() : m_foot.heading()) + radians(m_portrait.angle);
     if (m_portrait.car)
         for (const MovingCar& c : m_moving)

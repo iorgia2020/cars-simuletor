@@ -35,7 +35,7 @@ public:
         bool left = false, back = false; // side of the drawn road; walks against its direction
         float s = 0, off = 0, tall = 1, pace = 1.3f;
         uint32_t partner = 0;            // walks or stands with this one
-        bool leads = true, stands = false, greeted = false, crossing = false;
+        bool leads = true, stands = false, greeted = false, crossing = false, phones = false, texts = false;
         float wait = 0, fright = 0, said = 0, admire = 0;
     };
     const std::vector<Walker>& all() const { return m_all; }

@@ -8,7 +8,6 @@
 namespace gcs {
 
 const std::vector<int>& everydayPeople(const PeopleData& data); // models without the player's own and without work clothes
-bool isWoman(const PeopleData& data, int person);
 Vec3 clothes(uint32_t dice);                                     // another tint for everybody
 
 class Occupants {

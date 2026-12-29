@@ -116,7 +116,7 @@ void Game::crashes(float dt) {
             case Angry::Stage::Out:
                 q.person.face(&face), q.person.watch(&face);
                 if (q.time > 0.5f && !q.said) q.said = 1, say(driverVoice(q.woman, q.number), Moment::Crashed, AudioScene::Talk::World, number, 1.2f);
-                if (q.time > 7.5f && q.said == 1) q.said = 2, q.person.feel(-0.1f), say(driverVoice(q.woman, q.number), Moment::Calm, AudioScene::Talk::World, number);
+                if (q.time > 7.5f && q.said == 1) q.said = 2, q.person.feel(-0.1f), q.person.gesture("shrug"), say(driverVoice(q.woman, q.number), Moment::Calm, AudioScene::Talk::World, number);
                 if (q.time > 11.5f || flat(me, q.door) > 60) q.stage = Angry::Stage::In, q.time = 0, q.person.face(nullptr), q.person.watch(nullptr);
                 break;
             case Angry::Stage::In:
@@ -186,10 +186,10 @@ void Game::crowdCommands() {
             log::info("  %u %s %.1f m, %.1f %.1f %.1f, %s", w.number, m_people.person(w.body.person()).name.c_str(), double(length(d)), w.body.feet().x, w.body.feet().y, w.body.feet().z, w.crossing ? "crosses" : (w.stands ? "stands" : "walks"));
         }
     });
-    m_script.add("see_walker", [this](const Script::Arguments& a) { // metres, degrees, field of view, height, 1: of two who talk: the camera before the nearest one
+    m_script.add("see_walker", [this](const Script::Arguments& a) { // metres, degrees, field of view, height, 1: of two who talk, 2: at the telephone, 3: with a telephone in the hand: the camera before the nearest one
         const Walkers::Walker* best = nullptr;
         for (const Walkers::Walker& w : m_walkers.all())
-            if ((Script::number(a, 4) <= 0 || (w.partner && w.stands)) && (!best || flat(w.body.feet(), m_input.camera.position) < flat(best->body.feet(), m_input.camera.position))) best = &w;
+            if ((Script::number(a, 4) <= 0 || (Script::number(a, 4) == 1 && w.partner && w.stands) || (Script::number(a, 4) == 2 && w.phones) || (Script::number(a, 4) == 3 && w.texts)) && (!best || flat(w.body.feet(), m_input.camera.position) < flat(best->body.feet(), m_input.camera.position))) best = &w;
         if (!best) return log::warn("nobody walks here");
         m_portrait = {int(kWalkers + best->number), Script::number(a, 1, 25), Script::number(a, 0, 3.4f), Script::number(a, 2, 36), Script::number(a, 3, 0)};
         m_cut = true;

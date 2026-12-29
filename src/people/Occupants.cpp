@@ -10,12 +10,6 @@ const std::vector<int>& everydayPeople(const PeopleData& data) {
         for (const char* n : {"woman", "dealer", "saleswoman", "brother", "master", "tasos", "leonidas", "rea", "sofia", "eleni", "marina", "katerina", "anna", "petros", "thanasis", "sam", "kostas", "giannis", "erik", "alexis"}) list.push_back(data.person(n));
     return list;
 }
-bool isWoman(const PeopleData& data, int person) {
-    const std::string& n = data.person(person).name;
-    for (const char* w : {"woman", "saleswoman", "rea", "sofia", "eleni", "marina", "katerina", "anna"})
-        if (n == w) return true;
-    return false;
-}
 Vec3 clothes(uint32_t dice) { // multiplies the colour of the cloth: skin and hair stay
     static const Vec3 tints[] = {{1, 1, 1}, {1, 1, 1}, {0.55f, 0.65f, 0.95f}, {1.15f, 0.55f, 0.50f}, {0.60f, 0.95f, 0.65f}, {1.35f, 1.30f, 1.20f}, {0.50f, 0.50f, 0.52f}, {1.25f, 1.05f, 0.70f}, {0.80f, 0.62f, 0.95f}, {0.55f, 0.90f, 1.0f}};
     return tints[hash32(dice * 31u + 5u) % std::size(tints)];

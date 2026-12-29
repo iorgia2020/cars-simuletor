@@ -58,6 +58,7 @@ RoadPoint RoadSystem::nearest(double x, double z, float radius) const {
         if (m < best) {
             best = m;
             r.x = ox + double(p.x);
+            r.height = p.y;
             r.z = oz + double(p.z);
             r.direction = normalize(Vec3{d.x, 0, d.z});
         }

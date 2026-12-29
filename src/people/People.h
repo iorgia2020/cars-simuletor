@@ -68,6 +68,7 @@ public:
     void reach(int person, Pose& p, Limb limb, Vec3 target, Vec3 pole, float weight) const;
     void turnTo(int person, Pose& p, int bone, Quat world, float weight) const; // direction of one bone in the space of the person
     void curl(Pose& p, bool left, float angle) const; // the fingers
+    void takeArm(Pose& to, const Pose& from, float weight) const; // the right arm and a part of the head from another movement
     // The hand closes around the rim: palm outside, fingers behind it until they touch, the thumb on the side of the driver.
     // angle: of the place on the rim, 0 at the right, counted upwards (Grip.cpp)
     // loose: 0 holds, 1 is on its way to another place
@@ -77,9 +78,12 @@ private:
     int m_bones = 0;
     int m_parent[kMostBones] = {};
     std::string m_name[kMostBones];
+    bool m_rightArm[kMostBones] = {};
     std::vector<Person> m_people;
     std::vector<Move> m_moves;
 };
+
+bool isWoman(const PeopleData& data, int person);
 
 struct PersonView { // one person in the picture
     int model = 0;
@@ -90,6 +94,7 @@ struct PersonView { // one person in the picture
     bool headless = false; // seen from its own eyes
     Vec3 tint{1, 1, 1};    // of the clothes
     Face face;
+    bool phone = false;    // in the right hand
     float tall = 1;        // not everybody has the same height
 };
 
@@ -117,7 +122,8 @@ private:
     GraphicsPipeline* m_pipelines = nullptr;
     GeometryPool* m_geometry = nullptr;
     const PeopleData* m_data = nullptr;
-    std::vector<MeshRange> m_mesh;
+    std::vector<MeshRange> m_mesh, m_phone;
+    MeshRange makePhone(int person) const;
     struct Part {
         uint32_t first = 0, count = 0; // indices
     };

@@ -448,7 +448,40 @@ void WorldManager::exhibit(DVec3 first, Vec3 step, const std::vector<int>& kinds
 }
 
 void WorldManager::drawWater(const ViewConstants& view, DVec3 origin, float wind) {
-    if (view.eye.y < 3000) m_water.drawSea(wind);
+    { // which land around is dry: calculated beside, again and again
+        const DVec3 eye = origin + Vec3(view.eye);
+        const bool far = !m_dry || std::hypot(m_dry->x - eye.x, m_dry->z - eye.z) > 250;
+        if (far && !m_dryWorks.exchange(true)) {
+            m_jobs->add([this, eye] {
+                auto d = std::make_shared<DryAround>();
+                d->x = std::floor(eye.x / 8) * 8, d->z = std::floor(eye.z / 8) * 8;
+                const int half = int(WaterSystem::DryLand::kSide * WaterSystem::DryLand::kStep) / 2;
+                gr::Terrain t(&m_map->core(), int(d->x) - half, int(d->z) - half, int(d->x) + half, int(d->z) + half);
+                for (int i = 0; i < WaterSystem::DryLand::kSide * WaterSystem::DryLand::kSide; i++) {
+                    float water = 126, level = 0;
+                    t.shore(d->x - half + (i % WaterSystem::DryLand::kSide + 0.5) * 8, d->z - half + (i / WaterSystem::DryLand::kSide + 0.5) * 8, water, level);
+                    if (water > 10 || level > 0.5f) d->land.bits[i >> 5] |= 1u << (i & 31);
+                }
+                // Underpasses beside a river or a harbour
+                for (const LowRoad& r : lowRoads(d->x, d->z, float(half) - 20))
+                    for (float a = -14; a <= 14; a += 7)
+                        for (float b = -14; b <= 14; b += 7) {
+                            const int u = int((r.x + double(a) - d->x + half) / 8), v = int((r.z + double(b) - d->z + half) / 8), i = v * WaterSystem::DryLand::kSide + u;
+                            if (u >= 0 && v >= 0 && u < WaterSystem::DryLand::kSide && v < WaterSystem::DryLand::kSide) d->land.bits[i >> 5] |= 1u << (i & 31);
+                        }
+                std::lock_guard lock(m_dryMutex);
+                m_dryNext = d;
+                m_dryWorks = false;
+            });
+        }
+        {
+            std::lock_guard lock(m_dryMutex);
+            if (m_dryNext) m_dry = std::move(m_dryNext), m_dryNext = nullptr;
+        }
+        static const WaterSystem::DryLand none;
+        if (m_dry) m_dry->land.place = {float(m_dry->x - 1024 - origin.x), float(m_dry->z - 1024 - origin.z), 8, 1};
+        if (view.eye.y < 3000) m_water.drawSea(wind, m_dry ? m_dry->land : none);
+    }
     Frustum frustum = Frustum::from(view.viewProj);
     m_geometry.bind();
     m_water.beginLakes();
@@ -457,6 +490,26 @@ void WorldManager::drawWater(const ViewConstants& view, DVec3 origin, float wind
         Vec3 o = DVec3{c->x, 0, c->z} - origin;
         if (c->mesh[l] && frustum.box(c->lo[l] + o, c->hi[l] + o)) m_water.drawLake(m_geometry, *c, o, wind);
     }
+}
+
+std::vector<WorldManager::LowRoad> WorldManager::lowRoads(double x, double z, float radius) const {
+    std::vector<LowRoad> list;
+    const int ox = int(std::floor(x)), oz = int(std::floor(z)), reach = int(radius) + 8;
+    std::vector<gr::Edge> edges;
+    m_map->core().edges_in(ox, oz, -radius, -radius, radius, radius, edges);
+    gr::Terrain t(&m_map->core(), ox - reach, oz - reach, ox + reach, oz + reach);
+    for (const gr::Edge& e : edges)
+        for (size_t i = 0; i + 1 < e.p.size(); i++) {
+            const int n = std::max(1, int((e.s[i + 1] - e.s[i]) / 8));
+            for (int k = 0; k < n; k++) {
+                const float f = float(k) / float(n), px = lerp(e.p[i].x, e.p[i + 1].x, f), py = lerp(e.p[i].y, e.p[i + 1].y, f), pz = lerp(e.p[i].z, e.p[i + 1].z, f);
+                if (py > 0.35f || std::fabs(px) > radius || std::fabs(pz) > radius) continue;
+                float water = 126, level = 0;
+                t.shore(double(ox) + double(px), double(oz) + double(pz), water, level);
+                list.push_back({double(ox) + double(px), double(oz) + double(pz), py, water, e.id});
+            }
+        }
+    return list;
 }
 
 std::shared_ptr<WorldCell> WorldManager::nearCell(int column, int row) const {

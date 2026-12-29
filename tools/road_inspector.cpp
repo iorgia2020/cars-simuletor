@@ -490,12 +490,13 @@ void Inspector::square(int ci, int cj, std::vector<float>& east, std::vector<flo
     c.n = 129;
     surface(c, &core, L, E, 0);
     furniture(c, &core, L, E, 0);
-    median_kerbs(c, L, E), athens(c, &core, L, E);
+    median_kerbs(c, L, E), athens(c, &core, L, E), tidy_walls(c, L, E), retaining_walls(c, L, E);
     const size_t rails = c.col.size(); // up to here: guard rails, parapets, piers and tunnels
     buildings(c, &core, L, E, 0);
     scatter(c, &core, L, E, 0);
     const size_t walls = c.col.size(); // after that: the islands of toll stations
     points(c, &core, L, E, 0);
+    tidy_things(c, L, E);
 
     auto place = [&](Fault f, int e, float x, float z, float size, int what = 0) { report.add(f, e >= 0 ? E[size_t(e)].id : 0xffffffffu, c.ox + double(x), c.oz + double(z), size, what); };
 

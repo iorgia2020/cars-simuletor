@@ -18,6 +18,18 @@ MOVES = [  # name in the game, file, goes round, seconds that are used
     ('idle', 'm_idle_neutral_01', 1, 0), ('look', 'm_idle_look_around_01', 0, 0), ('wait', 'm_idle_waiting_01', 1, 16), ('walk', 'm_walk_neutral', 1, 0), ('run', 'm_run_neutral', 1, 0), ('crouch_in', 'm_crouch_in', 0, 0),
     ('crouch', 'm_crouch_idle', 1, 0), ('crouch_out', 'm_crouch_out', 0, 0), ('crouch_work', 'm_crouch_gestic', 1, 0), ('work', 'm_work_mid', 1, 0), ('work_table', 'm_work_table', 1, 0), ('sit_down', 'm_sit_down_chair_left', 0, 0),
     ('sit', 'm_sit_chair_idle_neutral_01', 1, 8), ('stand_up', 'm_sit_stand_up_chair_left', 0, 0), ('door', 'm_try_door_outwards', 0, 0), ('talk', 'm_gestic_talk_neutral_01', 1, 14),
+    ('talk2', 'm_gestic_talk_neutral_02', 1, 9), ('talk3', 'm_gestic_talk_neutral_03', 1, 9), ('talk_calm', 'm_gestic_talk_relaxed_01', 1, 8), ('talk_lively', 'm_gestic_talk_excited_01', 1, 8),
+    ('listen', 'm_gestic_listen_neutral_01', 1, 9), ('nod', 'm_gestic_listen_accept_01', 0, 4), ('laugh', 'm_gestic_laugh_low', 0, 4), ('text', 'm_cell_phone_textmessage', 1, 9),
+    ('idle2', 'm_idle_neutral_03', 1, 9), ('idle3', 'm_idle_neutral_05', 1, 9), ('look2', 'm_idle_look_around_02', 0, 6), ('wave', 'm_wave_01', 0, 4),
+    ('shrug', 'm_gestic_shrug_01', 0, 3), ('cough', 'm_idle_cough_01', 0, 4), ('walk_cool', 'm_walk_cool_01', 1, 0), ('walk_neutral', 'm_walk_neutral_01', 1, 0),
+    ('walk_other', 'm_walk_neutral_02', 1, 0), ('walk_slow', 'm_walk_slow_01', 1, 0), ('walk_stroll', 'm_walk_stroll_01', 1, 0), ('talk2_f', 'f_gestic_talk_neutral_02', 1, 9),
+    ('talk3_f', 'f_gestic_talk_neutral_03', 1, 9), ('talk_calm_f', 'f_gestic_talk_relaxed_01', 1, 8), ('talk_lively_f', 'f_gestic_talk_excited_01', 1, 8), ('listen_f', 'f_gestic_listen_neutral_01', 1, 9),
+    ('nod_f', 'f_gestic_listen_accept_01', 0, 4), ('laugh_f', 'f_gestic_laugh_low', 0, 4), ('text_f', 'f_cell_phone_textmessage', 1, 9), ('idle2_f', 'f_idle_neutral_03', 1, 9),
+    ('idle3_f', 'f_idle_neutral_05', 1, 9), ('look_f', 'f_idle_look_around_02', 0, 6), ('wave_f', 'f_wave_01', 0, 4), ('shrug_f', 'f_gestic_shrug_01', 0, 3),
+    ('cough_f', 'f_idle_cough_01', 0, 4), ('walk_cool_f', 'f_walk_cool_01', 1, 0), ('walk_neutral_f', 'f_walk_neutral_01', 1, 0), ('walk_other_f', 'f_walk_neutral_02', 1, 0),
+    ('walk_slow_f', 'f_walk_slow_01', 1, 0), ('walk_stroll_f', 'f_walk_stroll_01', 1, 0), ('talk_f', 'f_gestic_talk_neutral_01', 1, 9), ('talk_angry_f', 'f_gestic_talk_angry_01', 1, 8),
+    ('angry', 'm_idle_angry_01', 1, 8), ('wait_f', 'f_idle_waiting_01', 1, 9), ('hair_f', 'f_idle_touch_hair_01', 0, 5), ('scratch', 'm_idle_scratch_head_01', 0, 5),
+    ('phone_talk', 'm_cell_phone_talk_01', 1, 10), ('phone_listen', 'm_cell_phone_listen_01', 1, 8), ('walk_proud_f', 'f_walk_self-assured', 1, 0),
     ('idle_f', 'f_idle_neutral_01', 1, 0), ('walk_f', 'f_walk_neutral', 1, 0), ('run_f', 'f_run_neutral', 1, 0)]
 FACE = ('Eye', 'Jaw', 'Lip', 'Tongue', 'Mouth', 'Masseter', 'Caninus', 'Cheek', 'brow', 'Nose', 'lip')
 # Parts of the face that move by themselves, must match enum FacePart in src/people/Face.h. The other bones of the face belong to the head
@@ -232,10 +244,14 @@ def move(name, file, loop, seconds, bones, hip):
     own = {s.label(i): i for i in s.models}
     curves = s.curves()
     end = max(t[-1] for c in curves.values() for q in c.values() for t, _ in q)
+    full = end
     if seconds:
         end = min(end, seconds)
     n = max(int(round(end * 30)), 1) + 1
     times = np.linspace(0, end, n)
+    more = 15 if seconds and loop and full > end + 0.6 else 0  # a cut loop: its end runs into its beginning
+    n += more
+    times = np.concatenate([times, end + np.arange(1, more + 1) / 30])
     root, turns = np.zeros((n, 3)), np.zeros((n, len(bones), 4))
     for k, b in enumerate(bones):
         i = own.get(b)
@@ -251,6 +267,18 @@ def move(name, file, loop, seconds, bones, hip):
             turns[f, k] = quaternion(q)
             if f and turns[f, k] @ turns[f - 1, k] < 0:
                 turns[f, k] *= -1
+    if more:
+        for f in range(more):
+            k = f / more
+            k = k * k * (3 - 2 * k)
+            last = n - more + f
+            root[f] = root[last] * (1 - k) + root[f] * k
+            q = turns[last] * np.where((turns[last] * turns[f]).sum(1, keepdims=True) < 0, -1, 1) * (1 - k) + turns[f] * k
+            turns[f] = q / np.linalg.norm(q, axis=1, keepdims=True)
+        n -= more
+        root, turns = root[:n], turns[:n]
+        for f in range(1, n):
+            turns[f] *= np.where((turns[f] * turns[f - 1]).sum(1, keepdims=True) < 0, -1, 1)
     way = root[-1] - root[0]
     speed = 0.0
     if loop and np.hypot(way[0], way[2]) > 0.4:  # stays on its place in the file: the game moves the person

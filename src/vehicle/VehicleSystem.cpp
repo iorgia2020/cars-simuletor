@@ -42,6 +42,7 @@ void VehicleSystem::reset(DVec3 position, float heading) {
         DVec3 p = position + right * a + forward * b;
         GroundPoint g = m_ground.at(0, p.x, p.z, 1e9);
         p.y = g.height > -1e8 ? g.height : m_map->surface(p.x, p.z).height;
+        if (!std::isfinite(p.y)) p.y = m_map->roads().nearest(p.x, p.z, 60).height; // the ground is open: a tunnel or a bridge
         return p;
     };
     float w = d.axle[0].track * 0.5f, l = d.wheelbase * 0.5f;

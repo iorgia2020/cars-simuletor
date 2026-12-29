@@ -708,6 +708,21 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
             for (size_t q = 0; q < js.size(); q++) z[js[q]] = t[q];
         }
     }
+    if (fine) { // two carriageways of different height side by side: a strip of ground between them takes the step, not the lanes
+        std::vector<std::pair<int, float>> strip;
+        for (int j = 1; j + 1 < N; j++)
+            for (int i = 1; i + 1 < N; i++) {
+                const int k = j * N + i;
+                if (sd[k] > 0 || ne[k] < 0 || E[ne[k]].p.empty() || hole[k]) continue;
+                const Edge& e = E[ne[k]];
+                if (std::fabs(lat[k]) < std::min(e.hw * .55f, e.hw - 1.4f)) continue; // the middle of the road stays
+                float step = 0;
+                for (int o : {-1, 1, -N, N})
+                    if (sd[k + o] < 0 && !hole[k + o]) step = std::max(step, std::fabs(z[k + o] - z[k]));
+                if (step > .38f * st) strip.push_back({k, .45f});
+            }
+        for (const auto& [k, d] : strip) sd[k] = d;
+    }
     for (auto& q : fz) {
         if (q.s > 1.0f && (sd[q.k] < 1.5f && z[q.k] - q.z < 4.5f)) continue; // a street beside the mouth
         const bool high = z[q.k] - q.z > 2.6f;
@@ -739,9 +754,9 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
     }
     for (const Above& q : under) {
         float up = z[q.k] - q.z;
-        if (up > (q.end < 12 ? 7.2f : 4.7f) || up < -3.f) continue; // enough ground above it: the roof of the tunnel is made lower there, see room()
+        if (up > (q.end < 7 ? 5.4f : 4.1f) || up < -3.f) continue; // enough ground above it: the roof of the tunnel is made lower there, see room()
         if (sd[q.k] < .6f && ne[q.k] >= 0) {
-            if (up > 4.7f) continue; // a street on the roof of the tunnel
+            if (up > 4.1f) continue; // a street on the roof of the tunnel
             if (q.s > -.3f || beside(q)) { // a street beside the way down
                 sd[q.k] = std::max(sd[q.k], 1.3f - q.s);
                 if (q.s > .4f) continue;
@@ -1404,12 +1419,182 @@ static void deck(Cell& c, const Core* core, const Lat& L, const std::vector<Edge
             Q(P(-U, roof), P(O, roof), P(O, H), P(-U, H));
             qd(c.detail, P(-U, H), P(O, H), P(O, H) - f * 2.f, P(-U, H) - f * 2.f, CONC, 0, 0, 1, 1, 1);
             qd(c.detail, P(O, H), P(-U, H), P(-U, H) - f * 2.f, P(O, H) - f * 2.f, CONC, 0, 0, 1, 1, 1);
+            // The grid of the ground ends in teeth where the tunnel begins: a slab with straight edges lies over them, level with the ground
+            auto level = [&](V3 v) {
+                const float x = clampf(v.x / L.st + L.m, 0, L.N - 1.001f), z = clampf(v.z / L.st + L.m, 0, L.N - 1.001f);
+                const int i = (int)x, j = (int)z, k = j * L.N + i;
+                return mixf(mixf(L.top(k), L.top(k + 1), x - i), mixf(L.top(k + L.N), L.top(k + L.N + 1), x - i), z - j);
+            };
+            const int across = std::max(2, (int)std::ceil((U + O) / 1.6f));
+            constexpr int kDeep = 10;
+            std::vector<std::array<float, kDeep + 1>> tops((size_t)across + 1);
+            auto spot = [&](int x, int d) { return p + m * (-U + (U + O) * float(x) / float(across)) - f * (.3f + 1.1f * float(d)); };
+            for (int x = 0; x <= across; x++) { // heights of the ground from the back to the front; where it is open: as behind
+                float last = NAN;
+                for (int d = kDeep; d >= 0; d--) {
+                    const V3 at = spot(x, d);
+                    const float y = level(at);
+                    const bool good = y > p.y + roof + .02f && y < p.y + 9.5f && (last != last || std::fabs(y - last) < 1.1f);
+                    if (good) last = y;
+                    tops[(size_t)x][(size_t)d] = good ? y : last;
+                }
+            }
+            for (int pass = 0; pass < across; pass++) // where nothing is known: as beside it
+                for (int x = 0; x <= across; x++)
+                    for (float& y : tops[(size_t)x]) {
+                        if (y == y) continue;
+                        const size_t d = size_t(&y - tops[(size_t)x].data());
+                        if (x > 0 && tops[(size_t)x - 1][d] == tops[(size_t)x - 1][d]) y = tops[(size_t)x - 1][d];
+                        else if (x < across && tops[(size_t)x + 1][d] == tops[(size_t)x + 1][d]) y = tops[(size_t)x + 1][d];
+                    }
+            auto teeth = [&](int x, int d) { // is one of the points of the grid around open?
+                const V3 at = (spot(x, d) + spot(x + 1, d + 1)) * .5f;
+                const int i = (int)(at.x / L.st + L.m), j = (int)(at.z / L.st + L.m);
+                for (int b2 = j - 1; b2 <= j + 2; b2++)
+                    for (int a2 = i - 1; a2 <= i + 2; a2++)
+                        if (a2 >= 0 && b2 >= 0 && a2 < L.N && b2 < L.N && (L.hole[(size_t)b2 * L.N + a2] & 5)) return true;
+                return false;
+            };
+            for (int d = 0; d < kDeep; d++)
+                for (int x = 0; x < across; x++) {
+                    const float y[4] = {tops[x][d], tops[x + 1][d], tops[x + 1][d + 1], tops[x][d + 1]};
+                    if (!(y[0] + y[1] + y[2] + y[3] > -1e9f) || !(teeth(x, d) || (x && teeth(x - 1, d)) || (x + 1 < across && teeth(x + 1, d)))) continue;
+                    V3 v[4] = {spot(x, d), spot(x + 1, d), spot(x + 1, d + 1), spot(x, d + 1)};
+                    for (int q2 = 0; q2 < 4; q2++) v[q2].y = std::min(y[q2] + .03f, p.y + H - .01f);
+                    const float road = L.bil(L.sd, (v[0].x + v[2].x) * .5f, (v[0].z + v[2].z) * .5f);
+                    static const uint8_t WAY[4] = {74, 74, 76, 255};
+                    const uint8_t* colour = road < -.2f ? WAY : CONC;
+                    if (norm(cross(v[3] - v[0], v[1] - v[0])).y > 0) qd(c.detail, v[0], v[1], v[2], v[3], colour, 0, 0, 1.6f, 1.1f, 1);
+                    else qd(c.detail, v[1], v[0], v[3], v[2], colour, 0, 0, 1.6f, 1.1f, 1);
+                    if (!lod) quad_col(c, v[0], v[1], v[2], v[3]);
+                }
             if (!lod) {
                 if (U > W + .2f) quad_col(c, P(-U, -1), P(-W, -1), P(-W, H), P(-U, H));
                 if (O > W + .2f) quad_col(c, P(W, -1), P(O, -1), P(O, H), P(W, H));
             }
         }
     markings(c, L, E, ei, l, true, lod);
+}
+
+// A road that lies lower than the street or the square beside it: the grid of the ground makes teeth of the step. An upright wall of concrete with
+// a parapet stands there instead, with asphalt up to its foot and slabs behind its top
+void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
+    constexpr float kStep = .5f;
+    const int side = (int)(c.size / kStep);
+    std::vector<uint8_t> strip((size_t)side * side, 0); // where the teeth go away
+    struct Wall {
+        V3 a, b, na, nb; // at the foot; directions away from the road
+        float ta, tb;    // the ground above
+        float ha, hb;    // half width of the road
+        float s;
+        int edge, way;
+    };
+    std::vector<Wall> walls;
+    constexpr float kBack = 4.4f, kFront = 2.5f;
+    auto inside = [&](V3 p) { return p.x > -13 && p.z > -13 && p.x < c.size + 13 && p.z < c.size + 13; };
+    for (int ei = 0; ei < (int)E.size(); ei++) {
+        const Edge& e = E[ei];
+        if (!ground_edge(e) || e.cls > RESID || e.p.size() < 2 || e.fl & (F_UNPAVED | F_ROUND) || e.len_ < 8) continue;
+        if (e.x1 < -12 || e.z1 < -12 || e.x0 > c.size + 12 || e.z0 > c.size + 12) continue;
+        const Line l = resample(e, 2);
+        for (int way : {-1, 1}) {
+            std::vector<float> top(l.p.size(), NAN);
+            for (size_t q = 0; q < l.p.size(); q++) {
+                const V3 n = l.n[q] * (float)way;
+                auto at = [&](float o) { return l.p[q] + n * o; };
+                const float hw = e.half(l.s[q]), y = l.p[q].y;
+                if (!inside(at(hw + 6.5f))) continue;
+                auto height = [&](float o) { const V3 v = at(o); return L.bil(L.z, v.x, v.z); };
+                const float h0 = height(std::max(hw - 2.6f, hw * .3f)), h1 = height(hw + 2.7f), h2 = height(hw + 4.4f), h3 = height(hw + 6), up = h2 - y;
+                if (up < 1.4f || up > 8.5f || h0 - y > .35f * up || h1 - y < .4f * up || h3 - h2 > .7f || h3 - y < .5f * up) continue; // a slope, or no step
+                const V3 near_ = at(hw + 2.7f), far = at(hw + 4.4f), last = at(hw + 6);
+                if (std::min({L.bil(L.sd, near_.x, near_.z), L.bil(L.sd, far.x, far.z), L.bil(L.sd, last.x, last.z)}) > 2.6f) continue; // no street up there
+                const int k = ((int)std::floor(near_.z / L.st + .5f) + L.m) * L.N + (int)std::floor(near_.x / L.st + .5f) + L.m;
+                if (L.hole[(size_t)k] & 5 || L.houses.distance(near_.x, near_.z, 3) < .3f) continue;
+                top[q] = std::fabs(h1 - h2) < .8f ? h1 : h2;
+            }
+            for (size_t q = 1; q + 1 < top.size(); q++) // gaps of one piece
+                if (top[q] != top[q] && top[q - 1] == top[q - 1] && top[q + 1] == top[q + 1]) top[q] = (top[q - 1] + top[q + 1]) * .5f;
+            for (size_t q = 1; q < top.size(); q++) {
+                if (top[q] != top[q] || top[q - 1] != top[q - 1]) continue;
+                const bool more = (q > 1 && top[q - 2] == top[q - 2]) || (q + 1 < top.size() && top[q + 1] == top[q + 1]);
+                if (!more) continue;
+                const float ha = e.half(l.s[q - 1]), hb = e.half(l.s[q]);
+                const V3 na = l.n[q - 1] * (float)way, nb = l.n[q] * (float)way;
+                walls.push_back({l.p[q - 1] + na * (ha + .1f), l.p[q] + nb * (hb + .1f), na, nb, top[q - 1], top[q], ha, hb, l.s[q - 1], ei, way});
+            }
+        }
+    }
+    if (walls.empty()) return;
+    for (const Wall& w : walls)
+        for (float t = 0; t <= 1; t += .1f)
+            for (float o = -kFront + .1f; o < kBack - .1f; o += .25f) {
+                const V3 p = w.a + (w.b - w.a) * t + (w.na + (w.nb - w.na) * t) * o;
+                const int i = (int)std::floor(p.x / kStep), j = (int)std::floor(p.z / kStep);
+                if (i >= 0 && j >= 0 && i < side && j < side) strip[(size_t)j * side + i] = std::max<uint8_t>(strip[(size_t)j * side + i], o < .3f ? 2 : 1); // 2: the lower road
+            }
+    auto tooth = [&](const V3 (&p)[3], bool kerb) {
+        const bool steep = std::max({p[0].y, p[1].y, p[2].y}) - std::min({p[0].y, p[1].y, p[2].y}) >= .5f;
+        if (!steep && !kerb) return false;
+        const float x = (p[0].x + p[1].x + p[2].x) / 3, z = (p[0].z + p[1].z + p[2].z) / 3;
+        const int i = (int)std::floor(x / kStep), j = (int)std::floor(z / kStep);
+        const int here = i >= 0 && j >= 0 && i < side && j < side ? strip[(size_t)j * side + i] : 0;
+        return here > 0;
+    };
+    for (Mesh* m : {&c.road, &c.ground, &c.detail, &c.mark}) {
+        size_t to = 0;
+        for (size_t i = 0; i + 2 < m->i.size(); i += 3) {
+            V3 p[3];
+            for (int k = 0; k < 3; k++) {
+                const size_t v = (size_t)m->i[i + k] * 3;
+                p[k] = {m->v[v], m->v[v + 1], m->v[v + 2]};
+            }
+            if (tooth(p, m == &c.detail)) continue;
+            for (int k = 0; k < 3; k++) m->i[to++] = m->i[i + k];
+        }
+        m->i.resize(to);
+    }
+    for (const Wall& w : walls) {
+        if (!own(c, (w.a + w.b) * .5f)) continue;
+        const Edge& e = E[w.edge];
+        const V3 up{0, 1, 0};
+        const uint8_t A[4] = {0, (uint8_t)(hash(e.id) & 255), 255, 255};
+        const float u0 = w.s, u1 = w.s + len(w.b - w.a), parapet = .85f, thick = .3f;
+        auto facing = [&](V3 a, V3 b, V3 cc, V3 d, V3 to, float v1) { // seen from the side of `to`
+            if (dot(norm(cross(d - a, b - a)), to) > 0) qd(c.detail, a, b, cc, d, CONC, u0, 0, u1, v1, 1);
+            else qd(c.detail, b, a, d, cc, CONC, u1, 0, u0, v1, 1);
+        };
+        { // the asphalt goes on to the foot of the wall
+            const int k = (int)c.road.nv();
+            for (int s = 0; s < 2; s++)
+                for (float o : {-kFront, 0.f}) {
+                    V3 v = (s ? w.b : w.a) + (s ? w.nb : w.na) * o;
+                    const float h = s ? w.hb : w.ha, lateral = (h + .1f + o) * (float)w.way;
+                    v.y += .012f;
+                    vert(c.road, v, up, lateral, h, A, -(h - std::min(std::fabs(lateral), h)), -1.f - (s ? u1 : u0));
+                }
+            const V3 a{c.road.v[(size_t)k * 3], 0, c.road.v[(size_t)k * 3 + 2]}, b{c.road.v[(size_t)k * 3 + 3], 0, c.road.v[(size_t)k * 3 + 5]}, d{c.road.v[(size_t)k * 3 + 6], 0, c.road.v[(size_t)k * 3 + 8]};
+            if (cross(d - a, b - a).y > 0) c.road.i.insert(c.road.i.end(), {k, k + 1, k + 3, k, k + 3, k + 2});
+            else c.road.i.insert(c.road.i.end(), {k, k + 3, k + 1, k, k + 2, k + 3});
+        }
+        const V3 fa{w.a.x, w.a.y - .3f, w.a.z}, fb{w.b.x, w.b.y - .3f, w.b.z}, ta{w.a.x, w.ta + parapet, w.a.z}, tb{w.b.x, w.tb + parapet, w.b.z};
+        const V3 ba = ta + w.na * thick, bb = tb + w.nb * thick, ga{ba.x, w.ta - .2f, ba.z}, gb{bb.x, w.tb - .2f, bb.z};
+        facing(fa, fb, tb, ta, w.na * -1.f, ta.y - fa.y);
+        facing(ga, gb, bb, ba, w.na, parapet + .2f);
+        facing(ta, tb, bb, ba, up, thick);
+        for (int k = 0; k < 3; k++) { // behind it: slabs, or the asphalt of the street up there
+            const float o0 = k ? .1f + 1.43f * k : thick, o1 = .1f + 1.43f * (k + 1);
+            auto level = [&](V3 v, float y) { const float h = L.bil(L.z, v.x, v.z); return V3{v.x, (std::fabs(h - y) < .9f && k ? h : y) + .045f, v.z}; };
+            const V3 a = level(w.a + w.na * o0, w.ta), b = level(w.b + w.nb * o0, w.tb), g = level(w.b + w.nb * o1, w.tb), f = level(w.a + w.na * o1, w.ta), mid = (a + b + g + f) * .25f;
+            static const uint8_t WAY[4] = {74, 74, 76, 255};
+            const V3 last = (w.a + w.b) * .5f + w.na * kBack;
+            const uint8_t* colour = (k || L.bil(L.sd, mid.x, mid.z) < 0) && L.bil(L.sd, last.x, last.z) < 0 ? WAY : CONC;
+            if (norm(cross(f - a, b - a)).y > 0) qd(c.detail, a, b, g, f, colour, u0, o0, u1, o1, 1);
+            else qd(c.detail, b, a, f, g, colour, u1, o0, u0, o1, 1);
+        }
+        quad_col(c, fa, fb, tb, ta);
+        quad_col(c, ga, gb, bb, ba);
+    }
 }
 
 void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E, int lod) {
@@ -2218,13 +2403,14 @@ std::shared_ptr<Cell> Core::build(int lod, int ci, int cj, int flags) const {
         }
         surface(c, this, L, E, lod);
         furniture(c, this, L, E, lod);
-        if (!lod) parking_areas(c, L, E), sports(c, L), median_kerbs(c, L, E), athens(c, this, L, E);
+        if (!lod) parking_areas(c, L, E), sports(c, L), median_kerbs(c, L, E), athens(c, this, L, E), tidy_walls(c, L, E), retaining_walls(c, L, E);
         if (flags & 1) buildings(c, this, L, E, lod);
         if (flags & 2) scatter(c, this, L, E, lod);
         if (flags & 4) points(c, this, L, E, lod);
         if (flags & 4) lines(c, this, L, E, lod);
         if (!lod && (flags & 4)) street_life(c, this, L, E);
         if (!lod && (flags & 4)) country_roads(c, this, L, E);
+        if (!lod && (flags & 4)) tidy_things(c, L, E);
         landmarks(c);
         if (lod <= 1) clear_venues(c, L);
         clear_sites(c, this);

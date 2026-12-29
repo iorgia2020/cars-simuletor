@@ -9,6 +9,18 @@ struct Push {
 };
 ConstantBuffer<Push> push : register(b0);
 
+cbuffer DryLand : register(b3) { // must match WaterSystem::DryLand
+    float4 dPlace;
+    uint4 dBits[512];
+};
+bool isDry(float2 p) { // land that is no beach: whatever lies below the level of the sea there has no water
+    if (dPlace.w < 0.5) return false;
+    int2 q = int2(floor((p - dPlace.xy) / dPlace.z));
+    if (any(q < 0) || any(q > 255)) return false;
+    uint i = uint(q.y * 256 + q.x);
+    return (dBits[i >> 7][(i >> 5) & 3] >> (i & 31)) & 1;
+}
+
 struct WaterVertex {
     float4 position : SV_Position;
     float3 world : WORLD;
@@ -62,6 +74,7 @@ Output ps(WaterVertex i) {
     float2 uv = i.position.xy * fRenderSize.zw;
     float3 p = i.world, toEye = fCamera - p;
     float distance = length(toEye), depth = i.position.w;
+    if (push.inland < 0.5 && isDry(p.xz)) discard;
     float3 v = toEye / distance;
 
     float2 slope = 0;

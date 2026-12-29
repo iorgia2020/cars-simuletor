@@ -9,7 +9,14 @@ namespace gcs {
 class WaterSystem {
 public:
     void init(Device& device, GraphicsPipeline& pipelines, AssetManager& assets);
-    void drawSea(float wind); // wind in m/s
+    // Dry land around the camera, squares of 8 m: roads that go down below the level of the sea stay dry
+    struct DryLand { // must match shaders/water.hlsl
+        static constexpr int kSide = 256;
+        static constexpr float kStep = 8;
+        Vec4 place; // corner against the origin of the picture, size of a square; w 1: known
+        uint32_t bits[kSide * kSide / 32] = {};
+    };
+    void drawSea(float wind, const DryLand& dry); // wind in m/s
     void beginLakes();
     void drawLake(GeometryPool& pool, const WorldCell& cell, Vec3 offset, float wind);
 

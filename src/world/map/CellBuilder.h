@@ -241,6 +241,9 @@ void furniture(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>
 void parking_areas(Cell2& c, const Lat& L, const std::vector<Edge>& E);
 void clear_venues(Cell2& c, const Lat& L); // nothing else stands on their lots
 void clear_sites(Cell2& c, const Core* core);
+void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E);
+void tidy_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E);
+void tidy_things(Cell2& c, const Lat& L, const std::vector<Edge>& E);
 void median_kerbs(Cell2& c, const Lat& L, const std::vector<Edge>& E); // between two carriageways that are close to each other
 void sports(Cell2& c, const Lat& L); // lines, goals and baskets
 void athens(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E); // railings, trolley wires, harbours

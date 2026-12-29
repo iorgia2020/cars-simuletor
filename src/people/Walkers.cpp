@@ -101,7 +101,7 @@ bool Walkers::enter(const Around& a, bool anywhere) {
         const int who = person();
         v.body.place(*m_data, m_data->person(who).name, at, heading, isWoman(*m_data, who) ? "idle_f" : "idle");
         v.body.dress(clothes(m_random.next()));
-        v.pace = m_random.range(1.05f, 1.5f), v.tall = m_random.range(0.95f, 1.045f);
+        v.pace = m_random.range(0.85f, 1.5f), v.tall = m_random.range(0.95f, 1.045f);
         v.body.pace(v.pace);
         v.stands = stands;
         v.wait = m_random.range(12, 45);
@@ -109,11 +109,17 @@ bool Walkers::enter(const Around& a, bool anywhere) {
     };
     if (stands && !pair) { // the back to the houses, looks at the street
         make(w, q.place, headingOf(out * -1.0f) + m_random.range(-0.5f, 0.5f));
+        const float u = m_random.unit();
+        w.phones = u < 0.25f, w.texts = !w.phones && u < 0.60f;
+        w.body.phone(w.phones);
+        if (w.texts) w.body.act(isWoman(*m_data, w.body.person()) ? "text_f" : "text");
         m_all.push_back(w);
         return true;
     }
     if (!pair) {
         make(w, q.place, way);
+        w.phones = m_random.unit() < 0.16f;
+        w.body.phone(w.phones);
         m_all.push_back(w);
         return true;
     }
@@ -265,6 +271,7 @@ void Walkers::update(const Around& a, float dt) {
                 DVec3 safe = at + across * (to * (a.carWide + 1.9f - std::fabs(side)));
                 if (a.blocked(at + Vec3{0, 0.8f, 0}, Vec3(safe - at))) safe = at + across * (-to * (a.carWide + 1.9f + std::fabs(side)));
                 a.ground(safe);
+                w.body.phone(false), w.phones = w.texts = false; // drops it into the pocket
                 w.body.go({safe}, headingOf(Vec3(a.car - safe)), woman ? "idle_f" : "idle");
                 w.body.pace(4.6f);
                 w.fright = 3.2f, w.crossing = false;
@@ -289,11 +296,14 @@ void Walkers::update(const Around& a, float dt) {
         Walker* mate = partnerOf(w);
         const DVec3 other = mate ? mate->body.mouth() : DVec3{};
         const bool listens = mate && (mate->body.speaks() || w.body.speaks());
-        if (toFeet < 4.5) w.body.watch(&face);
+        w.body.listens(mate && mate->body.speaks());
+        if (w.texts && w.fright <= 0 && toFeet > 1.8) w.body.watch(nullptr); // only sees the screen
+        else if (toFeet < 4.5) w.body.watch(&face);
         else if (w.fright > 0 || (toCar < 11 && (a.fine || a.horn) && w.admire < 6)) w.body.watch(&bonnet);
         else if (mate && (listens || std::fmod(double(w.wait) + double(w.number), 7.0) < 3)) w.body.watch(&other);
         else w.body.watch(nullptr);
-        if (toFeet < 2.3 && !w.greeted && m_quiet <= 0 && !listens) { // the player comes past
+        if (w.phones && toFeet < 7 && m_quiet <= 0 && (w.said -= dt) < 0) w.said = m_random.range(10, 22), a.says(w.number, woman, Moment::Phone), m_quiet = 4;
+        if (toFeet < 2.3 && !w.greeted && m_quiet <= 0 && !listens && !w.phones) { // the player comes past
             w.greeted = true;
             if (hash32(w.number * 71u) % 100 < 65) a.says(w.number, woman, Moment::Hello), m_quiet = 6;
         }
@@ -306,7 +316,7 @@ void Walkers::update(const Around& a, float dt) {
             a.says(w.number, woman, Moment::Chat), m_quiet = 5;
             mate->said = 5.0f;
         }
-        if (mate && !w.leads && w.said > 0 && w.said < 20 && !listens && flat(at, a.feet) < 11 && (w.said -= dt) <= 0) a.says(w.number, woman, Moment::Answer), w.said = 99, m_quiet = 4;
+        if (mate && !w.leads && w.said > 0 && w.said < 20 && !listens && flat(at, a.feet) < 11 && (w.said -= dt) <= 0) a.says(w.number, woman, Moment::Answer), w.said = 99, m_quiet = 4, mate->body.gesture(hash32(w.number + uint32_t(m_number)) & 1 ? "laugh" : "nod");
         // The way
         if (w.stands) {
             w.wait -= dt;
