@@ -333,10 +333,12 @@ void Game::career(float dt) {
                 const StoryMission& q = storyMissions()[size_t(m_tale.mission)];
                 const float ease = 0.03f * float(std::min(m_story.fails, 8));
                 champion = {q.kind == StoryKind::Duel ? tr(storyPerson(q.rival).greek, storyPerson(q.rival).english) : "", q.kind == StoryKind::Duel ? q.rivalCar : "", std::max(q.skill - ease, 0.08f), q.pace + ease, true, 200, -1};
+                if (q.kind == StoryKind::Duel) champion.person = m_people.person(storyPerson(q.rival).model);
             }
             if (l >= 0) {
                 const Legend& q = legends()[size_t(l)];
                 champion = {tr(q.greek, q.english), q.car, q.skill, q.tuned};
+                champion.person = legendPerson(l);
             }
             const uint32_t seed = m_missions.job().seed ? m_missions.job().seed : uint32_t(m_garage.earned()) * 7919u + uint32_t(int(r.points[0].x));
             m_rivals.line(m_map, r, count, m_shown.id, pace, seed, m_vehicle.physicsWorld(), l >= 0 || story ? &champion : nullptr);

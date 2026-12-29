@@ -65,10 +65,13 @@ void Game::start() {
     m_particles.init(m_device, m_pipelines);
     m_people.load();
     loadVoices();
+    crowdCommands();
     m_foot.init(m_people);
     m_peoplePicture.init(m_device, m_pipelines, m_assets, m_world.geometry(), m_people);
     m_vehicle.init(m_world);
     m_traffic.init(m_jobs, m_world);
+    m_occupants.init(m_people, m_world.carModels());
+    m_walkers.init(m_people);
     m_world.setMoving(&m_moving);
     m_rivals.init(m_world, m_catalogue);
     m_mapView.init(m_device, m_jobs, m_map);
@@ -915,6 +918,7 @@ void Game::frame() {
     showCars();
     showScene();
     showActivities(m_state == State::Paused ? 0.0f : dt);
+    crowd(m_state == State::Paused ? 0.0f : dt);
     prizes();
     if (m_state == State::Menu || (m_state == State::Paused && m_ui.page() == UIManager::Page::Car)) menuCamera(dt);
     else if (m_state == State::Shop) shopCamera(dt);

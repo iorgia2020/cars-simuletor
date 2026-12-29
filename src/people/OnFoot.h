@@ -1,17 +1,10 @@
 // The player as a person: sits at the steering wheel, gets out, walks, works on the car, gets in again
 #pragma once
 #include "people/Bystander.h"
+#include "people/Seated.h"
 #include "vehicle/VehicleSystem.h"
 
 namespace gcs {
-
-struct CarPlaces { // where a person sits and stands, in the space of the car
-    Vec3 eye{-0.36f, 1.13f, 0.36f};
-    Vec3 foot{0.115f, -0.695f, -0.660f}; // ankle over the accelerator, from the eye
-    Rim rim; // of the steering wheel
-    float half = 0.93f, front = -2.28f, rear = 2.38f, height = 1.39f;
-    Vec3 wheel[4];
-};
 
 struct WalkInput {
     Vec2 move;         // x right, y forward, -1..1, seen from the camera

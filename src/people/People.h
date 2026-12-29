@@ -4,6 +4,7 @@
 #include "people/Face.h"
 #include "render/GeometryPool.h"
 #include "render/GraphicsPipeline.h"
+#include <array>
 #include <map>
 #include <string>
 #include <vector>
@@ -89,6 +90,7 @@ struct PersonView { // one person in the picture
     bool headless = false; // seen from its own eyes
     Vec3 tint{1, 1, 1};    // of the clothes
     Face face;
+    float tall = 1;        // not everybody has the same height
 };
 
 class PeopleRenderer {
@@ -109,11 +111,17 @@ private:
         uint64_t frame = 0;
     };
     void bind(const Seen& s, DVec3 origin, int part);
+    MeshRange range(const Seen& s, DVec3 origin, int part, bool shadow) const; // fewer triangles far away. part -1: all of them
+    static constexpr int kLess = 2;
     Device* m_device = nullptr;
     GraphicsPipeline* m_pipelines = nullptr;
     GeometryPool* m_geometry = nullptr;
     const PeopleData* m_data = nullptr;
     std::vector<MeshRange> m_mesh;
+    struct Part {
+        uint32_t first = 0, count = 0; // indices
+    };
+    std::vector<std::array<Part, 3 * (kLess + 1)>> m_parts; // of every person: body, head, hair, as they are and with fewer triangles
     std::vector<const Texture*> m_textures; // five for each person: body, its bumps, head, its bumps, hair
     std::map<uint32_t, Seen> m_seen;
     uint64_t m_frame = 0;

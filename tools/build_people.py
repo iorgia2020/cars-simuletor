@@ -11,7 +11,9 @@ from build_car import octahedral
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 SRC, OUT = os.path.join(ROOT, 'assets', 'people'), os.path.join(ROOT, 'game', 'data', 'people')
 PEOPLE = [('man', 'Male_Adult_09'), ('woman', 'Female_Adult_08'), ('mechanic', 'Wood_Male_01'), ('dealer', 'Business_Male_02'), ('saleswoman', 'Business_Female_02'),
-          ('brother', 'Male_Adult_07'), ('master', 'Male_Adult_05'), ('tasos', 'Male_Adult_10'), ('leonidas', 'Business_Male_04'), ('rea', 'Female_Adult_13')]  # of the story
+          ('brother', 'Male_Adult_07'), ('master', 'Male_Adult_05'), ('tasos', 'Male_Adult_10'), ('leonidas', 'Business_Male_04'), ('rea', 'Female_Adult_13'),  # of the story
+          ('sofia', 'Female_Adult_01'), ('eleni', 'Female_Adult_05'), ('marina', 'Female_Adult_12'), ('katerina', 'Female_Adult_14'), ('anna', 'Female_Adult_15'), ('petros', 'Male_Adult_01'),
+          ('thanasis', 'Male_Adult_03'), ('sam', 'Male_Adult_04'), ('kostas', 'Male_Adult_08'), ('giannis', 'Male_Adult_14'), ('erik', 'Male_Adult_16'), ('alexis', 'Male_Adult_20'), ('officer', 'Police_Male_07')]  # on the streets
 MOVES = [  # name in the game, file, goes round, seconds that are used
     ('idle', 'm_idle_neutral_01', 1, 0), ('look', 'm_idle_look_around_01', 0, 0), ('wait', 'm_idle_waiting_01', 1, 16), ('walk', 'm_walk_neutral', 1, 0), ('run', 'm_run_neutral', 1, 0), ('crouch_in', 'm_crouch_in', 0, 0),
     ('crouch', 'm_crouch_idle', 1, 0), ('crouch_out', 'm_crouch_out', 0, 0), ('crouch_work', 'm_crouch_gestic', 1, 0), ('work', 'm_work_mid', 1, 0), ('work_table', 'm_work_table', 1, 0), ('sit_down', 'm_sit_down_chair_left', 0, 0),
@@ -73,6 +75,8 @@ def person(name, file, bones):
     model = next(m for m, _ in s.above[geometry] if m in s.models)
     stand = TURN @ s.local(model)[:3, :3]  # the mesh lies on its back in the file
     P = np.array(g.value('Vertices'), float).reshape(-1, 3) * 0.01 @ stand.T
+    if P[:, 1].min() < -0.2:  # this one lies below its skeleton in the file
+        P[:, 1] -= P[:, 1].min()
     poly = np.array(g.value('PolygonVertexIndex'))
     layer = lambda n: g.get(n)
     ends = np.nonzero(poly < 0)[0]

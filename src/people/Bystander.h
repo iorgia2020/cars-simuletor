@@ -24,6 +24,12 @@ public:
 
     void go(std::deque<DVec3> way, float heading, const std::string& then); // along the points, then turns and does this
     bool arrived() const { return !m_data || (m_way.empty() && m_turned); }
+    void lead(DVec3 next) { m_way.push_back(next), m_turned = false, m_free = true; } // one more point at the end of the way
+    size_t ways() const { return m_way.size(); }
+    DVec3 last() const { return m_way.empty() ? m_feet : m_way.back(); }
+    void pace(float speed) { m_pace = speed; } // m/s; faster than 2.6 runs
+    void shove(DVec3 feet) { m_feet = feet; }
+    int person() const { return m_person; }
     void act(const std::string& move); // now, at this place
     void face(const DVec3* somebody) { m_to = somebody ? *somebody : DVec3{}, m_faces = somebody != nullptr; } // turns to the player and talks
     void carry(bool on, const DVec3* target = nullptr) { m_carries = on, m_reaches = target != nullptr, m_hand = target ? *target : DVec3{}; }
@@ -49,16 +55,16 @@ private:
     float m_time = 0, m_heading = 0, m_goal = 0, m_home = 0, m_fade = 0, m_speed = 0;
     DVec3 m_feet, m_to, m_hand;
     std::deque<DVec3> m_way;
-    bool m_faces = false, m_turned = true, m_carries = false, m_reaches = false;
+    bool m_faces = false, m_turned = true, m_carries = false, m_reaches = false, m_free = false;
     Pose m_pose, m_from;
     Vec3 m_tint{1, 1, 1};
     LivingFace m_face;
     HeadTurn m_head;
     SpeechPtr m_speech;
-    float m_spoken = 0, m_mood = 0.12f, m_gone = 0;
+    float m_pace = 1.25f, m_spoken = 0, m_mood = 0.12f, m_gone = 0;
     DVec3 m_watch, m_mouth;
     bool m_watches = false;
-    int m_steps = 0, m_stand = 0;
+    int m_steps = 0, m_stand = 0, m_run = 0;
 };
 
 // The right hand holds something: at the target, or before the body

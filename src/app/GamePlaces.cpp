@@ -486,6 +486,7 @@ void Game::places(float dt) { // every frame
 }
 
 void Game::showPeople() {
+    showCrowd();
     uint32_t number = 100;
     for (const Bystander& b : m_staff) {
         number++;

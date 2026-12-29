@@ -40,6 +40,9 @@ struct MovingCar { // for the picture; made by the traffic
     float travel[4] = {};  // of the wheels against the body, up
     float steering = 0;    // of the steering wheel, radians
     float open[6] = {};    // doors front left, front right, rear left, rear right, hood, boot; 0..1
+    uint32_t who = 0;      // of the car, always the same; 0: nobody sits in it
+    int driver = -1;       // this person, -1: anybody
+    bool uniform = false;  // police
     bool onlyReflected = false; // another model of it stands in the picture itself
 };
 

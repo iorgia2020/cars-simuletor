@@ -325,6 +325,7 @@ void UIManager::page(UiContext& c, float dt) {
             m_menu.toggle("ABS", d.abs, off, on);
             m_menu.toggle(tr("Βοήθεια στο τιμόνι", "Steering help"), d.steeringHelp, off, on);
             m_menu.slider(tr("Κίνηση στους δρόμους", "Traffic"), d.traffic, 0, 1, 0.05f, percent);
+            m_menu.slider(tr("Κόσμος στα πεζοδρόμια", "People on the pavements"), d.people, 0, 1, 0.05f, percent);
             if (c.online.on()) m_menu.note(tr("Online δεν υπάρχουν αυτοκίνητα του υπολογιστή, μόνο παίκτες.", "Online there are no computer cars, only players."));
             m_menu.toggle(tr("Η αστυνομία σε κυνηγάει όταν τρέχεις πολύ", "The police follow you when you go much too fast"), d.police, off, on);
             m_menu.toggle(tr("Σύντομα μακρινά ταξίδια (έως 10 λεπτά)", "Short long-distance trips (10 minutes at most)"), d.shortTrips, off, on);

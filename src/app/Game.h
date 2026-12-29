@@ -18,7 +18,9 @@
 #include "navigation/Journey.h"
 #include "missions/RoadsideRepair.h"
 #include "people/Bystander.h"
+#include "people/Occupants.h"
 #include "people/Talk.h"
+#include "people/Walkers.h"
 #include "people/OnFoot.h"
 #include "render/ParticleSystem.h"
 #include "render/Renderer.h"
@@ -158,10 +160,37 @@ private:
         Vec3 drift;         // m/s of the eye
         float fov = 40;
     } m_scene;
+    // GameCrowd.cpp: the people around
+    void crowd(float dt);
+    int legendPerson(int legend) const;
+    void crashes(float dt);
+    void showCrowd();
+    void crowdCommands();
+    Bystander* inCrowd(uint32_t number);
+    Walkers::Around surroundingsOfWalkers();
+    const TrafficModel* modelOf(const MovingCar& c) const;
+    Occupants m_occupants;
+    Walkers m_walkers;
+    struct Angry { // the driver of a car that was hit
+        enum class Stage { Opens, Out, In, Back } stage = Stage::Opens;
+        uint32_t number = 0, who = 0; // in the traffic; of the picture
+        Bystander person;
+        DVec3 door;
+        float side = 0, time = 0;
+        int said = 0;
+        bool woman = false;
+    };
+    std::vector<Angry> m_angry;
+    std::vector<uint32_t> m_stranded; // these cannot drive on
+    DVec3 m_crowdEye, m_waitingVoice;
+    float m_crowdTime = 0, m_impatient = 0, m_peopleTest = 0;
+    int m_vehicleHits = 0;
+    uint32_t m_scared = 0; // tests
     // GameVoices.cpp: people speak
     struct Portrait {
         int who = -1;
         float angle = 0, far = 0.7f, fov = 30, up = 0;
+        uint32_t car = 0; // the driver of this one
     } m_portrait; // tests
     void portrait();
     void loadVoices();

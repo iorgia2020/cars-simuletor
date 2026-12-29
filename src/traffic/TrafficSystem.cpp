@@ -311,7 +311,8 @@ void TrafficSystem::drive(Car& c, int index, double time, float dt) {
     extend(c, 40 + c.v * 6);
     // Bends ahead
     const float comfort = 2.1f;
-    float goal = c.v0();
+    // The attention changes slowly: nobody holds the same speed for minutes
+    float goal = c.v0() * (1 + 0.045f * std::sin(c.age * 0.13f + c.mood) + 0.025f * std::sin(c.age * 0.41f + c.mood * 1.7f));
     {
         float way = -c.s;
         for (size_t i = c.at; i < c.path.size() && way < c.v * c.v / 3 + 25; i++) {
@@ -354,6 +355,11 @@ void TrafficSystem::drive(Car& c, int index, double time, float dt) {
     } else {
         c.allowed = true;
     }
+    // Nobody starts at the same moment as the car in front or the light: it takes a while to notice it
+    if (c.v < 0.25f && a > 0.05f) {
+        c.start += dt;
+        if (c.start < c.slow) a = std::min(a, 0.0f);
+    } else if (c.v > 1 || a <= 0) c.start = 0;
     a = clamp(a, -8.5f, c.power);
     c.a = damp(c.a, a, a < c.a ? 0.06f : 0.22f, dt);
     float before = c.v;
@@ -402,7 +408,9 @@ void TrafficSystem::drive(Car& c, int index, double time, float dt) {
         }
     }
     c.shiftGoal = wish;
-    float pull = clamp((c.shiftGoal - c.shift) * 1.1f - c.shiftSpeed * 2.1f, -2.0f, 2.0f);
+    // ... nor exactly the middle of the lane
+    const float drift = wish == 0 && !c.path[c.at]->turning && c.v > 4 ? std::min((c.path[c.at]->width - 2 * c.wide) * 0.22f, 0.20f) * (0.6f * std::sin(c.age * 0.21f + c.mood * 2) + 0.4f * std::sin(c.age * 0.53f + c.mood)) : 0.0f;
+    float pull = clamp((c.shiftGoal + std::max(drift, -0.2f) - c.shift) * 1.1f - c.shiftSpeed * 2.1f, -2.0f, 2.0f);
     c.shiftSpeed += pull * dt;
     float most = 0.05f + c.v * 0.22f;
     c.shiftSpeed = clamp(c.shiftSpeed, -most, most);
@@ -434,6 +442,13 @@ void TrafficSystem::settle(Car& c, float dt) {
     }
     Vec3 forward = normalize(f - r);
     c.position = r + (f - r) * 0.5f;
+    if (c.slip.x != 0 || c.slip.z != 0 || c.slipTurn != 0) { // on the way back to the lane
+        const float k = std::exp2(-c.v * dt / 3.5f);
+        c.slip = c.slip * k, c.slipTurn *= k;
+        if (length(c.slip) < 0.01f && std::fabs(c.slipTurn) < 0.002f) c.slip = {}, c.slipTurn = 0;
+        c.position = c.position + c.slip;
+        forward = rotate(axisAngle({0, 1, 0}, c.slipTurn), forward);
+    }
     float turned = std::atan2(front.forward.x * forward.z - front.forward.z * forward.x, dot(front.forward, forward)); // steering angle of the front wheels
     c.steer = damp(c.steer, clamp(-turned * 1.6f, -0.55f, 0.55f), 0.08f, dt);
     Vec3 old = c.forward;
@@ -478,6 +493,7 @@ bool TrafficSystem::place(DVec3 eye, Vec3 look, bool anywhere, float hour) {
     c.hurry = m_random.range(0.84f, 1.12f);
     c.distance = m_random.range(0.9f, 1.7f);
     c.power = m_random.range(1.5f, 2.4f);
+    c.slow = m_random.range(0.35f, 1.25f), c.mood = m_random.range(0, 100);
     c.path.push_back(lane);
     c.s = s;
     extend(c, 80);
@@ -581,6 +597,7 @@ void TrafficSystem::update(DVec3 eye, Vec3 look, VehicleSystem* player, float de
         m_bodies.push_back({p.position, rotate(p.rotation, {0, 0, -1}), player->velocity(), 2.40f, 0.95f, -1});
         if (player->walker) m_bodies.push_back({*player->walker, {0, 0, -1}, {}, 0.45f, 0.45f, -1}); // a person on the road
     }
+    for (const DVec3& p : people) m_bodies.push_back({p, {0, 0, -1}, {}, 0.6f, 0.6f, -2});
     for (size_t i = 0; i < m_cars.size(); i++) {
         const Car& c = m_cars[i];
         m_bodies.push_back({c.position, c.forward, c.velocity, c.half, c.wide, int(i)});
@@ -600,7 +617,7 @@ void TrafficSystem::update(DVec3 eye, Vec3 look, VehicleSystem* player, float de
         float distance = flatLength(d);
         bool seen = dot(flat(d), flat(look)) > 0.5f && distance < 400;
         bool end = !c.free && c.at + 1 >= c.path.size() && c.path[c.at]->length - c.s < 4;
-        bool stuck = c.blocked > 30 || c.wait > 40 || (c.free && c.rest > 25);
+        bool stuck = c.blocked > 30 || c.wait > 40 || (c.free && c.rest > 40);
         if (end && !seen) m_lost++;
         if (distance > kRadius + 40 || (!seen && distance > 60 && (end || stuck)) || (end && distance > 200)) remove(i);
     }
@@ -640,6 +657,8 @@ void TrafficSystem::update(DVec3 eye, Vec3 look, VehicleSystem* player, float de
         o.random = c.plate;
         o.spin = c.spin;
         o.steer = c.steer;
+        o.steering = damp(o.steering, clamp(c.steer * 13, -7.0f, 7.0f), 0.05f, dt);
+        o.who = c.number + 0x01000000u;
         bool blink = std::fmod(time + double(c.plate), 0.72) < 0.38;
         o.head = dark;
         o.tail = dark;
@@ -687,6 +706,68 @@ std::vector<TrafficSystem::Heard> TrafficSystem::heard(DVec3 ear, float radius) 
     }
     std::sort(out.begin(), out.end(), [&](const Heard& a, const Heard& b) { return length(a.position - ear) < length(b.position - ear); });
     return out;
+}
+
+std::vector<TrafficSystem::Crashed> TrafficSystem::crashed() const {
+    std::vector<Crashed> list;
+    for (const Car& c : m_cars)
+        if (c.free && c.rest > 0 && c.up.y > 0.85f) list.push_back({c.number, c.rest, &c.shown});
+    return list;
+}
+
+void TrafficSystem::doors(uint32_t number, float open) {
+    for (Car& c : m_cars)
+        if (c.number == number) c.shown.open[0] = open, c.rest = std::min(c.rest, 20.0f); // stays while somebody is out
+}
+
+bool TrafficSystem::resume(uint32_t number) {
+    for (Car& c : m_cars) {
+        if (c.number != number || !c.free || !m_net) continue;
+        LanePointer best;
+        float at = 0, near = 7.0f;
+        const DVec3 axle = c.position + c.forward * (c.base * 0.5f);
+        for (const auto& r : m_net->roads)
+            for (const auto& way : r.lanes)
+                for (const LanePointer& l : way) {
+                    if (l->length < 12) continue;
+                    for (float s = 2; s < l->length - 4; s += 3) {
+                        const LanePlace p = l->at(s);
+                        const Vec3 d = axle - p.position;
+                        if (std::fabs(d.x) > 9 || std::fabs(d.z) > 9 || std::fabs(d.y) > 2.5f) continue;
+                        const float far = flatLength(d) + (1 - dot(flat(p.forward), flat(c.forward))) * 6;
+                        if (dot(flat(p.forward), flat(c.forward)) > 0.2f && far < near) near = far, best = l, at = s + dot(d, p.forward);
+                    }
+                }
+        if (!best) return false;
+        const DVec3 place = c.position;
+        const Vec3 forward = flat(c.forward);
+        if (c.body != UINT32_MAX && m_physics) m_physics->removeVehicle(c.body);
+        c.body = UINT32_MAX;
+        c.free = false, c.rest = c.v = c.a = c.wait = c.blocked = c.shift = c.shiftSpeed = c.shiftGoal = 0;
+        c.path.clear();
+        c.path.push_back(best);
+        c.at = 0, c.s = clamp(at, 0.5f, best->length - 0.5f), c.turn = 0;
+        c.allowed = false, c.red = false;
+        extend(c, 80);
+        c.slip = {}, c.slipTurn = 0;
+        settle(c, 0.02f);
+        const Vec3 now = flat(c.forward);
+        c.slip = Vec3(place - c.position), c.slip.y = 0;
+        c.slipTurn = std::atan2(now.z * forward.x - now.x * forward.z, dot(now, forward));
+        c.position = place, c.forward = forward;
+        return true;
+    }
+    return false;
+}
+
+std::vector<TrafficSystem::Waiting> TrafficSystem::waiting() const {
+    std::vector<Waiting> list;
+    for (const Car& c : m_cars)
+        if (!c.free && c.blocked > 4 && !m_bodies.empty() && m_bodies[0].car == -1) {
+            const Vec3 d = m_bodies[0].position - c.position;
+            if (flatLength(d) < 11 && dot(flat(d), flat(c.forward)) > 0.8f) list.push_back({c.number, c.blocked, c.position});
+        }
+    return list;
 }
 
 TrafficReport TrafficSystem::report() const {

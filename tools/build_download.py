@@ -18,7 +18,8 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 GAME, NAME = os.path.join(ROOT, 'game'), 'GreeceCarSimulator/'
 WHEN = (2026, 12, 27, 4, 0, 0)
 SMALL = ('asphalt_pale_a', 'concrete_a', 'concrete_n', 'sand_a', 'sand_n', 'asphalt_pale_n', 'asphalt_old_a', 'asphalt_old_n', 'outcrop_a', 'outcrop_n', 'soil_a', 'soil_n')  # down to 1024
-TINY = ('roofflat_n', 'roofflat_a', 'litter_n', 'litter_a', 'car_carpet_n', 'car_carpet_a', 'cliff_grey_n', 'cliff_grey_a', 'scree_n', 'scree_a', 'car_cloth_n', 'car_grain_n', 'slate_n', 'sheet_n', 'cladding_n', 'slate_a', 'cladding_a', 'sheet_a', 'soil_n', 'plaster_mossy_n')  # and the bumps of far trees: down to 512
+TINY = ('roofflat_n', 'roofflat_a', 'litter_n', 'litter_a', 'car_carpet_n', 'car_carpet_a', 'cliff_grey_n', 'cliff_grey_a', 'scree_n', 'scree_a', 'car_cloth_n', 'car_grain_n', 'slate_n', 'sheet_n', 'cladding_n', 'slate_a', 'cladding_a', 'sheet_a', 'soil_n', 'plaster_mossy_n', 'wood_n')  # and the bumps of far trees: down to 512
+PASSERS = ('sofia', 'eleni', 'marina', 'katerina', 'anna', 'petros', 'thanasis', 'sam', 'kostas', 'giannis', 'erik', 'alexis', 'officer')  # people of the streets, half as fine as in the repository
 AREA = '''Ο ΧΑΡΤΗΣ ΣΕ ΑΥΤΟ ΤΟ ZIP
 Όλη η Αττική με Πόρο και Αίγινα, η Μύκονος, η Σαντορίνη, και περίπου 22 x 22 χλμ γύρω από κάθε άλλη πόλη της λίστας:
 Θεσσαλονίκη (38 x 38), Πάτρα, Ρίο - Αντίρριο, Λάρισα, Βόλος, Ιωάννινα, Καλαμάτα, Ηράκλειο, Χανιά, Ρόδος, Κέρκυρα, Καβάλα, Ναύπλιο, Μετέωρα, Μέτσοβο, Αράχωβα - Δελφοί, Μονεμβασιά.
@@ -28,22 +29,22 @@ AREA = '''Ο ΧΑΡΤΗΣ ΣΕ ΑΥΤΟ ΤΟ ZIP
 '''
 
 
-def half(b, side=4096):
-    """A picture without its largest size, when that is as large as this."""
+def half(b, side=4096, strip=False):
+    """A picture without its largest size, when that is as large as this. strip: any shape"""
     h = bytearray(b[:128])
     height, width = struct.unpack('<II', h[12:20])
     m = struct.unpack('<I', h[28:32])[0]
     off = 148 if h[84:88] == b'DX10' else 128
-    if (height, width) != (side, side) or m < 2:
+    if ((height, width) != (side, side) and not strip) or m < 2:
         return b
     total = len(b) - off
     blocks = sum(max(1, (width >> i) + 3 >> 2) * max(1, (height >> i) + 3 >> 2) for i in range(m))
     size = total // blocks
     if size * blocks != total or size not in (8, 16):
         return b
-    top = (side // 4) ** 2 * size
+    top = (width // 4) * (height // 4) * size
     h[12:20] = struct.pack('<II', height // 2, width // 2)
-    h[20:24] = struct.pack('<I', (side // 8) ** 2 * size)
+    h[20:24] = struct.pack('<I', (width // 8) * (height // 8) * size)
     h[28:32] = struct.pack('<I', m - 1)
     return bytes(h) + b[128:off] + b[off + top:]
 
@@ -57,6 +58,16 @@ def packed(path):
         v = np.frombuffer(b, vertex, count, 20 + parts * 152)
         v['p'] = np.round(v['p'] * 16384) / 16384
         v['a'] = np.round(v['a'] * 8192) / 8192
+    if os.path.basename(path) == 'people.bin':  # places to 1/8 mm
+        vertex = np.dtype([('p', '<f4', 3), ('n', '<i2', 2), ('c', 'u1', 4), ('a', '<f4', 2), ('b', '<f4', 2)])
+        bones, people = struct.unpack('<2I', b[8:16])
+        at = 20 + 36 * bones
+        for _ in range(people):
+            nv, ni = struct.unpack('<2I', b[at + 32:at + 40])
+            at += 52 + 11 * 12 + 60 * bones
+            v = np.frombuffer(b, vertex, nv, at)
+            v['p'], v['a'] = np.round(v['p'] * 8192) / 8192, np.round(v['a'] * 4096) / 4096
+            at += nv * vertex.itemsize + ni * 4
     return zstandard.ZstdCompressor(compression_params=q).compress(bytes(b))
 
 
@@ -94,7 +105,7 @@ def main():
     z = zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9)
     put = lambda n, b, how=zipfile.ZIP_DEFLATED: z.writestr(zipfile.ZipInfo(NAME + n, WHEN), b, how, 9)
     put('DIAVASE-ME.txt', read_me().replace('\n', '\r\n'))
-    models = []
+    models, tex = [], []
     for d, _, files in os.walk(GAME):
         if '/data/map' in d.replace('\\', '/'):
             continue
@@ -108,8 +119,10 @@ def main():
                 if f[:-4] in SMALL or f.startswith('person_') or f == 'murals_a.dds':
                     b = half(b, 2048)
                 far = '_bark' in f or (f.startswith('person_') and f.endswith('_n.dds') and not f.startswith('person_man_'))
-                far = far or f[:-4] in TINY or (f.startswith('plant_') and f.endswith('_far_n.dds'))
-                put(n, half(b, 1024) if far else b)
+                far = far or (f.startswith('person_') and f.split('_')[1] in PASSERS) or f[:-4] in TINY
+                if f.startswith('plant_') and f.endswith('_far_n.dds'):  # six views of a far tree side by side: their bumps
+                    b = half(b, strip=True)
+                tex.append((half(b, 1024) if far else b, n + '.zst'))
             elif n.startswith('data/sounds/') and f.endswith('.wav') and os.path.getsize(p) > 300000:
                 b = adpcm.pack(open(p, 'rb').read())
                 put(n, b[0] if b else open(p, 'rb').read())
@@ -117,6 +130,10 @@ def main():
                 put(n, open(p, 'rb').read())
     with cf.ThreadPoolExecutor(3) as ex:
         for (p, n), b in zip(models, ex.map(lambda q: packed(q[0]), models)):
+            put(n, b, zipfile.ZIP_STORED)
+    pack = lambda q: zstandard.ZstdCompressor(level=19).compress(q[0])
+    with cf.ThreadPoolExecutor(3) as ex:
+        for (_, n), b in zip(tex, ex.map(pack, tex)):
             put(n, b, zipfile.ZIP_STORED)
     for f in ('venues.bin', 'stations.bin', 'rocks.bin'):
         put('data/map/' + f, open(os.path.join(GAME, 'data', 'map', f), 'rb').read())

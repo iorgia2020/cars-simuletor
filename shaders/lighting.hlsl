@@ -64,7 +64,7 @@ void cs(uint3 id : SV_DispatchThreadID) {
     g.mirror = push.mirror != 0xFFFFFFFF ? gTex[push.mirror].SampleLevel(sClamp, uv, 0) : 0;
     g.bounce = push.bounce != 0xFFFFFFFF ? bounced(id.xy, depth) : 0;
     if (abs(b.w - 0.30) > 0.02) s.emission += roomGlow(p, s.normal) * (s.albedo * (1 - s.metal) * g.ao);
-    if (abs(b.w - 0.30) > 0.02 && roomShare(p) < 0.995) s.emission += roomMirror(p, reflect(-v, s.normal), s.roughness) * environmentBrdf(lerp(0.08 * s.specular, s.albedo, s.metal), max(dot(s.normal, v), 0.05), s.roughness);
+    if (abs(b.w - 0.30) > 0.02 && roomShare(p) < 0.995) s.emission += roomMirror(p, reflect(-v, s.normal), s.roughness) * environmentBrdf(lerp(0.08 * s.specular, s.albedo, s.metal), max(dot(s.normal, v), 0.05), s.roughness) * (abs(b.w - kSkin) < 0.02 ? 0.30 * g.ao * smoothstep(0, 0.35, dot(s.normal, v)) : 1); // the fine hair on skin takes the shine from its edges
     float3 light = shade(s, p, v, g) * fExposure + gTex[push.emission].Load(at).rgb;
     if (push.debug == 1) light = s.albedo;
     if (push.debug == 2) light = s.normal * 0.5 + 0.5;

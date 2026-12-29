@@ -43,7 +43,7 @@ void Bystander::place(const PeopleData& data, const std::string& person, DVec3 f
     *this = Bystander();
     m_data = &data;
     m_person = data.person(person);
-    m_habit = m_move = data.move(habit), m_talk = data.move("talk"), m_walk = data.move("walk"), m_stand = data.move(habit == "idle_f" ? "idle_f" : "idle");
+    m_habit = m_move = data.move(habit), m_talk = data.move("talk"), m_walk = data.move(habit == "idle_f" ? "walk_f" : "walk"), m_run = data.move(habit == "idle_f" ? "run_f" : "run"), m_stand = data.move(habit == "idle_f" ? "idle_f" : "idle");
     m_face = LivingFace(hash32(uint32_t(int(feet.x * 13) * 7919 + int(feet.z * 13)) + uint32_t(m_person) * 31u));
     m_mouth = feet + Vec3{0, 1.6f, 0};
     m_feet = feet;
@@ -63,7 +63,7 @@ void Bystander::go(std::deque<DVec3> way, float heading, const std::string& then
     m_way = std::move(way);
     m_goal = m_home = heading;
     m_habit = m_data->move(then);
-    m_turned = false;
+    m_turned = false, m_free = false;
 }
 
 void Bystander::act(const std::string& move) {
@@ -79,14 +79,17 @@ void Bystander::update(float dt, const std::function<double(DVec3)>& ground) {
         const DVec3 to = m_way.front();
         const float left = float(std::hypot(to.x - m_feet.x, to.z - m_feet.z));
         goal = towards(m_feet, to);
-        move = m_walk;
+        move = m_pace > 2.6f ? m_run : m_walk;
         const float turn = std::fabs(wrapAngle(goal - m_heading));
-        m_speed = approach(m_speed, turn > 1.0f ? 0.2f : 1.25f, dt * 4);
+        m_speed = approach(m_speed, turn > 1.0f && m_pace < 2.6f ? 0.2f : m_pace, dt * (m_pace > 2.6f ? 14 : 4));
         const float step = std::min(m_speed * dt, left);
         if (left < 0.12f) m_way.pop_front();
         else m_feet.x += double(std::sin(goal) * step), m_feet.z += double(-std::cos(goal) * step);
         m_feet.y = ground(m_feet);
-        if (m_way.empty()) m_speed = 0;
+        if (m_way.empty()) {
+            m_speed = 0;
+            if (m_free) m_home = goal; // stays as it came
+        }
     } else if (m_faces) {
         goal = towards(m_feet, m_to);
         move = m_stand; // listens
@@ -100,13 +103,13 @@ void Bystander::update(float dt, const std::function<double(DVec3)>& ground) {
     change(move);
     m_fade = std::max(m_fade - dt / 0.35f, 0.0f);
     const float size = m_data->person(m_person).size;
-    const bool walks = m_move == m_walk;
+    const bool walks = m_move == m_walk || m_move == m_run;
     if (walks) {
         const float before = m_gone;
         m_gone += m_speed * dt / 0.72f;
         if (std::floor(before) != std::floor(m_gone)) m_steps++;
     }
-    if (walks) m_time += dt * (m_speed / std::max(m_data->move(m_walk).speed * size, 0.5f) - 1);
+    if (walks) m_time += dt * (m_speed / std::max(m_data->move(m_move).speed * size, 0.5f) - 1);
     m_data->sample(m_move, m_time, m_pose);
     m_pose.root = m_pose.root * size;
     if (m_carries) holdWithRight(*m_data, m_person, m_pose, m_feet, m_heading, m_reaches && m_way.empty() ? &m_hand : nullptr);

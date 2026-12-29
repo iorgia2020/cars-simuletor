@@ -122,6 +122,13 @@ void RivalSystem::line(const MapFile& map, const Route& way, int count, const st
         const auto& name = kNames[who];
         r.name = own ? own->name : tr(name[0], name[1]);
         r.car = o.title;
+        { // a face that fits the name; numbers of the people as in tools/build_people.py
+            const std::string g = name[0];
+            const std::string end = g.size() > 2 ? g.substr(g.size() - 2) : "";
+            static const int women[] = {1, 4, 9}, men[] = {5, 3, 7, 8, 6};
+            r.driver = own && own->person >= 0 ? own->person : (end == "α" || end == "η" || end == "ά" || end == "ή" || end == "ω" ? women[(seed + uint32_t(i)) % 3] : men[(seed + uint32_t(i)) % 5]);
+            r.number = 0x02000000u + (hash32(seed) % 60000u) * 16u + uint32_t(i);
+        }
         r.cylinders = o.electric ? 0 : o.cylinders;
         bool known = false;
         for (size_t k = 0; k < models.size(); k++)
@@ -390,6 +397,9 @@ void RivalSystem::update(const VehicleSystem& player, bool night, bool wet, floa
         o.head = o.tail = night || wet ? 1.0f : 0.0f;
         o.brake = r.a < -0.8f || r.v < 0.05f ? 1.0f : 0.0f;
         o.left = o.right = r.out && std::fmod(m_clock, 0.72f) < 0.38f ? 1.0f : 0.0f;
+        o.steering = damp(o.steering, clamp(r.steer * 13, -7.0f, 7.0f), 0.05f, dt);
+        o.who = r.number;
+        o.driver = r.driver;
         m_drawn.push_back(o);
     }
 }

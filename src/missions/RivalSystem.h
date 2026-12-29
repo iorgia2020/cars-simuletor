@@ -19,6 +19,7 @@ public:
         bool even = false;             // story: against that of the player's car instead, so that every car can win; the others in the race too
         float most = 200;              // m/s, somebody who does not hurry
         int paint = -1;
+        int person = -1;               // of data/people
     };
     void line(const MapFile& map, const Route& way, int count, const std::string& playersCar, float pace, uint32_t seed, PhysicsWorld& physics, const Champion* champion = nullptr);
     void go() { m_running = true; }
@@ -52,7 +53,8 @@ private:
     };
     struct Rival {
         std::string name, car;
-        int model = 0, cylinders = 4;
+        int model = 0, cylinders = 4, driver = -1;
+        uint32_t number = 0; // for the picture
         Vec3 paint;
         float power = 5, pull = 6, top = 60;        // of the car: a = power / v, at most pull; m/s
         float courage = 8, brakes = 7;              // m/s2

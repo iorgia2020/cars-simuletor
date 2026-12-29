@@ -3,6 +3,7 @@
 #include "core/Log.h"
 #include "render/Renderer.h"
 #include <cstring>
+#include <meshoptimizer.h>
 
 namespace gcs {
 
@@ -202,7 +203,23 @@ void PeopleRenderer::upload() {
     if (m_uploaded) return;
     for (int i = 0; i < m_data->people(); i++) {
         const PeopleData::Person& p = m_data->person(i);
-        m_mesh.push_back(m_geometry->add(p.vertices.data(), uint32_t(p.vertices.size()), p.indices.data(), uint32_t(p.indices.size())));
+        std::vector<uint32_t> all = p.indices;
+        std::array<Part, 3 * (kLess + 1)> parts;
+        static const float share[kLess] = {0.30f, 0.09f}, error[kLess] = {0.006f, 0.03f};
+        uint32_t first = 0;
+        for (size_t k = 0; k < 3; k++) {
+            parts[k] = {first, p.counts[k]};
+            for (size_t l = 0; l < size_t(kLess) && p.counts[k]; l++) {
+                std::vector<uint32_t> less(p.counts[k]);
+                const size_t want = std::max<size_t>(size_t(float(p.counts[k]) * share[l]) / 3 * 3, 180);
+                less.resize(meshopt_simplify(less.data(), p.indices.data() + first, p.counts[k], p.vertices[0].position, p.vertices.size(), sizeof(Vertex), want, error[l], 0, nullptr));
+                parts[k + 3 * (l + 1)] = {uint32_t(all.size()), uint32_t(less.size())};
+                all.insert(all.end(), less.begin(), less.end());
+            }
+            first += p.counts[k];
+        }
+        m_parts.push_back(parts);
+        m_mesh.push_back(m_geometry->add(p.vertices.data(), uint32_t(p.vertices.size()), all.data(), uint32_t(all.size())));
     }
     m_uploaded = true;
 }
@@ -242,7 +259,7 @@ void PeopleRenderer::bind(const Seen& s, DVec3 origin, int part) {
         Vec4 tint; // of the clothes
         Vec4 head;
     } c;
-    const Mat4 now = toMatrix(s.view.rotation, s.view.position - origin), was = toMatrix(s.rotationBefore, s.positionBefore - origin);
+    const Mat4 tall = scaling({s.view.tall, s.view.tall, s.view.tall}), now = toMatrix(s.view.rotation, s.view.position - origin) * tall, was = toMatrix(s.rotationBefore, s.positionBefore - origin) * tall;
     for (int i = 0; i < m_data->bones() + kFaceParts; i++)
         for (int k = 0; k < 2; k++) {
             const Mat4 m = transpose(k ? was * s.before[i] : now * s.now[i]);
@@ -259,6 +276,14 @@ void PeopleRenderer::bind(const Seen& s, DVec3 origin, int part) {
     m_device->setObject(&c, sizeof c);
 }
 
+MeshRange PeopleRenderer::range(const Seen& s, DVec3 origin, int part, bool shadow) const {
+    const float far = length(s.view.position - origin) * (shadow ? 2.5f : 1.0f);
+    const size_t level = far < 5 ? 0 : (far < 16 ? 1 : 2), k = size_t(part) + 3 * level;
+    MeshRange r = m_mesh[size_t(s.view.model)];
+    r.firstIndex += m_parts[size_t(s.view.model)][k].first, r.indices = m_parts[size_t(s.view.model)][k].count;
+    return r;
+}
+
 void PeopleRenderer::draw(DVec3 origin, const Frustum* frustum) {
     if (m_seen.empty() || !m_uploaded) return;
     m_geometry->bind();
@@ -267,15 +292,11 @@ void PeopleRenderer::draw(DVec3 origin, const Frustum* frustum) {
         for (const auto& [number, s] : m_seen) {
             if (s.frame != m_frame || (frustum && !frustum->sphere(s.view.position - origin + Vec3{0, 0.9f, 0}, 1.3f))) continue;
             const PeopleData::Person& p = m_data->person(s.view.model);
-            uint32_t first = 0;
             for (int part = 0; part < 3; part++) {
                 if (p.counts[part] && (part == 2) == (pass == 1)) {
-                    MeshRange r = m_mesh[size_t(s.view.model)];
-                    r.firstIndex += first, r.indices = p.counts[part];
                     bind(s, origin, part);
-                    m_geometry->draw(r);
+                    m_geometry->draw(range(s, origin, part, false));
                 }
-                first += p.counts[part];
             }
         }
     }
@@ -288,7 +309,8 @@ void PeopleRenderer::drawShadow(DVec3 origin) {
     for (const auto& [number, s] : m_seen) {
         if (s.frame != m_frame) continue;
         bind(s, origin, 0);
-        m_geometry->draw(m_mesh[size_t(s.view.model)]);
+        for (int part = 0; part < 3; part++)
+            if (m_data->person(s.view.model).counts[part]) m_geometry->draw(range(s, origin, part, true));
     }
 }
 

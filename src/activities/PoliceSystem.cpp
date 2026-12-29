@@ -202,6 +202,8 @@ void PoliceSystem::update(const Now& now, PhysicsWorld& physics, float dt) {
         o.paint = {0.74f, 0.75f, 0.76f};
         o.spin = p.spin, o.steer = p.steer;
         o.head = 1, o.tail = 1, o.brake = p.a < -0.8f || p.v < 0.05f ? 1.0f : 0.0f;
+        o.steering = damp(o.steering, clamp(p.steer * 13, -7.0f, 7.0f), 0.05f, dt);
+        o.who = 0x03000001u + uint32_t(&p - m_patrols.data()), o.uniform = true;
         m_drawn.push_back(o);
         const float t = std::fmod(m_clock * 2.4f + 0.37f * float(i), 1.0f);
         const bool lit = m_state != State::Lost;

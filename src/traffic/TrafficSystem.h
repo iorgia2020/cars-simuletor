@@ -28,6 +28,22 @@ public:
     const std::vector<MovingCar>& cars() const { return m_drawn; }
     void collectLamps(const std::vector<MovingCar>& cars, DVec3 centre, DVec3 origin, std::vector<Lamp>& out) const; // head lamps of the nearest cars
     TrafficReport report() const;
+    const RoadLanes* net() const { return m_net.get(); }
+    std::vector<DVec3> people; // on the road: everybody stops for them. Set before update()
+    struct Crashed { // was hit and stands still now
+        uint32_t number;
+        float rest = 0; // s
+        const MovingCar* car = nullptr;
+    };
+    std::vector<Crashed> crashed() const;
+    void doors(uint32_t number, float open); // of the driver
+    bool resume(uint32_t number); // drives on, false: no lane is near
+    struct Waiting { // stands behind the player
+        uint32_t number;
+        float time;
+        DVec3 position;
+    };
+    std::vector<Waiting> waiting() const;
 
     struct Heard { // for the sound: cars close to the listener
         DVec3 position;
@@ -62,6 +78,9 @@ private:
         bool free = false; // was hit and moves by itself
         float rest = 0;    // stands still since then
         float age = 0;
+        float slow = 0.6f, start = 0, mood = 0; // s until the driver notices that it goes on; counts it; place in the slow changes of the attention
+        Vec3 slip;                  // comes back from the place of an accident to the lane
+        float slipTurn = 0;
         MovingCar shown;
         // The next junction
         uint32_t node = 0;

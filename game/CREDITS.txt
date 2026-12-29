@@ -31,7 +31,7 @@ Licence: https://creativecommons.org/licenses/by/4.0/
 PEOPLE
 Microsoft Rocketbox Avatar Library, (c) Microsoft, MIT License: models, textures and movements of all people.
   https://github.com/microsoft/Microsoft-Rocketbox   Changes made: smoother meshes, one skeleton for everybody, smaller textures,
-  other measures of the bodies, faces that move.
+  other measures of the bodies, faces that move. 23 of its people are in the game.
 VOICES
 No real person speaks in this game. All voices are machine generated with Supertonic 3 (c) Supertone Inc., OpenRAIL-M licence,
   https://huggingface.co/Supertone/supertonic-3   Changes made: mixed from its preset voices, filtered.

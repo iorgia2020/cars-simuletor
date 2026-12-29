@@ -29,27 +29,9 @@ Vec3 OnFoot::inCar(const VehicleSystem& car) const { return rotate(conjugate(car
 
 // ------------------------------------------------------------ in the car
 void OnFoot::driving(const VehicleSystem& car, const CarPlaces& c, Pose& p) const {
-    m_data->sample(m_sit, m_time * 0.6f, p);
-    p.root = {};
-    Placed q;
-    m_data->place(m_person, p, q);
-    const Quat head = q.turn[m_head];
-    p.turn[0] = axisAngle({1, 0, 0}, 0.36f) * p.turn[0]; // leans on the back of the seat
-    m_data->turnTo(m_person, p, m_head, head, 0.9f);
-    m_data->place(m_person, p, q);
-    const Vec3 eye = q.at[m_head] + rotate(q.turn[m_head], {0.111f, 0.07f, 0});
-    p.root = c.eye - eye + Vec3{0, -0.01f, 0.02f};
-    // Feet: the right one between brake and accelerator, the left one rests
-    const float brake = saturate(car.brakePedal() * 3), gas = car.throttlePedal();
-    const Vec3 right = c.eye + c.foot + Vec3{-0.085f * brake, -0.02f * gas, -0.045f * std::max(gas, brake)}, left = c.eye + Vec3{-0.175f, c.foot.y + 0.005f, c.foot.z + 0.005f};
-    m_data->reach(m_person, p, Limb::RightLeg, right, {0.10f, 1, -0.45f}, 1);
-    m_data->reach(m_person, p, Limb::LeftLeg, left, {-0.16f, 1, -0.45f}, 1);
-    // Hands on the steering wheel at a quarter to three, taking it again where the arms end
-    for (bool left : {true, false}) {
-        float loose = 0;
-        const float angle = handPlace(left, car.pose().steering, loose);
-        m_data->hold(m_person, p, left, c.rim, angle, loose);
-    }
+    Driving d;
+    d.steering = car.pose().steering, d.brake = car.brakePedal() * 3 > 1 ? 1 : car.brakePedal() * 3, d.gas = car.throttlePedal();
+    sitAtWheel(*m_data, m_person, c, d, m_time, p);
 }
 
 void OnFoot::between(const VehicleSystem& car, const CarPlaces& c, float t, Pose& p) const {

@@ -22,6 +22,7 @@ void Game::loadVoices() {
 Bystander* Game::somebody(uint32_t number) {
     if (number >= kStaff && number < kStaff + m_staff.size()) return m_staff[number - kStaff].there() ? &m_staff[number - kStaff] : nullptr;
     if (number == kAttendant) return m_attendant.there() ? &m_attendant : nullptr;
+    if (number >= 0x20000000u) return inCrowd(number);
     if (number >= kScene)
         for (auto& [who, b] : m_scene.people)
             if (uint32_t(who) == number - kScene) return &b;
@@ -221,6 +222,7 @@ void Game::talkSound(AudioScene& s) const { // who is heard, and from where
         DVec3 place = from;
         if (const Bystander* b = const_cast<Game*>(this)->somebody(t.who)) place = b->mouth(), q.dull = shut;
         else if (t.who == kPassenger) place = m_vehicle.pose().position + rotate(m_vehicle.pose().rotation, {0.36f, 1.12f, 0.9f});
+        else if (t.who == 4) place = m_waitingVoice, q.dull = shut;
         else if (t.who == kPolice) place = m_policeNear, q.dull = shut;
         q.place = place - from;
     }
@@ -241,8 +243,11 @@ void Game::talkSound(AudioScene& s) const { // who is heard, and from where
 
 void Game::portrait() { // the camera before a face
     const Bystander* b = somebody(uint32_t(m_portrait.who));
-    const DVec3 face = b ? b->mouth() + Vec3{0, 0.05f, 0} : m_foot.feet() + Vec3{0, 1.62f, 0};
-    const float a = (b ? b->heading() : m_foot.heading()) + radians(m_portrait.angle);
+    DVec3 face = b ? b->mouth() + Vec3{0, 0.05f, 0} : m_foot.feet() + Vec3{0, 1.62f, 0};
+    float a = (b ? b->heading() : m_foot.heading()) + radians(m_portrait.angle);
+    if (m_portrait.car)
+        for (const MovingCar& c : m_moving)
+            if (c.who == m_portrait.car && c.model >= 0) face = c.position + rotate(fromAxes(c.x, c.y, c.z), modelOf(c)->eye), a = std::atan2(-c.z.x, c.z.z) + radians(m_portrait.angle);
     Camera& c = m_input.camera;
     c.position = face + Vec3{std::sin(a) * m_portrait.far, m_portrait.up, -std::cos(a) * m_portrait.far};
     c.forward = normalize(Vec3(face + Vec3{0, m_portrait.far > 1.5f ? -0.72f : 0, 0} - c.position));
