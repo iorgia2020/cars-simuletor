@@ -64,6 +64,7 @@ struct FrameInput {
     bool finished = true; // false for pictures: brightness adapts at once
     bool cabin = false;   // seen from the driver's seat: the mirrors need their own picture
     bool still = false;   // for test pictures: shadows and surroundings are only drawn once after the camera has jumped
+    bool film = false;    // far shadows and surroundings are drawn less often
     uint32_t debugView = 0;
     Vec4 room, roomAxis, stands[12]; // see FrameConstants
 };

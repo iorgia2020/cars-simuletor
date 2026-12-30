@@ -1338,6 +1338,7 @@ void Game::registerCommands() {
             if (!a.empty() && a[0] == InputManager::id(Action(i))) m_controls.hold(Action(i), Script::number(a, 1, 1) > 0);
     });
     m_script.add("still", [this](const Script::Arguments& a) { m_input.still = Script::number(a, 0, 1) > 0; }); // faster pictures without movement
+    m_script.add("film", [this](const Script::Arguments& a) { m_input.film = Script::number(a, 0, 1) > 0; }); // moving pictures in less time
     m_script.add("blind", [this](const Script::Arguments& a) { m_blind = Script::number(a, 0, 1) > 0; });
     m_script.add("traffic", [this](const Script::Arguments& a) { // amount 0..1; without a number: a report
         if (!a.empty()) {
@@ -1429,7 +1430,7 @@ void Game::registerCommands() {
         log::info("car at %.1f %.2f %.1f, %.1f km/h, gear %d, %.0f rpm, boost %.2f, %d wheels down, %.2f m from the road edge, driven %.0f m, %.2f m off the line, physics %.2f ms", q.x, q.y, q.z, double(p.speed() * 3.6f),
                   p.gearbox().gear(), double(p.engine().rpm()), double(p.engine().boost()), p.wheelsOnGround(), double(m_vehicle.ground().toRoad(q.x, q.z)), double(m_testDriver.driven()), double(m_testDriver.worst()), double(m_physicsTime));
     });
-    m_script.add("orbit", [this](const Script::Arguments& a) { // angle distance height [field of view] [height of the target]: around the car, 0 = from the front
+    m_script.add("orbit", [this](const Script::Arguments& a) { // angle distance height [field of view] [height of the target] [1: goes on from the last picture, for films]: around the car, 0 = from the front
         float angle = radians(Script::number(a, 0)), distance = Script::number(a, 1, 6), fov = Script::number(a, 3, 35);
         Vec3 f = rotate(m_vehicle.pose().rotation, {0, 0, -1}), flat = normalize(Vec3{f.x, 0, f.z}), right{-flat.z, 0, flat.x};
         DVec3 p = m_vehicle.pose().position + (flat * std::cos(angle) + right * std::sin(angle)) * distance + Vec3{0, Script::number(a, 2, 1.4f), 0};
@@ -1439,7 +1440,7 @@ void Game::registerCommands() {
         m_yaw = std::atan2(d.x, -d.z);
         m_pitch = std::asin(d.y);
         m_input.camera.fovY = radians(fov);
-        m_cut = true;
+        if (Script::number(a, 5) == 0) m_cut = true;
         m_cameraOnCar = false;
     });
     m_script.add("inside", [this](const Script::Arguments& a) { // [turn] [pitch] [field of view] [x y z]: the eyes of the driver

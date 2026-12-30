@@ -173,7 +173,7 @@ void LightingSystem::placeCascades(FrameConstants& f, const Camera& camera, Vec3
     Vec3 flat = normalize(Vec3{camera.forward.x, camera.forward.y * 0.4f, camera.forward.z});
     for (int c = 0; c < kCascades; c++) {
         float r = radius[c], texel = 2 * r / size;
-        bool still = c >= 2 && (frame + uint64_t(c)) % 2 != 0 && !all && m_cascadeRadius[c] == r && dot(m_cascadeSun[c], l) > 0.99998f;
+        bool still = c >= (seldom ? 1 : 2) && (frame + uint64_t(c)) % (!seldom ? 2 : c == 1 ? 4 : 8) != 0 && !all && m_cascadeRadius[c] == r && dot(m_cascadeSun[c], l) > 0.99998f;
         m_draw[c] = !still;
         m_cascadeSun[c] = still ? m_cascadeSun[c] : l;
         m_cascadeRadius[c] = r;

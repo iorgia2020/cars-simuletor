@@ -42,6 +42,7 @@ public:
     // mustDraw tells which ones have moved and need to be drawn now
     void placeCascades(FrameConstants& f, const Camera& camera, Vec3 cameraRelative, DVec3 origin, float reach, uint64_t frame, bool all);
     bool mustDraw(int c) const { return m_draw[c]; }
+    bool seldom = false; // for films made without a graphics card: far shadows only every few frames
     void placeCarShadow(FrameConstants& f, Vec3 more);
     const Mat4& cascadeMatrix(int c) const { return m_cascade[c]; }
     Texture& shadowMap() { return m_shadow; }

@@ -289,6 +289,7 @@ void Renderer::render(const FrameInput& in, const SceneCallbacks& scene) {
     } else {
         m_prevExposure = m_exposure;
     }
+    m_lighting.seldom = in.film;
     fillFrame(in);
     m_lighting.setLamps(in.lamps, m_frame);
     m_frameAddress = m_device->uploadData(&m_frame, sizeof m_frame).gpu;
@@ -324,7 +325,7 @@ void Renderer::render(const FrameInput& in, const SceneCallbacks& scene) {
 
     m_device->beginTimer("surroundings");
     DVec3 centre = in.car.present ? origin + in.car.centre : in.camera.position;
-    if ((m_settings.reflections > 0 || m_count < 12) && !keep) {
+    if ((m_settings.reflections > 0 || m_count < 12) && !keep && !(in.film && !in.cut && m_count > 12 && m_count % 4)) {
         m_lighting.updateEnvironment(
             m_frame, centre + Vec3{0, 0.5f, 0}, origin, m_frameAddress,
             [&](const ViewConstants& v) {

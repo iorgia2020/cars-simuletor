@@ -574,7 +574,7 @@ void TrafficSystem::update(DVec3 eye, Vec3 look, VehicleSystem* player, float de
 
     // Cars that were hit move by themselves
     for (Car& c : m_cars) {
-        if (c.body == UINT32_MAX) continue;
+        if (c.body == UINT32_MAX || !m_physics) continue; // no physics: the camera of a test flies alone
         if (!c.free && m_physics->vehicleWasHit(c.body)) {
             c.free = true;
             c.rest = 0;
