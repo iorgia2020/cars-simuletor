@@ -1086,7 +1086,7 @@ void Game::frame() {
     }
     if (car) {
         carNow().upload();
-        carNow().setDistance(float(length(m_vehicle.pose().position - m_input.camera.position)));
+        carNow().setDistance(float(length(m_vehicle.pose().position - m_input.camera.position)) * std::tan(m_input.camera.fovY * 0.5f) / 0.52f); // a long lens brings it nearer
         CarLamps lamps = m_haveTestLamps ? m_testLamps : m_vehicle.lamps();
         AudioScene now;
         hear(now);

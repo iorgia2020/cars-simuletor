@@ -65,7 +65,7 @@ public:
     void setScreens(uint32_t dial, uint32_t middle) { m_dial = dial, m_middle = middle; } // numbers of their textures
     void setBeat(float seconds, float bass) { m_seconds = seconds, m_bass = bass; } // for the light tubes and the loudspeakers: bass of the music now, 0..1
     void setNeedles(const float (&angles)[8]) { std::copy(angles, angles + 8, m_needle); } // in the order of data/cars/dials.ini: radians from the top, clockwise
-    void setDistance(float metres) { m_level = metres < 10 ? 0 : (metres < 30 ? 1 : 2); } // from the camera: how fine it is drawn
+    void setDistance(float metres) { m_level = metres < 14 ? 0 : (metres < 38 ? 1 : 2); } // from the camera: how fine it is drawn
     size_t triangles(int level) const; // of the whole car
     void update(const CarPose& pose, const CarLamps& lamps, bool cut);
     // The same model for the cars of other players: put on their state, draw, take back the own one

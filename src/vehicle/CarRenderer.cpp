@@ -572,11 +572,22 @@ void CarRenderer::reduce() {
             const uint32_t* index = p.indices.empty() ? &m.indices[p.source->firstIndex] : p.indices.data();
             const size_t count = p.indices.empty() ? p.source->indexCount : p.indices.size();
             if (count < 900) return;
-            static const float share[2] = {0.24f, 0.055f}, error[2] = {0.0045f, 0.022f};
+            static const float share[2] = {0.30f, 0.12f}, error[2] = {0.012f, 0.022f};
+            // Where the surface bends and how much light reaches it count too: otherwise large triangles carry the shade of a groove across a smooth panel
+            struct Look { float normal[3], light[2], bent[2]; };
+            static const float weight[7] = {0.7f, 0.7f, 0.7f, 0.9f, 0.9f, 0.25f, 0.25f};
+            std::vector<Look> look(vertices);
+            for (size_t i = 0; i < vertices; i++) {
+                float x = float(v[i].normal[0]) / 32767, y = float(v[i].normal[1]) / 32767;
+                const float z = 1 - std::fabs(x) - std::fabs(y), t = std::max(-z, 0.0f);
+                x += x >= 0 ? -t : t, y += y >= 0 ? -t : t;
+                const Vec3 n = normalize(Vec3{x, y, z});
+                look[i] = {{n.x, n.y, n.z}, {float(v[i].colour[0]) / 255, float(v[i].colour[3]) / 255}, {v[i].uv1[0], v[i].uv1[1]}};
+            }
             for (int k = 0; k < 2; k++) {
                 std::vector<uint32_t>& to = p.lessIndices[k];
                 to.resize(count);
-                to.resize(meshopt_simplify(to.data(), index, count, v->position, vertices, sizeof(Vertex), std::max<size_t>(size_t(float(count) * share[k]) / 3 * 3, 300), error[k], 0, nullptr));
+                to.resize(meshopt_simplifyWithAttributes(to.data(), index, count, v->position, vertices, sizeof(Vertex), look[0].normal, sizeof(Look), weight, 7, nullptr, std::max<size_t>(size_t(float(count) * share[k]) / 3 * 3, 300), error[k], 0, nullptr));
                 if (to.size() < 3) { // too small to be seen from there
                     to.assign(index, index + 3);
                 }
@@ -585,7 +596,7 @@ void CarRenderer::reduce() {
             }
         }));
     for (auto& w : work) w.get();
-    log::info("%s: %zu triangles, %zu from 10 m, %zu from 30 m", m_car.c_str(), triangles(0), triangles(1), triangles(2));
+    log::info("%s: %zu triangles, %zu from 14 m, %zu from 38 m", m_car.c_str(), triangles(0), triangles(1), triangles(2));
 }
 
 size_t CarRenderer::triangles(int level) const {
