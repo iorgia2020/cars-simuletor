@@ -13,7 +13,8 @@ void Script::step() {
         m_wait--;
         return;
     }
-    while (m_next < m_lines.size() && m_wait <= 0) {
+    m_break = false;
+    while (m_next < m_lines.size() && m_wait <= 0 && !m_break) {
         std::istringstream line(m_lines[m_next++]);
         std::string name, word;
         line >> name;

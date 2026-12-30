@@ -285,7 +285,7 @@ void Renderer::render(const FrameInput& in, const SceneCallbacks& scene) {
         wanted = clamp(wanted, 0.004f, 380.0f) * m_settings.brightness;
         float seconds = wanted < m_exposure ? 0.25f : 0.55f;
         m_prevExposure = m_exposure;
-        m_exposure = in.finished ? std::exp2(damp(std::log2(m_exposure), std::log2(wanted), seconds, in.dt)) : wanted;
+        m_exposure = in.finished && !(in.film && m_sinceCut < 9) ? std::exp2(damp(std::log2(m_exposure), std::log2(wanted), seconds, in.dt)) : wanted;
     } else {
         m_prevExposure = m_exposure;
     }
@@ -317,7 +317,7 @@ void Renderer::render(const FrameInput& in, const SceneCallbacks& scene) {
         v.lodScale = c < LightingSystem::kCascades ? (&m_frame.cascadeSize.x)[c] : 0.01f;
         v.pass = 1;
         setView(v);
-        scene.shadows(c, v, origin);
+        if (in.film < 2 || c == LightingSystem::kCarMap) scene.shadows(c, v, origin);
         m_device->endTimer();
     }
     m_device->transition(m_lighting.shadowMap(), kRead);

@@ -97,7 +97,12 @@ bool WorldManager::cover(int level, int column, int row) {
             for (int b = 0; b < k; b++)
                 if (!cover(level - 1, column * k + a, row * k + b)) all = false;
         m_covered[key(level, column, row)] = all;
-        if (all) return true;
+        if (all) { // this square stays in memory all the same: it takes the place of the finer ones as soon as the player drives away from them
+            auto own = m_slots.find(key(level, column, row));
+            if (own != m_slots.end()) own->second.seen = m_turn;
+            else m_wishes.push_back({d / float(kCellSize[level]) + 6.0f, level, column, row});
+            return true;
+        }
     }
     m_wanted++;
     auto it = m_slots.find(key(level, column, row));
@@ -111,9 +116,26 @@ bool WorldManager::cover(int level, int column, int row) {
     return true;
 }
 
+// Share of a square that can be drawn, by itself or by finer ones
+float WorldManager::share(int level, int column, int row) const {
+    auto covered = m_covered.find(key(level, column, row));
+    if (covered != m_covered.end() && covered->second) return 1;
+    auto it = m_slots.find(key(level, column, row));
+    if (it != m_slots.end() && it->second.state == 2) return 1;
+    return level > 0 ? finer(level, column, row) : 0;
+}
+float WorldManager::finer(int level, int column, int row) const {
+    const int k = kCellSize[level] / kCellSize[level - 1];
+    float sum = 0;
+    for (int a = 0; a < k; a++)
+        for (int b = 0; b < k; b++) sum += share(level - 1, column * k + a, row * k + b);
+    return sum / float(k * k);
+}
+
 void WorldManager::show(int level, int column, int row) {
     auto covered = m_covered.find(key(level, column, row));
-    if (covered != m_covered.end() && covered->second) {
+    // one small square that is still being made must not turn the whole land around it into bare hills
+    if (covered != m_covered.end() && (covered->second || (level > 1 && (distance(level, column, row) <= 0 ? m_fineHere : finer(level, column, row) > 0.7f)))) {
         int k = kCellSize[level] / kCellSize[level - 1];
         for (int a = 0; a < k; a++)
             for (int b = 0; b < k; b++) show(level - 1, column * k + a, row * k + b);
@@ -275,6 +297,13 @@ void WorldManager::update(DVec3 centre, Vec3 velocity, uint64_t budget) {
     for (int i = -r; i <= r; i++)
         for (int j = -r; j <= r; j++)
             if (distance(top, a + i, b + j) < m_viewDistance) cover(top, a + i, b + j);
+    { // the fine land under the player goes before everything else
+        const auto ready = [&](int l) {
+            auto it = m_slots.find(key(l, int(std::floor(m_centre.x / kCellSize[l])), int(std::floor(m_centre.z / kCellSize[l]))));
+            return it != m_slots.end() && it->second.state == 2;
+        };
+        m_fineHere = ready(0) || ready(1);
+    }
     m_shown.clear();
     for (int i = -r; i <= r; i++)
         for (int j = -r; j <= r; j++)
@@ -318,6 +347,15 @@ void WorldManager::update(DVec3 centre, Vec3 velocity, uint64_t budget) {
             it = m_slots.erase(it);
         } else {
             ++it;
+        }
+    }
+    { // is the fine land there where the player is?
+        const DVec3 there = m_centre;
+        m_centre = centre;
+        const bool fine = std::any_of(m_shown.begin(), m_shown.end(), [&](const auto& c) { return c->level < 2 && distance(c->level, c->column, c->row) <= 0; });
+        m_centre = there;
+        if (!fine) {
+            m_bare++;
         }
     }
     m_statistics.squares = int(m_slots.size());

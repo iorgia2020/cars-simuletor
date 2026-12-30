@@ -133,10 +133,13 @@ float3 load(float2 uv) { return gTex[push.source].SampleLevel(sClamp, uv, 0).rgb
 
 // The eye sees more in a dark street beside a sunny square than one exposure can show. The brightness of the neighbourhood is
 // taken from a coarse picture, only from parts that are about as bright as this point: no glowing edges
-float3 adapted(float3 c, float2 uv) {
+float3 adapted(float3 c, float3 bare, float2 uv) { // bare: without the glow around lamps, which must not count as a bright place
     static const float2 ring[12] = {float2(1, 0), float2(0.5, 0.87), float2(-0.5, 0.87), float2(-1, 0), float2(-0.5, -0.87), float2(0.5, -0.87),
                                     float2(1.73, 1), float2(0, 2), float2(-1.73, 1), float2(-1.73, -1), float2(0, -2), float2(1.73, -1)};
-    float own = log2(max(luminance(gTex[push.around].SampleLevel(sClamp, uv, 2).rgb) , 1e-5)), sum = own, weight = 1;
+    float own = log2(max(luminance(gTex[push.around].SampleLevel(sClamp, uv, 2).rgb), 1e-5));
+    float mine = log2(max(luminance(bare), 1e-5));
+    own = lerp(own, mine, smoothstep(0.3, 3.2, own - mine)); // a dark thing right beside a lamp belongs to the dark: otherwise there is a black box around the lamp
+    float sum = own, weight = 1;
     float2 step_ = float2(fOutputSize.y / fOutputSize.x, 1) * 0.028;
     for (int i = 0; i < 12; i++) {
         float l = log2(max(luminance(gTex[push.around].SampleLevel(sClamp, uv + ring[i] * step_, i < 6 ? 3 : 4).rgb), 1e-5));
@@ -147,7 +150,6 @@ float3 adapted(float3 c, float2 uv) {
     const float middle = log2(0.16);
     float away = middle - sum / weight; // stops below the middle
     float change = away > 0 ? 0.33 * away * (1 - 0.75 * fNight) : 0.13 * max(away, -2.7) + 0.62 * min(away + 2.7, 0); // very bright places keep their drawing
-    if (change < 0) change *= smoothstep(-4.5, -2.0, log2(max(luminance(c), 1e-5)) - sum / weight); // not the dark things around a lamp: that drew a black box around it
     return c * exp2(clamp(change, -1.2, 1.9));
 }
 
@@ -191,10 +193,11 @@ float4 psFinal(FinalScreen s) : SV_Target {
     c = max((c - (n + w + e + o) * amount * 0.20) / (1 - 0.8 * amount), 0);
 
     float3 glow = gTex[push.bloom].SampleLevel(sClamp, s.uv, 0).rgb;
+    float3 bare = c;
     c = lerp(c, glow, push.strength) + sunGlare(s);
     float2 q = (s.uv - 0.5) * float2(fOutputSize.x * fOutputSize.w, 1);
     c *= 1 - push.vignette * smoothstep(0.35, 1.3, length(q));
-    c = graded(adapted(c, s.uv));
+    c = graded(adapted(c, bare, s.uv));
     c = film(c * push.size.y, max(push.size.x, 1));
     c += (gTex[fTexBlueNoise].Load(int3(uint2(s.position.xy) & 127, 0)).z - 0.5) * (1.0 / 255 + push.grain);
     return float4(c, 1);

@@ -444,6 +444,14 @@ private:
     bool m_blind = false;       // tests of the driving: no picture is drawn
     bool m_running = false;     // the car is driven, otherwise it stands still in time
     bool m_cameraOnCar = false; // otherwise the free camera of the tests
+    struct Rig { // the camera of a film: goes from one place to another while the car drives
+        int mode = -1;             // 0 beside the car, 1 stands in the landscape and looks at the car, 2 flies over the land without a car
+        DVec3 from[2], to[2];      // place and what it looks at; mode 0 and the target of mode 1: metres from the car (right, up, back)
+        float fov[2] = {50, 50}, shake = 0;
+        int frame = 0, frames = 1;
+        float yaw = 0;             // of the car, smoothed
+    } m_rig;
+    void rigCamera(float dt);
     CarLamps m_testLamps;
     bool m_haveTestLamps = false;
     uint64_t m_lastPhysics = 0;

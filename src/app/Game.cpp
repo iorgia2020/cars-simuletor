@@ -546,6 +546,49 @@ void Game::updateFreeCamera(float dt) {
     m_input.camera.up = {0, 1, 0};
 }
 
+void Game::rigCamera(float dt) {
+    Rig& r = m_rig;
+    const CarPose& car = m_vehicle.pose();
+    const Vec3 f = rotate(car.rotation, {0, 0, -1});
+    float yaw = std::atan2(f.x, -f.z);
+    if (r.frame == 0) {
+        m_cut = true;
+        r.yaw = yaw;
+    } else { // calmer than the car itself
+        const float d = std::remainder(yaw - r.yaw, 6.2831853f);
+        r.yaw += d * (1 - std::exp(-dt / 0.16f));
+    }
+    const auto world = [&](DVec3 p) {
+        const double c = std::cos(r.yaw), s = std::sin(r.yaw);
+        return DVec3{car.position.x + c * p.x - s * p.z, car.position.y + p.y, car.position.z + s * p.x + c * p.z};
+    };
+    if (r.frame == 0 && r.mode == 1)
+        for (DVec3& p : r.from) p = world(p);
+    if (r.frame == 0 && r.mode == 2)
+    { // all heights above the ground at the first place
+        const double h = m_world.surface(r.from[0].x, r.from[0].z).height;
+        for (int k = 0; k < 2; k++) r.from[k].y += h, r.to[k].y += h;
+    }
+    float t = r.frames > 1 ? saturate(float(r.frame) / float(r.frames - 1)) : 0;
+    t = lerp(t, t * t * (3 - 2 * t), 0.4f);
+    const auto between = [&](const DVec3* p) { return DVec3{p[0].x + (p[1].x - p[0].x) * t, p[0].y + (p[1].y - p[0].y) * t, p[0].z + (p[1].z - p[0].z) * t}; };
+    DVec3 place = between(r.from), target = between(r.to);
+    if (r.mode == 0) place = world(place);
+    if (r.mode < 2) target = world(target);
+    if (r.mode < 2) place.y = std::max(place.y, m_world.surface(place.x, place.z).height + 0.12);
+    const float s = float(r.frame) * dt, k = r.shake; // a hand, a running engine
+    const Vec3 shake{k * (0.6f * std::sin(s * 7.3f) + 0.3f * std::sin(s * 17.9f + 1)), k * (0.6f * std::sin(s * 9.1f + 2) + 0.4f * std::sin(s * 23.3f)), 0};
+    Camera& c = m_input.camera;
+    c.position = place;
+    Vec3 d = normalize(target - place);
+    const Vec3 side = normalize(cross(d, Vec3{0, 1, 0}));
+    d = normalize(d + side * (shake.x * 0.02f) + Vec3{0, shake.y * 0.02f, 0});
+    c.forward = d;
+    c.up = normalize(Vec3{0, 1, 0} + side * (k * 0.012f * std::sin(s * 5.1f)));
+    c.fovY = radians(lerp(r.fov[0], r.fov[1], t));
+    r.frame++;
+}
+
 void Game::drive(float dt) {
     if (!m_vehicle.ready()) return;
     if (m_running) {
@@ -928,6 +971,7 @@ void Game::frame() {
     else if (m_state == State::Paused) m_view.update(m_input.camera, m_vehicle, seat(), m_world, {}, {}, false, 0.0001f);
     else if (!m_cameraOnCar) updateFreeCamera(dt);
     if (m_portrait.who >= 0) portrait();
+    if (m_rig.mode >= 0) rigCamera(dt);
     sound(dt);
     if (m_state != State::Paused) m_particles.update(dt, m_weather.view());
 
@@ -1338,7 +1382,8 @@ void Game::registerCommands() {
             if (!a.empty() && a[0] == InputManager::id(Action(i))) m_controls.hold(Action(i), Script::number(a, 1, 1) > 0);
     });
     m_script.add("still", [this](const Script::Arguments& a) { m_input.still = Script::number(a, 0, 1) > 0; }); // faster pictures without movement
-    m_script.add("film", [this](const Script::Arguments& a) { m_input.film = Script::number(a, 0, 1) > 0; }); // moving pictures in less time
+    m_script.add("bare", [this](const Script::Arguments&) { log::info("bare land around the player in %d frames", m_world.bareFrames()); }); // tests: how often the fine squares were missing
+    m_script.add("film", [this](const Script::Arguments& a) { m_input.film = int(Script::number(a, 0, 1)); }); // moving pictures in less time, see FrameInput
     m_script.add("blind", [this](const Script::Arguments& a) { m_blind = Script::number(a, 0, 1) > 0; });
     m_script.add("traffic", [this](const Script::Arguments& a) { // amount 0..1; without a number: a report
         if (!a.empty()) {
@@ -1443,6 +1488,18 @@ void Game::registerCommands() {
         if (Script::number(a, 5) == 0) m_cut = true;
         m_cameraOnCar = false;
     });
+    m_script.add("rig", [this](const Script::Arguments& a) { // mode, place x y z, target x y z, view, the same seven for the end, frames, shake: see Rig; without numbers: off
+        m_rig = Rig();
+        if (a.empty()) return;
+        m_rig.mode = int(Script::number(a, 0));
+        for (int k = 0; k < 2; k++) {
+            const size_t i = 1 + size_t(k) * 7;
+            m_rig.from[k] = {Script::real(a, i), Script::real(a, i + 1), Script::real(a, i + 2)}, m_rig.to[k] = {Script::real(a, i + 3), Script::real(a, i + 4), Script::real(a, i + 5)};
+            m_rig.fov[k] = Script::number(a, i + 6, 50);
+        }
+        m_rig.frames = int(Script::number(a, 15, 1)), m_rig.shake = Script::number(a, 16);
+        if (m_rig.mode < 2) m_view.view = CameraView(1), m_cameraOnCar = true;
+    });
     m_script.add("inside", [this](const Script::Arguments& a) { // [turn] [pitch] [field of view] [x y z]: the eyes of the driver
         Vec3 eye = seat().eye;
         if (a.size() >= 6) eye = {Script::number(a, 3), Script::number(a, 4), Script::number(a, 5)};
@@ -1527,7 +1584,8 @@ void Game::registerCommands() {
     m_script.add("wait", [this](const Script::Arguments& a) { m_script.waitFrames(int(Script::number(a, 0, 1))); });
     m_script.add("shot", [this](const Script::Arguments& a) {
         if (!a.empty()) m_shotRequest = a[0];
-        m_script.waitFrames(1);
+        if (m_input.film) m_script.endFrame(); // one picture after the other
+        else m_script.waitFrames(1);
     });
     m_script.add("raw", [this](const Script::Arguments& a) { // the light of the last frame, for tools: width, height, exposure, four half floats for every point
         Texture& t = m_renderer.light();

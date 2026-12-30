@@ -1,31 +1,27 @@
-# TikTok: τι να ανεβάσεις και τι να γράψεις
+# TikTok posts (texts in English)
 
-## Πριν αρχίσεις (μία φορά)
-- Όνομα λογαριασμού, για παράδειγμα: `greececarsimulator`
-- Bio: `Όλη η Ελλάδα σε ένα παιχνίδι αυτοκινήτων 🇬🇷 Δωρεάν για PC 👇`
-- Link στο bio: https://github.com/iorgia2020/cars-simuletor
-  Αν το TikTok δεν σου δίνει ακόμα link στο bio, γράψε το στο πρώτο σχόλιο και καρφίτσωσέ το.
+## Profile
+- Name idea: `greececarsimulator`
+- Bio: `Drive all of Greece. Free PC game 🇬🇷`
+- Link: https://github.com/iorgia2020/cars-simuletor
 
-## Βίντεο 1 – tiktok_1.mp4 (έτοιμο)
-Κείμενο:
-> Όλη η Ελλάδα σε ένα παιχνίδι αυτοκινήτων 🇬🇷🚗 Δωρεάν για PC. Ποιο αμάξι να μπει μετά;
+## Video: greece_trailer.mp4
+Caption:
+> What if you could drive ALL of Greece? 🇬🇷 Real roads. Free on PC. Which car should I add next?
 
-Hashtags: `#ελλαδα #αυτοκινητα #gaming #greektiktok #carsimulator #evo #skyline #indiegame #pcgaming`
+Hashtags: `#carsimulator #greece #lancerevo #skyline #caredit #gaming #pcgaming #indiegame #simracing`
 
-Πρώτο σχόλιο (καρφίτσωσέ το):
-> Κατέβασμα: github.com/iorgia2020/cars-simuletor → Code → Download ZIP. Θέλει Windows 10 ή 11 και κάρτα γραφικών με DirectX 12.
+First comment (pin it):
+> Download: github.com/iorgia2020/cars-simuletor → Code → Download ZIP. Windows 10/11, DirectX 12.
 
-## Τα επόμενα βίντεο
-| Μέρα | Βίντεο | Αρχή (τα πρώτα 2 δευτερόλεπτα) | Κείμενο |
-|---|---|---|---|
-| 1 | tiktok_1.mp4 | «Όλη η Ελλάδα σε ένα παιχνίδι» | Ποιο αμάξι να μπει μετά; |
-| 3 | Evo: από εργοστασιακό σε full κιτ | «Το έκανα αγνώριστο» | Εργοστασιακό ή φτιαγμένο; |
-| 5 | Η γειτονιά σου μέσα στο παιχνίδι | «Γράψε μου την περιοχή σου» | Απάντησε με βίντεο σε όποιον γράψει |
-| 7 | Skyline νύχτα, νέον και φλόγες | Αρχή με τον ήχο | Βάλε ακουστικά 🎧 |
-| 9 | Smart με ηχεία παντού | «Το πιο κάγκουρας Smart» | Ναι ή όχι; |
+## Two versions
+- `greece_trailer.mp4`: with our own music. Post it as it is.
+- `greece_trailer_no_music.mp4`: only engine and sound effects. In TikTok tap **Add sound**, choose a trending phonk song and lower the original sound to about 40 %. The cuts are at **140 BPM**.
 
-## Τι βοηθάει
-- Ανέβαζε απόγευμα ή βράδυ (18:00–22:00). Δες μετά στα Στατιστικά τι ώρα σε βλέπουν.
-- Απάντα σε κάθε σχόλιο την πρώτη ώρα.
-- Όποιος ζητήσει περιοχή ή αμάξι, κάν' του βίντεο: «Απάντηση σε σχόλιο».
-- Η μουσική στο βίντεο είναι δική μας, από το παιχνίδι. Δεν έχει πνευματικά δικαιώματα άλλων.
+## Next video ideas
+| Video | First 2 seconds | Question |
+|---|---|---|
+| Stock to full kit Evo | "Stock vs built" | Stock or built? |
+| Your town in the game | "Comment your town" | Reply to comments with a video |
+| Skyline at night | Start with the sound | Headphones on 🎧 |
+| Smart with speakers everywhere | "The loudest Smart in Greece" | Yes or no? |

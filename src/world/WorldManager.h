@@ -1,5 +1,6 @@
 // The whole map: loads squares around the player on worker threads, removes far ones, draws what is visible
 #pragma once
+#include <utility>
 #include "assets/AssetManager.h"
 #include "core/Jobs.h"
 #include "render/GeometryPool.h"
@@ -54,6 +55,7 @@ public:
 
     // Every frame: which squares are needed around the point. budget: bytes that may be sent to the graphics card
     void update(DVec3 centre, Vec3 velocity, uint64_t budget);
+    int bareFrames() { return std::exchange(m_bare, 0); }
     float loaded() const { return m_wanted ? float(m_ready) / float(m_wanted) : 0.0f; } // 1: everything around the player is there
 
     void beginFrame();
@@ -115,6 +117,8 @@ private:
     float distance(int level, int column, int row) const;
     bool cover(int level, int column, int row);
     void show(int level, int column, int row);
+    float share(int level, int column, int row) const;
+    float finer(int level, int column, int row) const;
     void request(int level, int column, int row);
     void build(WorldCell& cell); // worker thread
     bool upload(WorldCell& cell);
@@ -157,6 +161,8 @@ private:
     std::mutex m_pictureMutex;
     std::unordered_map<Key, std::weak_ptr<GroundPicture>> m_pictures;
     DVec3 m_centre;
+    bool m_fineHere = false;
+    int m_bare = 0; // frames in which the player stood on a coarse square
     int m_turn = 0, m_wanted = 0, m_ready = 0, m_running = 0;
     float m_reach[kDetailLevels] = {}, m_viewDistance = 90000;
     WorldStatistics m_statistics;
