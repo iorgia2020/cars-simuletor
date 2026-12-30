@@ -13,6 +13,7 @@ import build_e46 as e46  # noqa: E402
 import build_skyline as sky  # noqa: E402
 import e46_cabin as cab  # noqa: E402
 import evo_bay  # noqa: E402
+import evo_shell as shell  # noqa: E402
 import raytrace  # noqa: E402
 import symbols  # noqa: E402
 
@@ -103,6 +104,9 @@ for i in (79, 80, 81, 82, 84, 86, 87, 88, 89, 91):
     CABIN[i] = ('GLOSS', 'door_r{s}' if i in (84, 91) else 'door_{s}')
 
 
+NAMES = []  # places of the names on the calipers
+
+
 def number(B, part, P):
     if '{s}' not in part:
         return B.number(part)
@@ -113,17 +117,10 @@ def wheels(B, parts):
     """The left rear wheel is the pattern of all four; the tyres are made here, in the real size."""
     tyre = parts[129][2].reshape(-1, 3)
     mid = (tyre.min(0) + tyre.max(0)) / 2
-    rim = np.linalg.norm((parts[130][2].reshape(-1, 3) - mid)[:, 1:], axis=1).max()
-    k = (RIM + 0.0165) / rim
     shapes = []
-    for i, m in ((130, 'RIM'), (132, 'RIM'), (131, 'RIM'), (133, 'RUBBER')):
-        shapes.append((m, (parts[i][2] - mid) * [0.235 / np.ptp(tyre[:, 0]), k, k], parts[i][3], False))
     own = lambda t, m, angle=40: shapes.append((m, t, bc.smooth_normals(t, angle), False))
-    own(e46.tyre(RADIUS, RIM, 0.235), 'TYRE')
-    for j in range(5):  # nuts
-        a = np.pi / 2 + (j + 0.5) * 2 * np.pi / 5
-        side = np.array([[0, 0, -1.0], [0, 1.0, 0], [1.0, 0, 0]])
-        own(e46.turned([(0.0105, 0.012), (0.0105, -0.008), (0.0085, -0.0110), (0.0064, -0.0170), (0.001, -0.0195)], 6) @ side + [-0.074, 0.0572 * np.sin(a), 0.0572 * np.cos(a)], 'CHROME', 20)
+    own(e46.tyre(RADIUS, RIM, 0.235, 160), 'TYRE')
+    shell.rim(own, RIM + 0.0165)
     brakes = {}
     for front, i in ((True, 122), (False, 128)):
         P, N = parts[i][2], parts[i][3]
@@ -134,8 +131,15 @@ def wheels(B, parts):
         brakes[front] = []
         for u in range(len(lo)):
             size = hi[u] - lo[u]
-            m = 'DISC' if size[1] > 0.33 else 'ALU' if abs(size[1] - size[2]) < 0.01 else 'CALIPER'
-            brakes[front].append((m, (P[c == u] - centre) * [1, 0.94, 0.94], N[c == u], m == 'CALIPER'))
+            if size[1] > 0.33:  # a finer disc in the same place
+                for m, t in shell.disc(0.160 if front else 0.150, 0.032 if front else 0.022, ((lo[u] + hi[u]) / 2 - centre)[0]):
+                    brakes[front].append((m, t, bc.smooth_normals(t, 35), False))
+        bodies, name = shell.caliper(front, 0.160 if front else 0.150, np.radians(-90 if front else 38), 0)
+        brakes[front] += [(m, t, bc.smooth_normals(t, 45), True) for m, t in bodies]
+        for s in (-1, 1):  # its name, upright on both sides
+            q = name * [-s, 1, 1] + centre * [-s, 1, 1] + [0, DROP, 0]
+            f = frame(q, np.cross(np.r_[0, name[1:]], [s, 0, 0]), np.r_[0, name[1:]])
+            NAMES.append((f, front))
     centres = {}
     for part, left, front in (('wheel_fl', True, True), ('wheel_fr', False, True), ('wheel_rl', True, False), ('wheel_rr', False, False)):
         centre = np.array([(-1 if left else 1) * (OUTER - 0.1175), RADIUS, (-1 if front else 1) * WHEELBASE / 2])
@@ -177,7 +181,27 @@ def outside(B, parts):
                 if lo[j][1] > 0.8:
                     where[u == j] = B.number('door_l' if lo[j][0] < 0 else 'door_r')
                     mat[u == j] = MAT['GLOSS']
-        B.add(P, N, mat, where)
+        if i == 66 or i in (10, 11, 12, 18, 19, 20, 34, 46):
+            continue  # made new in evo_shell.py
+        if i == 71:
+            u = pieces(P)[0]
+            for j in range(u.max() + 1):
+                p, n = P[u == j], N[u == j]
+                face = n.mean(1)[:, 2] < -0.3
+                r = p.reshape(-1, 3)
+                if np.ptp(r[:, 1]) > 0.45:
+                    continue  # a plate that hid the cooler
+                if face.any() and len(p) != 0:
+                    t = shell.mesh(p[face])
+                    B.make(t, 'PLASTIC', part, False, angle=20)
+                    print('mesh', j, len(t), r.min(0).round(3), r.max(0).round(3))
+                if r[:, 1].max() > 0.60:  # dark behind the upper opening
+                    B.add(p + [0, 0, 0.022], n, MAT['RUBBER'], B.number(part))
+            continue
+        if m in ('HEADGLASS', 'LED_LOW', 'LED_HIGH', 'LAMP_TURN') or i in (26, 38, 29, 31, 41, 43):
+            N = bc.smooth_normals(P, 38)
+        p, n, e = shell.bend(P, N, np.stack([mat, where], 1), longest=0.075)
+        B.add(p, n, e[:, 0], e[:, 1])
         if i in (63, 65):  # lining under the hood and in the lid of the boot
             n = N.mean(1)
             n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
@@ -218,6 +242,8 @@ def picture(name, w, h):
     chrome, white = (212, 214, 218), (228, 230, 232)
     if name in ('EVOLUTION IX', 'EVOLUTION', 'Lancer', 'MITSUBISHI MOTORS', 'MIVEC'):
         p.text(name, w=0.97 * w, h=0.90 * h, c=chrome if name != 'MIVEC' else (206, 24, 34))
+    elif name == 'brembo':
+        p.text('brembo', w=0.96 * w, h=0.90 * h, c=(236, 236, 238))
     elif name == 'MITSUBISHI':
         p.text('MITSUBISHI', w=0.97 * w, h=0.88 * h, c=(226, 226, 228))
     elif name == 'DOHC 16V':
@@ -458,7 +484,12 @@ def main():
     lid = lambda x, z: min(float(raytrace.nearest(bx, lk, T, np.array([x, 0, z], np.float32), np.array([0, 1, 0], np.float32))[0]), 0.95)
     evo_bay.engine(B, lid)
     evo_bay.boot(B)
+    shell.lamps(B, parts)
+    shell.wing(B)
+    shell.fins(B, np.concatenate([parts[68][2], parts[62][2] + [0, -0.5, 0]]))
     badges(B)
+    for f, front in NAMES:
+        sign(B, f, 0, 0, 0.074 if front else 0.052, 0.0150 if front else 0.0110, 'brembo', cabin=False)
     cab.prints(B, 'evo', picture, {'diamonds': (60, 54)})
     marks = [('steering_axis', HUB, AXIS), ('eye', EYE), ('dials', FACE[1], FACE[0][2])]
     for name, i in (('low', 35), ('high', 37)):

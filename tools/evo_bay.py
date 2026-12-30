@@ -187,7 +187,7 @@ def engine(B, hood):
     make(put(turned([(0.024, -0.004), (0.024, 0.006), (0.020, 0.010), (0.001, 0.011)], 32), lid), 'CHROME')
     mark(lid, 0.030, 0.010, 'HOT!', lift=0.0113)
     make(box((-0.330, 0.300, -2.090), (0.330, 0.520, -2.035), 0.010), 'ALU', part='body') if False else None
-    make(box((-0.400, 0.655, -2.055), (0.400, 0.675, -2.005), 0.004), 'PAINT')
+    make(box((-0.270, 0.650, -2.030), (0.270, 0.672, -1.985), 0.004), 'PAINT')
     make(box((-0.055, 0.673, -2.050), (0.055, 0.690, -2.010), 0.004), 'ALU')
     make(out(tube([(-0.018, 0.688, -2.030), (-0.018, 0.702, -2.030), (0.018, 0.702, -2.030), (0.018, 0.688, -2.030)], 0.0040, 10)), 'CHROME', 60)
     make(out(tube(spline([(0.380, 0.690, -1.985), (0.250, 0.692, -1.985), (-0.150, 0.692, -1.985), (-0.330, 0.690, -1.980)], 24), 0.0042, 10)), 'CHROME', 60)
@@ -228,7 +228,7 @@ def engine(B, hood):
             t = k * 2.094 + 0.5
             bolt(c + [0.072 * np.cos(t), 0.0350, 0.072 * np.sin(t)], (0, 1, 0), 0.0078, 0.010)
         rows_, low = [], []
-        for z in np.linspace(-1.980, -1.010, 60):
+        for z in np.linspace(-1.560, -1.010, 40):  # not into the head lamp, that is seen through its glass
             top = min(np.interp(z, [-1.98, -1.7, -1.4, -1.01], [0.655, 0.760, 0.835, 0.885]), hood(0.70, z) - 0.030)
             wheel = np.interp(z, [-1.72, -1.60, -1.45, -1.27, -1.10, -1.00], [0.20, 0.625, 0.735, 0.765, 0.690, 0.565]) + 0.012
             wide = np.interp(z, [-1.72, -1.60, -1.02], [0.640, 0.455, 0.440])
@@ -238,7 +238,7 @@ def engine(B, hood):
         rows_ = []  # cover over the head lamp
         for z in np.linspace(-2.050, -1.590, 14):
             a_, b_ = np.interp(z, [-2.06, -1.60], [0.388, 0.402]), np.interp(z, [-2.06, -1.95, -1.80, -1.66], [0.440, 0.610, 0.735, 0.790])
-            rows_.append([(s * x, 0.7285, z) for x in np.linspace(a_, b_, 5)])
+            rows_.append([(s * x, min(0.7285, min(hood(x + e, z + f) for e in (-0.02, 0, 0.02) for f in (-0.02, 0, 0.02)) - 0.012), z) for x in np.linspace(a_, b_, 9)])
         make(sheet(rows_, (0, 1.6, -1.8)), 'PLASTIC')
         plate = [(c[0] + 0.086 * np.cos(t), 0.8315, c[2] + 0.086 * np.sin(t)) for t in np.linspace(0, 2 * np.pi, 40, endpoint=False)]
         make(out(bc.extrude([plate, [(q[0], 0.8355, q[2]) for q in plate]])), 'ALU')
