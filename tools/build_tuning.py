@@ -15,7 +15,7 @@ import raytrace  # noqa: E402
 
 CARS = os.path.join(ROOT, 'game', 'data', 'cars')
 CAR = ''  # chosen in main()
-E46 = GTR = False
+E46 = GTR = EVO = False
 MOVE = np.zeros(3)  # of the things under the hood against those of the M3
 MAT = {m: i for i, m in enumerate(re.findall(r'^CAR_MATERIAL\((\w+)\)', open(os.path.join(ROOT, 'shaders', 'carmaterials.inc')).read(), re.M))}
 VERTEX = np.dtype([('p', '<f4', 3), ('n', '<i2', 2), ('c', 'u1', 4), ('a', '<f4', 2), ('b', '<f4', 2)])
@@ -140,7 +140,7 @@ class Body:
 
     def trunk_edge(self, x):
         """z of the edge where the boot lid falls down to the lamps"""
-        z = np.arange(2.02, 2.34 if E46 or GTR else 2.50, 0.004)
+        z = np.arange(2.02, 2.34 if E46 or GTR else 2.21 if EVO else 2.50, 0.004)
         h = np.array([self.top(x, q) or 0 for q in z])
         fall = np.nonzero((h[:-1] - h[1:] > 0.012) | (h[1:] < 0.93))[0]
         return z[fall[0]] if len(fall) else z[-1]
@@ -159,8 +159,8 @@ def smoothstep(a, b, x):
 
 
 def splitter(body):
-    half, up = (0.795, 0.020) if E46 else (0.865, 0.066) if GTR else (0.905, 0.0)
-    low = body.p[(body.p[:, 1] < (0.235 if E46 else 0.245 if GTR else 0.21)) & (body.p[:, 2] < -1.5)]
+    half, up = (0.795, 0.020) if E46 else (0.865, 0.066) if GTR else (0.800, 0.031) if EVO else (0.905, 0.0)
+    low = body.p[(body.p[:, 1] < (0.235 if E46 else 0.245 if GTR or EVO else 0.21)) & (body.p[:, 2] < -1.5)]
     xs = np.arange(-half + 0.005, half - 0.004, 0.03)
     q = [(x, low[np.abs(low[:, 0] - x) < 0.03][:, 2].min()) for x in xs if (np.abs(low[:, 0] - x) < 0.03).any()]
     q = np.array(q)
@@ -186,7 +186,7 @@ def splitter(body):
         plate(s, [(a, b + up) for a, b in [(z - 0.055, 0.150), (z + 0.12, 0.146), (z + 0.125, 0.172), (z + 0.09, 0.212), (z + 0.055, 0.218), (z - 0.03, 0.180)][::side]], 0.006, side * (half + 0.013), 'CARBON')
     # two thin steel rods hold it at the bumper
     for side in (-1, 1):
-        a, b = np.array([side * 0.30, 0.143 + up, line(0.30) - 0.030]), np.array([side * 0.30, 0.262 + up * 1.5, line(0.30) + (0.012 if E46 or GTR else 0.035)])
+        a, b = np.array([side * 0.30, 0.143 + up, line(0.30) - 0.030]), np.array([side * 0.30, 0.262 + up * 1.5, line(0.30) + (0.012 if E46 or GTR or EVO else 0.035)])
         rod(s, a, b, 0.0032, 'ALU')
     return s
 
@@ -205,7 +205,7 @@ def rod(s, a, b, r, material, n=10):
 
 def skirts(body):
     s = Shape()
-    z0, z1, wide, up = (-0.93, 0.91, 0.795, 0.022) if E46 else (-0.92, 0.93, 0.872, -0.022) if GTR else (-1.00, 0.99, 0.918, 0.0)
+    z0, z1, wide, up = (-0.93, 0.91, 0.795, 0.022) if E46 else (-0.92, 0.93, 0.872, -0.022) if GTR else (-0.94, 0.92, 0.858, -0.002) if EVO else (-1.00, 0.99, 0.918, 0.0)
     z = np.linspace(z0, z1, 90)
     for side in (-1, 1):
         rows = []
@@ -223,7 +223,7 @@ def skirts(body):
 
 
 def lip(body):
-    w = 0.605 if E46 else 0.600 if GTR else 0.725
+    w = 0.605 if E46 else 0.600 if GTR else 0.560 if EVO else 0.725
     xs = np.linspace(-w + 0.005, w - 0.005, 97)
     probe = np.linspace(-w + 0.025, w - 0.025, 57)
     edge = even_curve(probe, np.array([body.trunk_edge(q) for q in probe]))
@@ -244,8 +244,8 @@ def lip(body):
 
 def wing(body):
     s = Shape()
-    chord, middle, height, angle = (0.255, 2.120, 1.235, np.radians(9)) if E46 or GTR else (0.265, 2.235, 1.268, np.radians(9))
-    dz, dy, half = middle - 2.235, height - 1.268, 0.70 if E46 or GTR else 0.755
+    chord, middle, height, angle = (0.255, 2.120, 1.235, np.radians(9)) if E46 or GTR else (0.255, 2.075, 1.330, np.radians(9)) if EVO else (0.265, 2.235, 1.268, np.radians(9))
+    dz, dy, half = middle - 2.235, height - 1.268, 0.70 if E46 or GTR or EVO else 0.755
     # section of the wing: the flat side is above, the curved side below
     t = (1 - np.cos(np.linspace(0, np.pi, 23))) / 2
     thick = 5 * 0.115 * (0.2969 * np.sqrt(t) - 0.1260 * t - 0.3516 * t ** 2 + 0.2843 * t ** 3 - 0.1036 * t ** 4)
@@ -288,7 +288,7 @@ def diffuser(body):
     """lies below the rising floor behind the axle, between the exhausts"""
     if E46:
         return diffuser_e46()
-    if GTR:
+    if GTR or EVO:
         return diffuser_gtr()
     s = Shape()
     floor = [(2.05, 0.172), (2.12, 0.177), (2.19, 0.191), (2.25, 0.212), (2.31, 0.241), (2.36, 0.262), (2.41, 0.272), (2.440, 0.276)]
@@ -335,7 +335,9 @@ def diffuser_gtr():
     """from the axle up into the opening of the bumper, lower where the exhaust comes out on the left"""
     s = Shape()
     path = [(1.80, 0.205), (1.92, 0.212), (2.02, 0.232), (2.10, 0.262), (2.17, 0.294), (2.23, 0.318), (2.285, 0.332)]
-    room = lambda x, z: 0.092 * smoothstep(-0.590, -0.545, x) * smoothstep(-0.210, -0.255, x) * smoothstep(2.02, 2.22, z)
+    if EVO:  # the exhaust comes out on the right
+        path = [(1.62, 0.176), (1.75, 0.180), (1.87, 0.192), (1.97, 0.212), (2.04, 0.234), (2.10, 0.252), (2.150, 0.262)]
+    room = lambda x, z: 0.045 * smoothstep(0.380, 0.425, x) * smoothstep(0.640, 0.595, x) * smoothstep(1.92, 2.08, z) if EVO else 0.092 * smoothstep(-0.590, -0.545, x) * smoothstep(-0.210, -0.255, x) * smoothstep(2.02, 2.22, z)
     rows = []
     for x in np.linspace(-0.68, 0.68, 91):
         k = 0.060 * (abs(x) / 0.68) ** 3
@@ -348,6 +350,10 @@ def diffuser_gtr():
         zz = np.array([1.84, 1.95, 2.04, 2.11, 2.17, 2.23, 2.280])
         top = np.c_[zz - k * (zz - 1.80) / 0.485, np.interp(zz, [q[0] for q in path], [q[1] for q in path]) + 0.003]
         low = [(2.300 - k, 0.318), (2.310 - k, 0.262), (2.302 - k, 0.205), (2.265 - k, 0.182), (2.12, 0.170), (1.93, 0.176)]
+        if EVO:
+            zz -= 0.140
+            top = np.c_[zz - k * (zz - 1.62) / 0.530, np.interp(zz, [q[0] for q in path], [q[1] for q in path]) + 0.003]
+            low = [(a - 0.140, b - 0.042 + 0.026 * (b < 0.2)) for a, b in low]
         plate(s, np.r_[top, low], 0.006, x, 'CARBON')
     return s
 
@@ -355,7 +361,7 @@ def diffuser_gtr():
 def canards(body):
     """two small wings on each side of the front bumper"""
     s = Shape()
-    a, b = (-1.965, -1.70) if E46 else (-1.995, -1.70) if GTR else (-2.12, -1.80)
+    a, b = (-1.965, -1.70) if E46 else (-1.995, -1.70) if GTR else (-1.930, -1.68) if EVO else (-2.12, -1.80)
     for side in (-1, 1):
         for n, (y0, rise, reach) in enumerate(((0.285, 0.050, 0.048), (0.395, 0.045, 0.038))):
             rows = []
@@ -423,8 +429,8 @@ def turnedz(s, profile, at, material, sides=36):
 def intercooler(size):
     """core with fins behind the opening of the bumper, tanks at its ends"""
     s = Shape()
-    z = -1.925 if E46 else -2.128 if GTR else -2.045
-    w, y0, y1 = (0.34, 0.222, 0.415) if E46 else (0.332, 0.236, 0.470) if GTR else (0.40, 0.235, 0.420)
+    z = -1.925 if E46 else -2.128 if GTR else -2.078 if EVO else -2.045
+    w, y0, y1 = (0.34, 0.222, 0.415) if E46 else (0.332, 0.236, 0.470) if GTR else (0.335, 0.262, 0.486) if EVO else (0.40, 0.235, 0.420)
     if size == 1:
         y0 += 0.03
     block(s, (-w, y0, z), (w, y1, z + 0.055), 'PLASTIC', 0.002)
@@ -468,15 +474,24 @@ def scroll(s, at, size, material='ALU'):
     return c + [size * 0.72, 0, 0]
 
 
+def across(s, up, short=1.0):
+    """the engine of the Lancer stands across the car: things made for a long one are turned to the front"""
+    if EVO:
+        for i in range(len(s.p)):
+            x, y, z = np.moveaxis(s.p[i], -1, 0)
+            s.p[i] = np.stack([0.010 + (z + 1.255) * short, y + up, -1.470 - np.where(x > 0.30, 0.30 + (x - 0.30) * 0.5, x)], -1)
+    return s
+
+
 def supercharger():
     s = Shape()
-    if GTR:  # flat, on the collector of the intake
+    if GTR or EVO:  # flat, on the collector of the intake
         block(s, (-0.425, 0.786, -1.46), (-0.270, 0.842, -1.02), 'ALU', 0.018)
         for k in range(8):
             block(s, (-0.418, 0.838, -1.43 + k * 0.053), (-0.277, 0.850, -1.418 + k * 0.053), 'ALU', 0.004)
         turnedz(s, [(0.004, -0.030), (0.046, -0.030), (0.042, -0.024), (0.046, -0.018), (0.042, -0.012), (0.046, -0.006), (0.018, 0.0), (0.018, 0.05)], (-0.348, 0.800, -1.51), 'CHROME')
         pipe(s, [(-0.35, 0.82, -1.02), (-0.36, 0.835, -0.95), (-0.45, 0.800, -0.94), (-0.52, 0.700, -1.02)], 0.030, 'RUBBER', 40)
-        return s
+        return across(s, -0.020)
     block(s, (-0.205, 0.660, -1.55), (-0.060, 0.775, -1.02), 'ALU', 0.022)  # beside the valve cover
     for k in range(9):  # ribs
         z = -1.51 + k * 0.055
@@ -490,7 +505,7 @@ def supercharger():
 def turbos(two):
     s = Shape()
     spots = [((0.345, 0.625, -1.50), 0.066), ((0.345, 0.625, -1.17), 0.066)] if two else [((0.330, 0.630, -1.40), 0.105)]
-    if GTR:
+    if GTR or EVO:
         spots = [((0.285, 0.760, -1.46), 0.058), ((0.285, 0.760, -1.15), 0.058)] if two else [((0.285, 0.752, -1.36), 0.082)]
         for at, size in spots:
             scroll(s, at, size)
@@ -499,7 +514,7 @@ def turbos(two):
             pipe(s, [np.array(at) + [0, 0, -size * 0.8], np.array(at) + [0.02, 0.01, -size * 1.4], (0.39, 0.745, at[2] - 0.19), (0.47, 0.690, -1.66)], size * 0.46, 'ALU', 40)
         pipe(s, [(0.27, 0.800, spots[0][0][2] + 0.02), (0.20, 0.832, -1.64), (0.0, 0.826, -1.70), (-0.20, 0.800, -1.72), (-0.34, 0.745, -1.70)], 0.026, 'ALU', 60)
         turnedz(s, [(0.004, -0.028), (0.024, -0.028), (0.026, 0.0), (0.024, 0.028), (0.004, 0.028)], (-0.02, 0.845, -1.70), 'CHROME', 24)  # blow-off valve
-        return s
+        return across(s, -0.072)
     for (at, size) in spots:
         scroll(s, at, size)
         hot = np.array(at) + [0, 0, 0.12 + size]
@@ -538,7 +553,7 @@ def covers(kind):
             block(s, (-0.028, 0.788, -1.545 + k * 0.068), (0.088, 0.797, -1.520 + k * 0.068), 'ALU', 0.003)
     for i in range(len(s.p)):
         s.p[i] = s.p[i] + MOVE
-    return s
+    return across(s, 0.043, 0.74)
 
 
 def rim(style, r_out, wide, side):
@@ -569,7 +584,7 @@ def rim(style, r_out, wide, side):
             for i in range(at, len(s.p)):
                 s.p[i], s.uv[i] = s.p[i][:, ::-1], s.uv[i][:, ::-1]
 
-    hub = {'ten': 0.058, 'mesh': 0.050, 'five': 0.066}[style] * w + (0.030 if E46 else 0.014 if GTR else 0)  # in front of the brake
+    hub = {'ten': 0.058, 'mesh': 0.050, 'five': 0.066}[style] * w + (0.030 if E46 else 0.014 if GTR else 0.045 if EVO else 0)  # in front of the brake
     turned([(hub - 0.050, 0.0755), (hub - 0.010, 0.0750), (hub - 0.003, 0.0725), (hub, 0.0680), (hub, 0.0400), (hub - 0.002, 0.0362), (hub - 0.008, 0.0345), (hub - 0.008, 0.0)], 'RIM')
     # cap with the emblem
     turned([(hub - 0.008, 0.0325), (hub - 0.003, 0.0322), (hub - 0.0015, 0.0305), (hub - 0.0015, 0.0)], 'GLOSS', 48)
@@ -578,6 +593,8 @@ def rim(style, r_out, wide, side):
     uv = np.c_[0.25 - 0.2495 * np.sin(a) * side, 0.25 - 0.2495 * np.cos(a)] * [1, 1]
     mid = np.broadcast_to([hub - 0.0008, 0, 0], (48, 3))
     s.add(np.stack([mid, ring[:-1], ring[1:]], 1), 'BADGE', np.stack([np.broadcast_to([0.25, 0.25], (48, 2)), uv[:-1], uv[1:]], 1))
+    if EVO or GTR:  # that print is the emblem of BMW
+        s.m[-1][:] = MAT['CHROME']
     p = s.p[-1]
     if np.cross(p[0, 1] - p[0, 0], p[0, 2] - p[0, 0])[0] < 0:
         s.p[-1], s.uv[-1] = p[:, ::-1], s.uv[-1][:, ::-1]
@@ -643,10 +660,11 @@ def rim(style, r_out, wide, side):
 
 
 def main():
-    global CAR, E46, GTR
+    global CAR, E46, GTR, EVO
     rays = int(sys.argv[1]) if len(sys.argv) > 1 else 128
     E46, GTR = 'm3' in sys.argv[2:], 'gtr' in sys.argv[2:]
-    CAR = os.path.join(CARS, 'bmw_m3_e46_2003' if E46 else 'nissan_skyline_gtr_r34_1999' if GTR else 'bmw_m4_competition_2022')
+    EVO = 'evo' in sys.argv[2:]
+    CAR = os.path.join(CARS, 'mitsubishi_lancer_evo_ix_2006' if EVO else 'bmw_m3_e46_2003' if E46 else 'nissan_skyline_gtr_r34_1999' if GTR else 'bmw_m4_competition_2022')
     MOVE[:] = (-0.030, 0.086, 0.010) if GTR else 0
     parts = read_car()
     body = Body(parts)
@@ -664,9 +682,9 @@ def main():
         bay = around[keep]
     records, vb, ib, nv, ni = [], [], [], 0, 0
     todo = [('splitter', splitter(body), None), ('skirts', skirts(body), None), ('lip', lip(body), None), ('wing', wing(body), None), ('diffuser', diffuser(body), None), ('canards', canards(body), None), ('cooler1', intercooler(1), None), ('cooler2', intercooler(2), None)]
-    if E46 or GTR:
+    if E46 or GTR or EVO:
         todo += [('super', supercharger(), None), ('turbo', turbos(False), None), ('turbos', turbos(True), None)] + [('swap%d' % k, covers(k), None) for k in range(1, 6)]
-    sizes = (('wheel_fl', 0.2715, 0.232, -1), ('wheel_fr', 0.2715, 0.232, 1), ('wheel_rl', 0.2715, 0.262, -1), ('wheel_rr', 0.2715, 0.262, 1)) if E46 else tuple((q, 0.2660, 0.250, 1 if q[-1] == 'r' else -1) for q in ('wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr')) if GTR else (('wheel_fl', 0.2625, 0.283, -1), ('wheel_fr', 0.2625, 0.283, 1), ('wheel_rl', 0.2745, 0.293, -1), ('wheel_rr', 0.2745, 0.293, 1))
+    sizes = (('wheel_fl', 0.2715, 0.232, -1), ('wheel_fr', 0.2715, 0.232, 1), ('wheel_rl', 0.2715, 0.262, -1), ('wheel_rr', 0.2715, 0.262, 1)) if E46 else tuple((q, 0.2660, 0.250, 1 if q[-1] == 'r' else -1) for q in ('wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr')) if GTR else tuple((q, 0.2540, 0.240, 1 if q[-1] == 'r' else -1) for q in ('wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr')) if EVO else (('wheel_fl', 0.2625, 0.283, -1), ('wheel_fr', 0.2625, 0.283, 1), ('wheel_rl', 0.2745, 0.293, -1), ('wheel_rr', 0.2745, 0.293, 1))
     for i, style in enumerate(('ten', 'mesh', 'five')):
         for w, r, wide, side in sizes:
             todo.append(('rim%d_%s' % (i + 1, w[6:]), rim(style, r, wide, side), w))

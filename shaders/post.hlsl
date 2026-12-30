@@ -147,6 +147,7 @@ float3 adapted(float3 c, float2 uv) {
     const float middle = log2(0.16);
     float away = middle - sum / weight; // stops below the middle
     float change = away > 0 ? 0.33 * away * (1 - 0.75 * fNight) : 0.13 * max(away, -2.7) + 0.62 * min(away + 2.7, 0); // very bright places keep their drawing
+    if (change < 0) change *= smoothstep(-4.5, -2.0, log2(max(luminance(c), 1e-5)) - sum / weight); // not the dark things around a lamp: that drew a black box around it
     return c * exp2(clamp(change, -1.2, 1.9));
 }
 

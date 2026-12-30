@@ -57,6 +57,7 @@ private:
     void radio(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info);
     void stereo(UiDraw& d, const ScreenInfo& info, float w, float dt); // the music: name, bars that dance
     float m_bar[24] = {}, m_peak[24] = {}, m_text = 0;
+    void gauges(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info); // of the Lancer
     void meters(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info); // of the Skyline
     Device* m_device = nullptr;
     float m_warm = 0; // of the cooling water, 0 cold .. 1

@@ -6,7 +6,7 @@
 namespace gcs {
 
 namespace {
-const char* const kStandIn[] = {"mercedes_c200_coupe_2017", "audi_tt_2008", "mercedes_c200_coupe_2017", "nissan_micra_2014"}; // what the mirrors and wet roads show for the detailed cars
+const char* const kStandIn[] = {"mercedes_c200_coupe_2017", "audi_tt_2008", "mercedes_c200_coupe_2017", "nissan_micra_2014", "mercedes_c200_coupe_2017"}; // what the mirrors and wet roads show for the detailed cars
 static_assert(std::size(kStandIn) >= size_t(CarCatalogue::kDetails));
 constexpr float kNear = 70;                                                    // m, from here on the others are solid
 

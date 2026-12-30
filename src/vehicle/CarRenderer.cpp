@@ -67,6 +67,18 @@ const std::vector<CarPaint>& carPaints(const std::string& car) { // colours as B
         {"Silica Breath Metallic", {0.470f, 0.440f, 0.380f}, 0.84f, {0.150f, 0.125f, 0.095f}, 0.36f},
     };
     if (car == CarCatalogue::kSkyline) return skyline;
+    static const std::vector<CarPaint> evo = { // as Mitsubishi calls them
+        {"Rally Red", {0.420f, 0.010f, 0.008f}, 0.0f, {0, 0, 0}, 0.40f},
+        {"Electric Blue Metallic", {0.006f, 0.052f, 0.300f}, 0.76f, {0.003f, 0.014f, 0.095f}, 0.36f},
+        {"Wicked White", {0.790f, 0.800f, 0.790f}, 0.0f, {0, 0, 0}, 0.40f},
+        {"Graphite Grey Metallic", {0.105f, 0.112f, 0.122f}, 0.82f, {0.030f, 0.034f, 0.040f}, 0.36f},
+        {"Apex Silver Metallic", {0.420f, 0.432f, 0.440f}, 0.86f, {0.130f, 0.138f, 0.148f}, 0.36f},
+        {"Tarmac Black Metallic", {0.008f, 0.008f, 0.010f}, 0.60f, {0.004f, 0.004f, 0.006f}, 0.36f},
+        {"Lightning Yellow", {0.760f, 0.520f, 0.010f}, 0.0f, {0, 0, 0}, 0.40f},
+        {"Orange Flame Metallic", {0.640f, 0.150f, 0.006f}, 0.66f, {0.240f, 0.032f, 0.002f}, 0.35f},
+        {"British Racing Green", {0.004f, 0.050f, 0.022f}, 0.62f, {0.001f, 0.010f, 0.006f}, 0.36f},
+    };
+    if (car == CarCatalogue::kEvo) return evo;
     static const std::vector<CarPaint> smart = { // four of the factory, then what the tuner mixes
         {"Phat Red", {0.400f, 0.009f, 0.012f}, 0.0f, {0, 0, 0}, 0.40f},
         {"Jack Black", {0.008f, 0.008f, 0.009f}, 0.0f, {0, 0, 0}, 0.40f},
@@ -107,6 +119,13 @@ const std::vector<CarLeather>& carLeathers(const std::string& car) {
         {"Blue", {0.020f, 0.046f, 0.150f}},
     };
     if (car == CarCatalogue::kSkyline) return skyline;
+    static const std::vector<CarLeather> evo = { // Recaro: cloth and Alcantara
+        {"Black", {0.020f, 0.0195f, 0.020f}},
+        {"Red", {0.230f, 0.010f, 0.012f}},
+        {"Blue", {0.018f, 0.050f, 0.170f}},
+        {"Grey", {0.085f, 0.086f, 0.090f}},
+    };
+    if (car == CarCatalogue::kEvo) return evo;
     static const std::vector<CarLeather> smart = {
         {"Black", {0.018f, 0.0175f, 0.018f}},
         {"Red", {0.260f, 0.012f, 0.014f}},
@@ -131,13 +150,13 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
     m_geometry = &geometry;
     m_model = AssetManager::model(folder + "car");
     for (const char* t : kTextures) m_textures.push_back(assets.texture(t));
-    static const char* const signs[] = {"car_symbols_a", "e46_symbols_a", "r34_symbols_a", "smart_symbols_a"};
+    static const char* const signs[] = {"car_symbols_a", "e46_symbols_a", "r34_symbols_a", "smart_symbols_a", "evo_symbols_a"};
     m_kind = std::max(CarCatalogue::detail(car), 0);
     m_textures.back() = assets.texture(signs[m_kind]); // its own signs
     m_signs2 = assets.texture("e46_symbols_a");
     static const char* const wheels[4] = {"wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"};
     for (const ModelPart& s : m_model.parts) m_pieces |= s.name == "door_l";
-    static const struct { const char* name; CarPiece piece; float most; } hinges[] = {{"@hinge_hood", CarPiece::Hood, 0.95f}, {"@hinge_trunk", CarPiece::Trunk, -1.15f}, {"@hinge_door_l", CarPiece::DoorLeft, -1.10f}, {"@hinge_door_r", CarPiece::DoorRight, 1.10f}};
+    static const struct { const char* name; CarPiece piece; float most; } hinges[] = {{"@hinge_hood", CarPiece::Hood, 0.95f}, {"@hinge_trunk", CarPiece::Trunk, -1.15f}, {"@hinge_door_l", CarPiece::DoorLeft, -1.10f}, {"@hinge_door_r", CarPiece::DoorRight, 1.10f}, {"@hinge_door_rl", CarPiece::RearDoorLeft, -1.15f}, {"@hinge_door_rr", CarPiece::RearDoorRight, 1.15f}};
     for (const ModelPart& s : m_model.parts) {
         if (s.name == "@hinge_hood_2") m_hinge2[int(CarPiece::Hood)] = {true, s.lo, {s.extra[0], s.extra[1], s.extra[2]}, -1.05f};
         if (s.name == "@hinge_trunk_2") m_hinge2[int(CarPiece::Trunk)] = {true, s.lo, {s.extra[0], s.extra[1], s.extra[2]}, 1.50f};
@@ -283,7 +302,7 @@ void CarRenderer::extras(const std::string& folder) { // parts that can be mount
 }
 
 void CarRenderer::named(const ModelPart& s) {
-    static const struct { const char* name; CarPiece piece; } pieces[] = {{"door_l", CarPiece::DoorLeft}, {"door_r", CarPiece::DoorRight}, {"hood", CarPiece::Hood}, {"trunk", CarPiece::Trunk}, {"bumper_f", CarPiece::FrontBumper}, {"bumper_r", CarPiece::RearBumper}, {"mirror_l", CarPiece::MirrorLeft}, {"mirror_r", CarPiece::MirrorRight}};
+    static const struct { const char* name; CarPiece piece; } pieces[] = {{"door_l", CarPiece::DoorLeft}, {"door_r", CarPiece::DoorRight}, {"door_rl", CarPiece::RearDoorLeft}, {"door_rr", CarPiece::RearDoorRight}, {"hood", CarPiece::Hood}, {"trunk", CarPiece::Trunk}, {"bumper_f", CarPiece::FrontBumper}, {"bumper_r", CarPiece::RearBumper}, {"mirror_l", CarPiece::MirrorLeft}, {"mirror_r", CarPiece::MirrorRight}};
     static const char* const wheels[4] = {"wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"};
     Part p;
     p.source = &s;
@@ -363,6 +382,8 @@ Mat4 CarRenderer::hanging(CarPiece piece, const CarOpen& open, bool second) cons
     case CarPiece::Trunk: return about(h.at, h.axis, std::min((m_kind == 3 ? saturate(std::max(open.trunk, open.hood) * 1.6f - 0.6f) : open.trunk) * h.most, m_broken ? -m_damage.trunk : 0.0f));
     case CarPiece::DoorLeft: return h.there && open.door[0] > 0 ? about(h.at, h.axis, open.door[0] * h.most) : Mat4();
     case CarPiece::DoorRight: return h.there && open.door[1] > 0 ? about(h.at, h.axis, open.door[1] * h.most) : Mat4();
+    case CarPiece::RearDoorLeft: return h.there && open.rear[0] > 0 ? about(h.at, h.axis, open.rear[0] * h.most) : Mat4();
+    case CarPiece::RearDoorRight: return h.there && open.rear[1] > 0 ? about(h.at, h.axis, open.rear[1] * h.most) : Mat4();
     case CarPiece::FrontBumper: return loose ? about(own ? Vec3{m_damage.leanFront * half.x * 0.85f, mid.y + half.y * 0.4f, mid.z} : Vec3{m_damage.leanFront * 0.75f, 0.55f, -1.95f}, {0, 0, 1}, m_damage.leanFront * 0.070f) * translation({0, 0, -0.025f}) : Mat4();
     case CarPiece::RearBumper: return loose ? about(own ? Vec3{m_damage.leanRear * half.x * 0.85f, mid.y + half.y * 0.4f, mid.z} : Vec3{m_damage.leanRear * 0.75f, 0.60f, 2.10f}, {0, 0, 1}, m_damage.leanRear * 0.080f) * translation({0, 0, 0.03f}) : Mat4();
     case CarPiece::MirrorLeft: return hanging(CarPiece::DoorLeft, open) * (loose ? about(own ? mid + Vec3{half.x, -half.y * 0.5f, 0} : Vec3{-0.885f, 0.90f, -0.42f}, {0, 0, 1}, 0.85f) : Mat4());
@@ -655,9 +676,9 @@ void CarRenderer::bind(const Part& p, const Mat4& world, const Mat4& previous) {
     static const Vec4 rims[9] = {{0.075f, 0.077f, 0.082f, 0.9f}, {0.008f, 0.008f, 0.009f, 0.0f}, {0.56f, 0.57f, 0.58f, 1}, {0.62f, 0.40f, 0.13f, 1}, {0.23f, 0.135f, 0.065f, 0.9f}, {0.72f, 0.73f, 0.73f, 0}, {0.86f, 0.87f, 0.88f, 1}, {0.76f, 0.075f, 0.28f, 0}, {0.23f, 0.72f, 0.015f, 0}};
     static const Vec2 rimCoat[9] = {{0.34f, 0.12f}, {0.20f, 0.05f}, {0.32f, 0.10f}, {0.30f, 0.09f}, {0.50f, 0.42f}, {0.42f, 0.07f}, {0.07f, 0.03f}, {0.40f, 0.05f}, {0.40f, 0.05f}}; // roughness below and on the clear coat
     static const Vec3 calipers[5] = {{0.010f, 0.045f, 0.24f}, {0.46f, 0.010f, 0.010f}, {0.75f, 0.46f, 0.010f}, {0.010f, 0.010f, 0.011f}, {0.50f, 0.30f, 0.075f}};
-    c.rim = rims[m_tuning[Tune::RimColour]];
+    c.rim = m_kind == 4 && !m_tuning[Tune::RimColour] ? Vec4{0.300f, 0.306f, 0.316f, 0.95f} : rims[m_tuning[Tune::RimColour]]; // the wheels of the Lancer are lighter from the factory
     c.rim2 = {rimCoat[m_tuning[Tune::RimColour]].x, rimCoat[m_tuning[Tune::RimColour]].y, coat[m_tuning[Tune::Finish]], tint[m_tuning[Tune::Tint]]};
-    static const Vec3 factoryCalipers[4] = {calipers[0], calipers[0], {0.50f, 0.30f, 0.075f}, {0.24f, 0.24f, 0.25f}}; // of this car: gold on the Skyline
+    static const Vec3 factoryCalipers[CarCatalogue::kDetails] = {calipers[0], calipers[0], {0.50f, 0.30f, 0.075f}, {0.24f, 0.24f, 0.25f}, calipers[1]}; // of this car: gold on the Skyline, red on the Lancer
     c.caliper = Vec4(m_tuning[Tune::Calipers] ? calipers[m_tuning[Tune::Calipers]] : factoryCalipers[m_kind], 0);
     c.tips = m_tuning[Tune::Tips] == 0 ? Vec4{0.16f, 0.155f, 0.15f, 0.24f} : (m_tuning[Tune::Tips] == 1 ? Vec4{0.018f, 0.018f, 0.019f, 0.16f} : Vec4{0, 0, 0, -0.20f}); // below 0: burnt titanium
     c.part[0] = p.kind == Kind::Wheel ? 1 : (p.kind == Kind::Steering ? 2 : (p.kind == Kind::Needle ? 3 : 0));

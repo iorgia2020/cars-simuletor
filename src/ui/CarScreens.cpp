@@ -95,6 +95,7 @@ void CarScreens::draw(UiDraw& d, const VehicleSystem& car, MapView& map, const S
     if (m_view == 2 || (m_view == 0 && info.car.starts_with("smart") && !info.song.empty())) stereo(d, info, info.car.starts_with("nissan_skyline") ? 975 : kMidW, 1.0f / 30);
     else if (!g) centre(d, car, map, info);
     else if (info.car.starts_with("nissan_skyline")) meters(d, car, map, info);
+    else if (info.car.starts_with("mitsubishi_lancer")) gauges(d, car, map, info);
     else radio(d, car, map, info);
     d.end(m_middle);
     for (Texture* t : {&m_dial, &m_middle}) m_device->transition(*t, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -472,6 +473,51 @@ void CarScreens::stereo(UiDraw& d, const ScreenInfo& info, float w, float dt) {
 }
 
 // The display on the dashboard of the Skyline GT-R: what turbochargers, oil, cooling water and the drive of the front wheels do. It uses the left 975 of the 1280 columns
+// Three round gauges below the radio: boost, oil, battery
+void CarScreens::gauges(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info) {
+    const float w = kMidW, h = kMidH;
+    const Colour black = Colour::hex(0x050506), white = Colour::hex(0xF4F2EE), red = Colour::hex(0xFF2A14), rim = Colour::hex(0x8E949C);
+    d.box(0, 0, w, h, black);
+    if (m_start <= 0) return;
+    if (m_view == 1) { // the way
+        const Vec3 f = rotate(car.pose().rotation, {0, 0, -1});
+        map.draw(d, 0, 0, w, h, car.pose().position, std::atan2(f.x, -f.z), 480, 22);
+        d.box(0, h - 76, w, 76, black.fade(0.85f));
+        d.text(Font::Strong, 40, 26, h - 58, map.street.empty() ? tr("Δρόμος χωρίς όνομα", "Unnamed road") : map.street, white);
+        d.text(Font::Strong, 40, w - 26, h - 58, clockText(info.hour), red, Align::Right);
+        return;
+    }
+    const VehiclePhysics& p = car.physics();
+    const bool on = p.engine().running();
+    const float oil = lerp(30, 95, m_warm) + 40 * car.heat, sweep = m_start < 1 ? smoothstep(0, 0.45f, m_start) * (1 - smoothstep(0.5f, 0.95f, m_start)) : 0;
+    struct Gauge { float x, from, to, value, warn; int steps, small; const char *name, *unit; float scale; };
+    const Gauge list[3] = {{216, -1, 2, m_boost, 1.6f, 3, 5, "BOOST", "x100 kPa", 1}, {640, 50, 150, oil, 130, 4, 5, "OIL TEMP", "°C", 1}, {1064, 8, 18, on ? 14.1f : 12.3f, 16, 5, 2, "VOLT", "V", 1}};
+    for (const Gauge& g : list) {
+        const float cy = 233, r = 186, a0 = radians(-128), a1 = radians(128);
+        auto at = [&](float v) { return lerp(a0, a1, saturate((v - g.from) / (g.to - g.from))); };
+        d.ring(g.x, cy, 216, 12, 0, radians(360), rim); // metal ring
+        d.ring(g.x, cy, 219, 3, 0, radians(360), white.fade(0.8f));
+        d.ring(g.x, cy, 204, 5, 0, radians(360), Colour::hex(0x202226));
+        d.ring(g.x, cy, r, 5, a0, a1, white.fade(0.75f));
+        d.ring(g.x, cy, r, 11, at(g.warn), a1, red);
+        for (int i = 0; i <= g.steps * g.small; i++) {
+            const bool big = i % g.small == 0;
+            const float v = g.from + (g.to - g.from) * float(i) / float(g.steps * g.small), a = at(v), x = std::sin(a), y = -std::cos(a), in = big ? 32.0f : 18.0f;
+            d.line(g.x + x * (r - in), cy + y * (r - in), g.x + x * r, cy + y * r, big ? 7.0f : 3.5f, v >= g.warn - 0.001f ? red : white);
+            if (big) d.text(Font::Strong, 40, g.x + x * (r - 62), cy + y * (r - 60) - 20, format("%.0f", double(v)), white, Align::Centre);
+        }
+        d.text(Font::Strong, 30, g.x, cy + 74, g.name, white, Align::Centre, 1);
+        d.text(Font::Strong, 24, g.x, cy + 108, g.unit, white.fade(0.7f), Align::Centre);
+        const float a = lerp(at(g.value), a1, sweep), x = std::sin(a), y = -std::cos(a);
+        d.line(g.x - x * 34, cy - y * 34, g.x + x * (r - 14), cy + y * (r - 14), 15, red.fade(0.25f));
+        d.line(g.x - x * 34, cy - y * 34, g.x + x * (r - 14), cy + y * (r - 14), 8, red);
+        d.disc(g.x, cy, 27, Colour::hex(0x15161A));
+        d.disc(g.x, cy, 20, Colour::hex(0x2A2C32));
+    }
+    d.text(Font::Strong, 34, 428, 20, clockText(info.hour), red, Align::Centre);
+    if (m_start < 0.45f) d.box(0, 0, w, h, black.fade(1 - m_start / 0.45f));
+}
+
 void CarScreens::meters(UiDraw& d, const VehicleSystem& car, MapView& map, const ScreenInfo& info) {
     const float w = 975, h = kMidH;
     d.box(0, 0, kMidW, h, Colour::hex(0x02050C));

@@ -19,7 +19,7 @@ cbuffer Car : register(b3) {
     float4 cLights;  // day light, low beam, high beam, brake
     float4 cLights2; // rear light, reverse, left indicator, right indicator
     float4 cCabin;   // colour of the light lines, strength of the instrument light
-    uint4 cPart;     // x: 0 body, 1 wheel, 2 steering wheel, 3 pointer of a dial; y: camera in the cabin; z: 0 BMW M4, 1 BMW M3 (E46), 2 Skyline GT-R, 3 Smart; w: 1 the car of another player
+    uint4 cPart;     // x: 0 body, 1 wheel, 2 steering wheel, 3 pointer of a dial; y: camera in the cabin; z: 0 BMW M4, 1 BMW M3 (E46), 2 Skyline GT-R, 3 Smart, 4 Lancer Evolution; w: 1 the car of another player
     float4 cWheel;   // blur by fast turning, glow of the hot disc
     uint4 cTex[4];
     float4 cRim;     // colour, metal
@@ -556,7 +556,7 @@ GlassOutput psGlass(CarPixel i) {
     float3 v = toEye / distance, g = normalize(i.normal);
     float gv = saturate(dot(g, v)) + 1e-3;
     float single = 0.04 + 0.96 * pow5(1 - gv), mirrored = 2 * single / (1 + single); // both faces of the sheet
-    float3 tint = m == M_WINDSCREEN ? float3(0.80, 0.87, 0.82) : (m == M_WINDOW ? float3(0.68, 0.75, 0.70) : (m == M_HEADGLASS ? 0.94 : float3(0.30, 0.07, 0.07)));
+    float3 tint = m == M_WINDSCREEN ? float3(0.80, 0.87, 0.82) : (m == M_WINDOW ? float3(0.68, 0.75, 0.70) : (m == M_HEADGLASS ? 0.94 : (cPart.z == 4 ? 0.90 : float3(0.30, 0.07, 0.07))));
     if (m == M_WINDOW) tint *= cRim2.w;
     float inside = sqrt(1 - sq(1 - gv * gv > 0 ? sqrt(1 - gv * gv) / 1.52 : 0)); // cosine in the glass
     float3 through = pow(tint, 1 / max(inside, 0.3) * 0.8) * (1 - mirrored);

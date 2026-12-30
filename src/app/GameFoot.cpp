@@ -14,7 +14,7 @@ CarPlaces Game::carPlaces() const {
     if (!other()) {
         c.eye = carNow().marker("eye");
         if (m_shown.id == CarCatalogue::kSmart) c.foot = {0.050f, -0.795f, -0.735f}; // it sits high, the pedals are further away
-        static const struct { float ahead, radius, tube; } rims[] = {{-0.020f, 0.170f, 0.0185f}, {0, 0.170f, 0.0168f}, {0, 0.1662f, 0.0145f}, {0, 0.1745f, 0.0155f}}; // measured on the models
+        static const struct { float ahead, radius, tube; } rims[] = {{-0.020f, 0.170f, 0.0185f}, {0, 0.170f, 0.0168f}, {0, 0.1662f, 0.0145f}, {0, 0.1745f, 0.0155f}, {0, 0.1800f, 0.0155f}}; // measured on the models
         const auto& rim = rims[std::max(CarCatalogue::detail(m_shown.id), 0)];
         c.rim.axis = normalize(carNow().markerDirection("steering_axis"));
         c.rim.centre = carNow().marker("steering_axis") + c.rim.axis * rim.ahead;
@@ -98,7 +98,7 @@ void Game::footChoices() {
         add((open ? tr("Κλείσε την ", "Close ") : tr("Άνοιξε την ", "Open ")) + name, "", [this, k, open] { m_foot.want.door[k] = open ? 0.0f : 1.0f; });
     };
     auto rearDoor = [&](int k) {
-        if (detailed || !m_world.carModels()[size_t(m_model)].rearDoors()) return;
+        if (detailed ? !opens(k ? CarPiece::RearDoorRight : CarPiece::RearDoorLeft) : !m_world.carModels()[size_t(m_model)].rearDoors()) return;
         const bool open = now.rear[k] > 0.5f;
         const std::string name = k ? tr("πίσω δεξιά πόρτα", "the rear right door") : tr("πίσω αριστερή πόρτα", "the rear left door");
         add((open ? tr("Κλείσε την ", "Close ") : tr("Άνοιξε την ", "Open ")) + name, "", [this, k, open] { m_foot.want.rear[k] = open ? 0.0f : 1.0f; });

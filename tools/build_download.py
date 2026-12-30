@@ -49,6 +49,25 @@ def half(b, side=4096, strip=False):
     return bytes(h) + b[128:off] + b[off + top:]
 
 
+def ordered(b, pieces):
+    """The bytes of the corners sorted: src/core/Files.cpp puts them back. pieces: (bytes in a row, length); corners as difference to the one before, with + 256 as they are"""
+    out, at = [b'GCSP' + struct.pack('<2I', len(b), len(pieces)) + b''.join(struct.pack('<2I', *q) for q in pieces)], 0
+    for row, length in pieces:
+        whole, row = row & 256, row & 255
+        a = np.frombuffer(b, 'u1', length, at)
+        if row == 4:
+            d = np.diff(np.frombuffer(b, '<u4', length // 4, at).astype(np.int64), prepend=0).astype(np.int32)
+            a = ((d << 1) ^ (d >> 31)).astype('<u4').view('u1')
+        elif row > 1:
+            a = a.reshape(-1, row).copy()
+            if not whole:
+                a[1:] ^= a[:-1].copy()
+        out.append(a.reshape(-1, row).T.tobytes() if row > 1 else a.tobytes())
+        at += length
+    assert at == len(b)
+    return b''.join(out)
+
+
 def packed(path):
     q = zstandard.ZstdCompressionParameters.from_level(19, window_log=26)
     b = bytearray(open(path, 'rb').read())
@@ -58,6 +77,10 @@ def packed(path):
         v = np.frombuffer(b, vertex, count, 20 + parts * 152)
         v['p'] = np.round(v['p'] * 16384) / 16384
         v['a'] = np.round(v['a'] * 8192) / 8192
+    pieces = []
+    if path.endswith('.gcm'):
+        _, _, parts, corners, sides = struct.unpack('<5I', b[:20])
+        pieces = [(1, 20 + parts * 152), (36, corners * 36), (4, sides * 4)]
     if os.path.basename(path) == 'people.bin':  # places to 1/8 mm
         vertex = np.dtype([('p', '<f4', 3), ('n', '<i2', 2), ('c', 'u1', 4), ('a', '<f4', 2), ('b', '<f4', 2)])
         bones, people = struct.unpack('<2I', b[8:16])
@@ -67,8 +90,13 @@ def packed(path):
             at += 52 + 11 * 12 + 60 * bones
             v = np.frombuffer(b, vertex, nv, at)
             v['p'], v['a'] = np.round(v['p'] * 8192) / 8192, np.round(v['a'] * 4096) / 4096
+            pieces += [(1, at - sum(n for _, n in pieces)), (36, nv * 36), (4, ni * 4)]
             at += nv * vertex.itemsize + ni * 4
-    return zstandard.ZstdCompressor(compression_params=q).compress(bytes(b))
+        pieces.append((1, len(b) - at))
+    b, ways = bytes(b), []  # what packs best depends on the model
+    for corners in (36, 36 + 256, 1):
+        ways.append(ordered(b, [(corners if row == 36 else row, n) for row, n in pieces]))
+    return min((zstandard.ZstdCompressor(compression_params=q).compress(w) for w in (b, *ways)), key=len)
 
 
 class Tight:

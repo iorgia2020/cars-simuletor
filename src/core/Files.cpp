@@ -1,5 +1,6 @@
 #include "core/Files.h"
 #include <windows.h>
+#include <cstring>
 #include <shlobj.h>
 #include <zstd.h>
 
@@ -74,6 +75,36 @@ static bool readPlain(const std::string& path, Bytes& out) {
     CloseHandle(f);
     return done == out.size();
 }
+// Models lie sorted in the download (tools/build_download.py, `ordered`): the first bytes of all corners, then all second bytes and so on, mostly as
+// the difference to the corner before. That packs to almost half the size. "GCSP", size, number of pieces; for each piece: bytes in a row (+ 256: no differences), length
+static bool putBack(Bytes& data) {
+    const auto word = [&](size_t at) { uint32_t v; std::memcpy(&v, data.data() + at, 4); return v; };
+    if (data.size() < 12 || word(0) != 0x50534347) return true;
+    const size_t size = word(4), pieces = word(8);
+    size_t from = 12 + pieces * 8, to = 0;
+    if (from + size != data.size()) return false;
+    Bytes out(size);
+    for (size_t k = 0; k < pieces; k++) {
+        const bool whole = word(12 + k * 8) & 256;
+        const size_t row = word(12 + k * 8) & 255, length = word(16 + k * 8);
+        if (!row || length > size - to || length % row || (row > 1 && row % 4)) return false;
+        const uint8_t* q = reinterpret_cast<const uint8_t*>(data.data()) + from;
+        uint8_t* o = reinterpret_cast<uint8_t*>(out.data()) + to;
+        const size_t rows = length / row;
+        if (row == 1) std::memcpy(o, q, length);
+        else
+            for (size_t c = 0; c < row; c++, q += rows)
+                for (size_t i = 0; i < rows; i++) o[i * row + c] = q[i];
+        if (row == 4) { // corners of the triangles: the way to the next one, its sign in the lowest bit
+            uint32_t last = 0, v;
+            for (size_t i = 0; i < rows; i++) std::memcpy(&v, o + i * 4, 4), last += (v >> 1) ^ (0u - (v & 1)), std::memcpy(o + i * 4, &last, 4);
+        } else if (row > 1 && !whole)
+            for (size_t i = row; i < length; i++) o[i] ^= o[i - row];
+        from += length, to += length;
+    }
+    data = std::move(out);
+    return to == size;
+}
 bool read(const std::string& path, Bytes& out) { // or the same file packed with zstd, as in the download: name.gcm.zst
     if (readPlain(path, out)) return true;
     Bytes packed;
@@ -81,7 +112,7 @@ bool read(const std::string& path, Bytes& out) { // or the same file packed with
     const unsigned long long size = ZSTD_getFrameContentSize(packed.data(), packed.size());
     if (size == ZSTD_CONTENTSIZE_ERROR || size == ZSTD_CONTENTSIZE_UNKNOWN || size > (1ull << 31)) return false;
     out.resize(size_t(size));
-    return ZSTD_decompress(out.data(), out.size(), packed.data(), packed.size()) == size;
+    return ZSTD_decompress(out.data(), out.size(), packed.data(), packed.size()) == size && putBack(out);
 }
 
 std::string readText(const std::string& path) {

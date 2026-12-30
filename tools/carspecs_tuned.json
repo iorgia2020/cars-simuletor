@@ -90,5 +90,9 @@
  "nissan_skyline_gtr_r34_1999": {
   "t100": 5.2,
   "drag": 0.7016
+ },
+ "mitsubishi_lancer_evo_ix_2006": {
+  "t100": 5.2,
+  "drag": 0.827
  }
 }
