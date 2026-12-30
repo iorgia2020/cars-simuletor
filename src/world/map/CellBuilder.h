@@ -177,6 +177,7 @@ struct Lat {
 inline float walk(const Edge& g, float lat) { return g.sides & (lat >= 0 ? 1 : 2) ? g.pave : 0; }
 // What lies between the two carriageways of a street: see Edge::median. Always to the left of the traffic
 inline int median(const Edge& g, float lat) { return (g.fl & F_ONEWAY) && g.cls != MOTORWAY && (lat < 0) != bool(g.fl & F_REVERSE) ? g.median : 0; }
+constexpr float kIsland = 6.5f; // m, islands up to this width are slabs with straight kerbs
 inline bool raised_median(const Edge& g, float lat) { return median(g, lat) == 3; } // the narrow ones are two kerbs, see median_kerbs
 inline int parking(const Edge& e) { return e.cls > RESID || e.fl & (F_ROUND | F_BRIDGE | F_TUNNEL | F_UNPAVED | F_LINK) ? 0 : e.park; } // kerbs with parked cars: 1 right, 2 left of the drawn direction
 

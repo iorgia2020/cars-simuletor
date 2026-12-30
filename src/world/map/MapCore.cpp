@@ -608,11 +608,18 @@ float Terrain::shore(double x, double z, float& w, float& level) const { // grou
     }
     canal(*this, x, z, h, w, false);
     bool sea = h < 1.6f;
+    // Beside a steep coast the measured heights, 32 m apart, are still high on the first metres of water. That is no lake: further out they fall to zero
+    if (!sea && w < 40 && h < 90)
+        for (int k = 0; k < 24 && !sea; k++) {
+            static const float far[3] = {45, 95, 170};
+            const double a = (k % 8) * .7853981634, u = x + std::cos(a) * far[k / 8], v = z + std::sin(a) * far[k / 8];
+            if (sdf(u, v) < std::min(w, 0.f) - 12 && dem(u, v) < 1.f) sea = true;
+        }
     level = sea ? 0.f : h;
     float t = sstep(0, 26, w);
-    if (w >= 127) return std::max(h, sea ? .5f : h);
-    float bed = w < 0 ? level - .12f + w * .075f : level + .02f + w * .055f;
-    return w <= 0 ? std::max(bed, level - 9.f) : mixf(bed, std::max(h, level + .4f), t);
+    if (w >= 127) return std::max(h, sea ? 1.25f : h);
+    float bed = w < 0 ? level - .12f + w * .075f : level + .02f + std::min(w * .085f, 1.3f); // the land rises at once, waves do not lie on it
+    return w <= 0 ? std::max(bed, level - 9.f) : mixf(bed, std::max(h, level + 1.25f), t);
 }
 
 // ---------------------------------------------------------------- roads

@@ -574,6 +574,8 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
         if (fine) {
             double wx = ox + x0 + (k % N) * (double)st, wz = oz + x0 + (k / N) * (double)st;
             float am = sstep(5, 24, dmin[k]) * sstep(2, 30, wsd[k]);
+            if (!cover.empty() && cover[k] >= 14) am = 0; // a square is laid even
+            else if (houses.distance(x0 + (k % N) * st, x0 + (k / N) * st, 14) < 14) am *= .25f; // between houses the ground was levelled
             if (am > 0) {
                 int c = T_.cls(wx, wz);
                 float a =
@@ -593,6 +595,30 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
             h = mixf(zr, env, sstep(.4f, sh, dmin[k]));
         }
         z[k] = h;
+    }
+    if (fine && !cover.empty()) { // squares and paved places: one calm slope from street to street
+        std::vector<double> sum((size_t)(N + 1) * (N + 1)), num(sum.size());
+        for (int pass = 0; pass < 2; pass++) {
+            for (int j = 0; j < N; j++) {
+                double a = 0, b = 0;
+                for (int i = 0; i < N; i++) {
+                    const int k = j * N + i;
+                    const bool on = cover[k] >= 14 || (ne[k] >= 0 && sd[k] < 0);
+                    a += on ? z[k] : 0, b += on;
+                    sum[(size_t)(j + 1) * (N + 1) + i + 1] = sum[(size_t)j * (N + 1) + i + 1] + a, num[(size_t)(j + 1) * (N + 1) + i + 1] = num[(size_t)j * (N + 1) + i + 1] + b;
+                }
+            }
+            std::vector<float> was = z;
+            for (int j = 0; j < N; j++)
+                for (int i = 0; i < N; i++) {
+                    const int k = j * N + i;
+                    if (cover[k] < 14 || (ne[k] >= 0 && sd[k] < .3f)) continue;
+                    const int R = 4, i0 = std::max(i - R, 0), i1 = std::min(i + R, N - 1) + 1, j0 = std::max(j - R, 0), j1 = std::min(j + R, N - 1) + 1;
+                    auto box = [&](const std::vector<double>& f) { return f[(size_t)j1 * (N + 1) + i1] - f[(size_t)j0 * (N + 1) + i1] - f[(size_t)j1 * (N + 1) + i0] + f[(size_t)j0 * (N + 1) + i0]; };
+                    const float mean = (float)(box(sum) / std::max(box(num), 1.));
+                    z[k] = mixf(was[k], mean, ne[k] >= 0 ? sstep(.3f, 4.f, sd[k]) : 1.f);
+                }
+        }
     }
     { // Slopes of rock. All of it looks at most eight points far, so that neighbouring squares agree
         auto far = [&](int k) { return dmin[k] > sh + .8f && wsd[k] > 2 && !(ne[k] >= 0 && sd[k] < 1) && !core->rocks.in(ox + x0 + (k % N) * (double)st, oz + x0 + (k / N) * (double)st, 1); };
@@ -707,21 +733,6 @@ void Lat::fill(const Core* core, int ox_, int oz_, int size, float step, int mar
             }
             for (size_t q = 0; q < js.size(); q++) z[js[q]] = t[q];
         }
-    }
-    if (fine) { // two carriageways of different height side by side: a strip of ground between them takes the step, not the lanes
-        std::vector<std::pair<int, float>> strip;
-        for (int j = 1; j + 1 < N; j++)
-            for (int i = 1; i + 1 < N; i++) {
-                const int k = j * N + i;
-                if (sd[k] > 0 || ne[k] < 0 || E[ne[k]].p.empty() || hole[k]) continue;
-                const Edge& e = E[ne[k]];
-                if (std::fabs(lat[k]) < std::min(e.hw * .55f, e.hw - 1.4f)) continue; // the middle of the road stays
-                float step = 0;
-                for (int o : {-1, 1, -N, N})
-                    if (sd[k + o] < 0 && !hole[k + o]) step = std::max(step, std::fabs(z[k + o] - z[k]));
-                if (step > .38f * st) strip.push_back({k, .45f});
-            }
-        for (const auto& [k, d] : strip) sd[k] = d;
     }
     for (auto& q : fz) {
         if (q.s > 1.0f && (sd[q.k] < 1.5f && z[q.k] - q.z < 4.5f)) continue; // a street beside the mouth
@@ -1496,14 +1507,23 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
         const Edge& e = E[ei];
         if (!ground_edge(e) || e.cls > RESID || e.p.size() < 2 || e.fl & (F_UNPAVED | F_ROUND) || e.len_ < 8) continue;
         if (e.x1 < -12 || e.z1 < -12 || e.x0 > c.size + 12 || e.z0 > c.size + 12) continue;
+        // Only beside the way down into a tunnel of a town: in the country a slope of earth is there
+        std::vector<V3> mouths;
+        for (const Edge& g : E)
+            if (g.fl & F_TUNNEL && g.cls <= RESID && !g.p.empty()) mouths.push_back(g.p.front()), mouths.push_back(g.p.back());
         const Line l = resample(e, 2);
+        auto down = [&](V3 p) {
+            for (const V3& v : mouths)
+                if (std::hypot(p.x - v.x, p.z - v.z) < (e.fl & F_URBAN ? 110 : 80) && p.y - v.y < 7 && p.y - v.y > -2) return true;
+            return false;
+        };
         for (int way : {-1, 1}) {
             std::vector<float> top(l.p.size(), NAN);
             for (size_t q = 0; q < l.p.size(); q++) {
                 const V3 n = l.n[q] * (float)way;
                 auto at = [&](float o) { return l.p[q] + n * o; };
                 const float hw = e.half(l.s[q]), y = l.p[q].y;
-                if (!inside(at(hw + 6.5f))) continue;
+                if (!inside(at(hw + 6.5f)) || !down(l.p[q])) continue;
                 auto height = [&](float o) { const V3 v = at(o); return L.bil(L.z, v.x, v.z); };
                 const float h0 = height(std::max(hw - 2.6f, hw * .3f)), h1 = height(hw + 2.7f), h2 = height(hw + 4.4f), h3 = height(hw + 6), up = h2 - y;
                 if (up < 1.4f || up > 8.5f || h0 - y > .35f * up || h1 - y < .4f * up || h3 - h2 > .7f || h3 - y < .5f * up) continue; // a slope, or no step
@@ -1533,6 +1553,19 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
             }
             for (size_t q = 1; q + 1 < top.size(); q++) // gaps of one piece
                 if (top[q] != top[q] && top[q - 1] == top[q - 1] && top[q + 1] == top[q + 1]) top[q] = (top[q - 1] + top[q + 1]) * .5f;
+            for (size_t q = 0; q < top.size();) { // short pieces are worse than none
+                size_t z = q;
+                while (z < top.size() && top[z] == top[z]) z++;
+                if (z > q && z - q < 5) std::fill(top.begin() + (ptrdiff_t)q, top.begin() + (ptrdiff_t)z, NAN);
+                q = std::max(z, q + 1);
+            }
+            { // the top is a calm line
+                for (int pass = 0; pass < 6; pass++) {
+                    const std::vector<float> was = top;
+                    for (size_t q = 1; q + 1 < top.size(); q++)
+                        if (was[q] == was[q] && was[q - 1] == was[q - 1] && was[q + 1] == was[q + 1]) top[q] = was[q] * .4f + (was[q - 1] + was[q + 1]) * .3f;
+                }
+            }
             for (size_t q = 1; q < top.size(); q++) {
                 if (top[q] != top[q] || top[q - 1] != top[q - 1]) continue;
                 const bool more = (q > 1 && top[q - 2] == top[q - 2]) || (q + 1 < top.size() && top[q + 1] == top[q + 1]);
@@ -1630,6 +1663,20 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
     }
 }
 
+// Is the island beside this carriageway too narrow for the grid of the ground? Then median_kerbs makes it
+static bool narrow_median(const std::vector<Edge>& E, int own, float x, float z) {
+    const Edge& e = E[(size_t)own];
+    const Near a = closest(e, x, z);
+    for (const Edge& o : E) {
+        if (&o == &e || !(o.fl & F_ONEWAY) || !o.median || o.fl & (F_BRIDGE | F_TUNNEL) || o.p.size() < 2) continue;
+        const float R = o.hw + kIsland;
+        if (x < o.x0 - R || x > o.x1 + R || z < o.z0 - R || z > o.z1 + R) continue;
+        const Near b = closest(o, x, z);
+        if (b.d - o.hw + a.d - e.hw < kIsland) return true;
+    }
+    return false;
+}
+
 void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& E, int lod) {
     int N = L.N, m = L.m, K = N - 2 * m;
     float st = L.st;
@@ -1640,7 +1687,7 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
         if (e < 0) return !L.cover.empty() && L.cover[k] >= 14 ? .13f : 0.f;
         const Edge& g = E[e];
         if (!L.cover.empty() && L.cover[k] >= 14 && L.cover[k] <= 16) return .13f;
-        if (L.sd[k] < 9 && median(g, L.lat[k])) return raised_median(g, L.lat[k]) ? .14f : 0.f;
+        if (L.sd[k] < 9 && median(g, L.lat[k])) return raised_median(g, L.lat[k]) && !narrow_median(E, e, (k % N - m) * st, (k / N - m) * st) ? .14f : 0.f;
         if (!L.cover.empty() && L.cover[k] >= 14) return .13f;
         float sw = walk(g, L.lat[k]);
         if (sw <= 0 || L.sd[k] < -1.5f) return sw > 0 ? .13f : 0.f;
@@ -2107,6 +2154,47 @@ void surface(Cell2& c, const Core* core, const Lat& L, const std::vector<Edge>& 
                 }
             }
         }
+    }
+    if (!kerbs.empty()) { // The grid of the ground makes little waves of a kerb that is not parallel to it, and of small islands: the line is drawn tight
+        struct Node {
+            V3 r, g, first;  // on the road, on the pavement; where it was
+            int before = -1, after = -1;
+        };
+        std::unordered_map<int, Node> line;
+        for (const Kerb& k : kerbs) {
+            Node &a = line[k.x], &b = line[k.y];
+            a.r = a.first = k.r0, a.g = k.g0, b.r = b.first = k.r1, b.g = k.g1;
+            a.after = k.y, b.before = k.x;
+        }
+        for (int pass = 0; pass < 16; pass++) {
+            const float much = pass & 1 ? -.52f : .5f; // there and back again: corners and small islands do not shrink
+            std::vector<std::pair<int, V3>> moves;
+            for (const auto& [id, n] : line) {
+                if (n.before < 0 || n.after < 0) continue; // the border of the square, or the end of a kerb
+                const V3 &a = line[n.before].r, &b = line[n.after].r;
+                V3 to = n.r + ((a + b) * .5f - n.r) * much;
+                const float dx = to.x - n.first.x, dz = to.z - n.first.z, d = std::hypot(dx, dz);
+                if (d > .75f) to.x = n.first.x + dx * .75f / d, to.z = n.first.z + dz * .75f / d;
+                moves.push_back({id, to});
+            }
+            for (const auto& [id, to] : moves) line[id].r.x = to.x, line[id].r.z = to.z;
+        }
+        std::unordered_map<int, std::vector<int>> copies;
+        for (const auto& [id, made] : split) copies[(int)(id >> 32)].push_back(made);
+        for (auto& [id, n] : line) {
+            const float dx = n.r.x - n.first.x, dz = n.r.z - n.first.z;
+            if (std::fabs(dx) + std::fabs(dz) < 1e-3f) continue;
+            const float up = clampf(L.bil(L.z, n.r.x, n.r.z) - L.bil(L.z, n.first.x, n.first.z), -.12f, .12f);
+            n.r.y += up, n.g = {n.r.x, n.g.y + up, n.r.z};
+            auto put = [](Mesh& m, int v, const V3& p) { m.v[(size_t)v * 3] = p.x, m.v[(size_t)v * 3 + 1] = p.y, m.v[(size_t)v * 3 + 2] = p.z; };
+            if (const int v = b.rc[id]; v >= 0) {
+                put(c.road, v, n.r);
+                if (const auto o = copies.find(v); o != copies.end())
+                    for (int w : o->second) put(c.road, w, n.r);
+            }
+            if (const int v = b.gc[id]; v >= 0) put(c.ground, v, n.g);
+        }
+        for (Kerb& k : kerbs) k.r0 = line[k.x].r, k.g0 = line[k.x].g, k.r1 = line[k.y].r, k.g1 = line[k.y].g;
     }
     { // kerbs and gutters: strips of one width along the border, round every bend
         std::unordered_map<int, int> from, to;

@@ -94,7 +94,7 @@ void median_kerbs(Cell2& c, const Lat& L, const std::vector<Edge>& E) { // the g
         return gap;
     };
     for (const Edge& e : E) {
-        if (!divided(e) || e.median == 3) continue;
+        if (!divided(e)) continue;
         const float side = e.fl & F_REVERSE ? 1.f : -1.f; // where the other carriageway is
         struct Point {
             V3 p;
@@ -128,7 +128,7 @@ void median_kerbs(Cell2& c, const Lat& L, const std::vector<Edge>& E) { // the g
             bool ok = q.near(edge.x, edge.z);
             float gap = 0;
             V3 p = edge;
-            if (ok) gap = between(edge, d * (e.fl & F_REVERSE ? -1.f : 1.f), e), ok = gap > .45f && gap < 4.2f;
+            if (ok) gap = between(edge, d * (e.fl & F_REVERSE ? -1.f : 1.f), e), ok = gap > .45f && gap < (e.median == 3 ? kIsland : 4.2f);
             if (ok) {
                 p = edge + right * (side * gap * .25f); // every carriageway makes its half of the island
                 ok = !crossed(p, d) && !(L.hole[(size_t)((int)std::floor(p.z / L.st + L.m + .5f) * L.N + (int)std::floor(p.x / L.st + L.m + .5f))] & 5);
