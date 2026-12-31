@@ -209,13 +209,39 @@ def starter():
 
 
 def pops():
-    k = 1
-    for number, begin, end in ((385935, 0.18, None), (446101, 0.0, None)):
-        x = high(load(number, begin, end), 40)
-        first = int(np.argmax(np.abs(x) > 0.1 * np.abs(x).max()))
-        x = x[max(first - 60, 0):][:int(0.45 * FS)]
-        save(f'pop_{k}', ends(louder(x, None), 0.0005, 0.12))
-        k += 1
+    """Single pops and bangs, cut out of recordings of cars that crackle when the driver lifts: pop_1 the softest .. the last one
+    the loudest. Every one is another explosion, so a volley never repeats itself"""
+    for old in OUT.glob('pop_*.wav'):
+        old.unlink()
+    found = []
+    n = 48
+    for number, most in ((457733, 0.30), (873008, 0.42)):
+        x = high(load(number), 35)
+        sharp = np.abs(high(x, 700))
+        e = sharp[:len(x) // n * n].reshape(-1, n).max(axis=1)
+        calm = median_filter(e, 201) + 1e-4
+        top = [i for i in range(20, len(e) - 20) if e[i] == e[i - 14:i + 15].max() and e[i] > 6 * calm[i] and e[i] > 0.05]
+        if number == 873008:
+            top = [i for i in top if 4.0 < i * n / FS < 5.6]
+        for k, i in enumerate(top):
+            first = i
+            while first > i - 8 and e[first - 1] > 0.12 * e[i]:
+                first -= 1
+            begin = first * n - 40
+            after = (top[k + 1] * n if k + 1 < len(top) else len(x)) - 260  # ends before the next one
+            length = min(after - begin, int(most * FS))
+            if length < 0.045 * FS:
+                continue
+            y = x[begin:begin + length]
+            clean = np.abs(x[max(begin - 480, 0):begin]).max() / np.abs(y).max()  # what was still ringing before it
+            if clean > 0.5:
+                continue
+            found.append((float(np.sqrt(np.sum(y[:2400] ** 2))), number, y))
+    found.sort(key=lambda q: q[0])
+    found = [found[round(k)] for k in np.linspace(0, len(found) - 1, min(len(found), 26))]
+    for k, (energy, number, y) in enumerate(found, 1):
+        save(f'pop_{k}', ends(louder(y, None), 0.0004, min(0.10, len(y) / FS * 0.5)))
+    print(len(found), 'pops', [round(len(q[2]) / FS, 2) for q in found])
 
 
 def menu():

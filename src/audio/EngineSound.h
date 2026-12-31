@@ -64,14 +64,21 @@ private:
     TurboSound m_turbo;
     float m_rpm = 0;
     float m_tickEnergy = 0;
-    Clip m_starter, m_pop[2];
-    Voice m_start, m_pops[12];
+    Clip m_starter;
+    std::shared_ptr<const std::vector<Clip>> m_pop; // recorded pops and bangs, from the softest to the hardest; shared by all engines
+    int m_lastPop[4] = {-1, -1, -1, -1};            // not the same one again
+    float m_untilPop = 0;                           // s until the next explosion
+    int m_volley = 0;                               // explosions that still follow close behind each other
+    float m_tail[3][6144] = {};                     // houses, walls and road throw the bang back
+    int m_tailAt = 0;
+    OnePole m_tailLow[3];
+    Voice m_start, m_pops[16];
     int m_nextPop = 0;
     bool m_wasCranking = false;
     float m_heat = 0;     // petrol that burns in the exhaust after the throttle was closed
     float m_hot = 0;      // the exhaust after some time under load, 0..1
     bool m_closed = false; // the throttle
-    void pop(float gain, float speed, float hz);
+    void pop(float gain, float speed, float hz, float hard = 0.5f); // hard: which of the recordings, 0 soft .. 1 hard
     int m_fire = 0;       // number of the explosion in the engine's own cycle
     float m_punch = 1, m_rough = 0;
     Filter m_body, m_chest, m_nasal, m_thin, m_clatter, m_belt;

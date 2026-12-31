@@ -21,6 +21,12 @@ struct DrivingSettings {
     bool keySelector = true;  // brake at standstill changes to reverse, throttle back to D
 };
 
+// Keys and gamepad: how far the steering wheel turns with the key held down, at this speed
+struct SteeringLimit {
+    float ease = 0.8f; // less when the front tyres slide: turned too far they only brake
+    float most(const VehiclePhysics& car, float dt);
+};
+
 class VehicleSystem {
 public:
     void init(WorldManager& map);
@@ -94,6 +100,7 @@ private:
     CarPose m_pose, m_old, m_new;
     CarLamps m_lampsNow;
     Collision m_hit;
+    SteeringLimit m_most;
     float m_rest = 0, m_steering = 0, m_throttle = 0, m_brake = 0, m_still = 0, m_blink = 0, m_dark = 0, m_turnedBack = 0;
     int m_lights = 0, m_indicator = 0;
     float m_fuelUsed = 0;

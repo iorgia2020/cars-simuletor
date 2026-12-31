@@ -104,6 +104,7 @@ public:
     float sideSpeed() const { return m_side; }        // m/s to the right
     Vec3 acceleration() const { return m_acceleration; } // felt in the car, m/s2: right, up (without gravity), backwards
     float yawRate() const { return m_yaw; }           // rad/s, positive to the right
+    float extraBrakes() const { return m_extraBrake[0] + m_extraBrake[1] + m_extraBrake[2] + m_extraBrake[3]; } // Nm, of the stability control
     float wheelHeight(int i) const;                   // centre of the wheel above the origin of the model
     float steeringTorque() const { return m_steeringTorque; } // Nm at the steering wheel, for force feedback, positive turns to the right
     bool absWorks() const { return m_absTime > 0; }

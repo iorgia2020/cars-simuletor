@@ -3,6 +3,7 @@
 #include "core/Files.h"
 #include "core/Log.h"
 #include "vehicle/VehiclePhysics.h"
+#include "vehicle/VehicleSystem.h"
 #include <chrono>
 #include <cstdlib>
 #include <functional>
@@ -238,6 +239,29 @@ int testPhysics() {
         log::info("bend: %.2f g with slip front %.2f rear %.2f", double(most), double(front), double(rear));
         simulated += b.time;
     }
+    // Full gas and the key for the right held down: what is left of the speed after 3 s of the bend, and how tight it is
+    for (const char* name : {"bmw_m4_competition_2022", "bmw_m3_e46_2003", "mitsubishi_lancer_evo_ix_2006", "nissan_skyline_gtr_r34_1999", "nissan_micra_2014", "mini_cooper_s_2021"})
+        for (float from : {60.0f, 100.0f, 150.0f}) {
+            Bench q(name);
+            VehiclePhysics& k = q.car;
+            q.fresh(from / 3.6f);
+            SteeringLimit limit;
+            float wheel = 0, use = 0, side = 0, drift = 0, cut = 0;
+            const auto way = [&](float to, float dt) { return approach(wheel, damp(wheel, to, 0.055f, dt), 9.0f / (1 + std::fabs(k.speed()) * 0.012f) * dt); };
+            q.run(4, [&] {
+                k.controls.throttle = 1;
+                k.controls.stability = Stability::Full;
+                const float most = limit.most(k, VehiclePhysics::kStep);
+                wheel = way(q.time < 1 ? 0 : most, VehiclePhysics::kStep);
+                k.controls.steering = wheel;
+                if (q.time < 1) return k.speed() * 3.6f < from + 3 ? true : (k.controls.throttle = 0.2f, true);
+                if (q.time > 2) use += std::max(k.wheel(0).use, k.wheel(1).use) / 2 * VehiclePhysics::kStep, side += k.acceleration().x / 9.81f / 2 * VehiclePhysics::kStep, cut += k.extraBrakes() / 2 * VehiclePhysics::kStep;
+                drift = std::max(drift, std::fabs(std::atan2(k.sideSpeed(), std::max(k.speed(), 1.0f))));
+                return true;
+            });
+            if (from == 100) b.check(std::string("bend with keys, speed after 3 s: ") + name, double(q.kmh()), name[0] == 'n' && name[7] == 'm' ? 92 : 104, 135, "km/h");
+            log::info("bend with keys: %s %.0f km/h -> %.0f, %.2f g, front tyres %.2f, drift %.1f degrees, brakes %.0f Nm", name, double(from), double(q.kmh()), double(side), double(use), double(degrees(drift)), double(cut));
+        }
     { // sudden steering at 100 km/h with DSC: must stay stable
         b.fresh(100 / 3.6f);
         float yaw = 0, drift = 0;
@@ -724,6 +748,7 @@ int testSound() {
             e.voice = c.v;
             const int before = EngineSound::popped;
             double rest = 0, pops = 0;
+            std::vector<int16_t> pcm; // to listen to them
             float last = 3000, loudest = 0;
             for (int i = 0; i < 48000 * 5; i += 48) {
                 const float t = float(i) / 48000, late = t - 2.5f, top = c.v.limit * 0.8f;
@@ -735,10 +760,13 @@ int testSound() {
                 if (c.programme == 0 && c.much && (i == 48000 * 3 || i == 48000 * 7 / 2)) e.bang(0.8f); // two flames
                 float exhaust[48] = {}, bay[48] = {}, crack[48] = {};
                 e.render(a, b, c.programme, exhaust, bay, 48, nullptr, crack);
+                if (std::getenv("GCS_VOICES"))
+                    for (int s = 0; s < 48; s++) pcm.push_back(int16_t(clamp((exhaust[s] + bay[s] * 0.4f + crack[s]) * 0.8f, -1, 1) * 32767));
                 if (late > 0.2f && late < 1.7f)
                     for (int s = 0; s < 48; s++) rest += sqr(double(exhaust[s])), pops += sqr(double(crack[s])), loudest = std::max(loudest, std::fabs(crack[s]));
             }
             const int count = EngineSound::popped - before;
+            if (const char* folder = std::getenv("GCS_VOICES")) files::writeSafely(std::string(folder) + "/pops " + c.name + ".raw", pcm.data(), pcm.size() * 2);
             const double over = 10 * std::log10((pops + 1e-9) / (rest + 1e-9));
             log::info("       %s: %d pops, %.1f dB against the engine, loudest sample %.2f", c.name, count, over, double(loudest));
             check((std::string("pops: ") + c.name).c_str(), c.much ? count >= 5 && loudest < 1.5f && (!c.v.pops || over > 6) : count == 0, count);

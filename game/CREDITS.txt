@@ -88,13 +88,14 @@ Recordings from freesound.org, cut, levelled and looped for this game:
   "BMW 114i E87 Foley Horn Short Inside Mono" by Soundholder, CC BY 3.0  https://freesound.org/s/425496/  (horn)
   "big metal side impact 2" by Halleck, CC BY 4.0  https://freesound.org/s/121622/  (collisions)
   "Collision 1" by JustInvoke, CC BY 3.0  https://freesound.org/s/446126/  (collisions)
-  "Backfire" by JustInvoke, CC BY 3.0  https://freesound.org/s/446101/  (exhaust)
+  "Audi R8 Idling Reving Backfire.wav" by Jonas_Jocys, CC BY 4.0  https://freesound.org/s/457733/  (pops of the exhaust)
+  "car pass by - afterfire crackle-tune crackle map anti-lag st" by klankbeeld, CC BY 4.0  https://freesound.org/s/873008/  (pops of the exhaust)
   "BMW 114i E87 Engine Start Idle Off" by Soundholder, CC BY 3.0  https://freesound.org/s/425493/  (starter)
   "inside car 50 km asphalt 190710 0056" by klankbeeld, CC BY 4.0  https://freesound.org/s/566284/  (road noise)
   "Cars Passing By Rainy Day Atmo" by equiloud, CC BY 4.0  https://freesound.org/s/334903/  (wet road)
   CC0 (public domain):
   71739 (audible-edge), 332059 (qubodup), 251662 (OBXJohn), 82366 (gynation), 489766 (nickronk123), 534023
-  (Fission9), 347854 (cognito perceptu), 242018 (Samulis), 545322 (The_Cri), 385935 (Pól), 438977 (Kinoton),
+  (Fission9), 347854 (cognito perceptu), 242018 (Samulis), 545322 (The_Cri), 438977 (Kinoton),
   162215 and 162222 (surrey_film), 573682 (The_Frisbee_of_Peace), 563294 (Cinetony), 521766 (gecop), 522222
   (Nox_Sound), 188050 (AntumDeluge)
 

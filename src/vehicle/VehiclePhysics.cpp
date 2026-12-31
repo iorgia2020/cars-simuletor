@@ -235,7 +235,7 @@ void VehiclePhysics::electronics(float dt) {
         for (int a = 0; a < 4; a += 2) { // the axle with the least grip for its share decides
             if (m_d.drive[a / 2] <= 0) continue;
             float both = 0;
-            for (int i = a; i < a + 2; i++) both += std::sqrt(std::max(sqr(m_wheel[i].grip) - sqr(m_wheel[i].forceY) * (mode == Stability::Full ? 1.0f : 0.4f), sqr(m_wheel[i].grip * 0.2f)));
+            for (int i = a; i < a + 2; i++) both += std::sqrt(std::max(sqr(m_wheel[i].grip) - sqr(m_wheel[i].forceY) * (mode == Stability::Full ? 1.0f : 0.4f), sqr(m_wheel[i].grip * (mode == Stability::Full ? 0.32f : 0.2f))));
             grip = std::min(grip, both / m_d.drive[a / 2]);
         }
         float wheels = m_traction * grip * radius * (1 - clamp((use - target - 0.10f) * 0.5f, 0, 0.8f));
@@ -274,7 +274,7 @@ void VehiclePhysics::electronics(float dt) {
         float wish = m_speed * steer / (m_d.wheelbase * (1 + sqr(m_speed / characteristic))), possible = 1.02f * kGravity * grip / m_speed;
         wish = clamp(wish, -possible, possible);
         float way = std::fabs(m_yaw) > 0.05f ? sign(m_yaw) : sign(wish), more = (m_yaw - wish) * way;
-        float drift = std::atan2(m_side, m_speed), allowance = mode == Stability::Full ? 0.075f : 0.26f, angle = mode == Stability::Full ? 0.085f : 0.27f;
+        float drift = std::atan2(m_side, m_speed), allowance = mode == Stability::Full ? 0.085f : 0.26f, angle = mode == Stability::Full ? 0.112f : 0.27f;
         float tooMuch = std::max(more - allowance, 0.0f) + (drift * way < 0 && std::fabs(drift) > angle ? (std::fabs(drift) - angle) * 1.6f : 0.0f);
         if (tooMuch > 0) { // the rear comes round: brake the outer front wheel, less throttle
             int outer = way > 0 ? 0 : 1;
@@ -282,10 +282,10 @@ void VehiclePhysics::electronics(float dt) {
             m_extraBrake[outer + 2] = std::max(m_extraBrake[outer + 2], std::min(tooMuch * 3000, 700.0f));
             m_allowed = std::min(m_allowed, std::max(1 - tooMuch * 7, 0.0f));
             m_stabilityTime = 0.2f;
-        } else if (mode == Stability::Full && -more > 0.10f && std::fabs(wish) > 0.12f) { // the front slides out: brake the inner rear wheel
+        } else if (mode == Stability::Full && -more > 0.14f && std::fabs(wish) > 0.12f) { // the front slides out: brake the inner rear wheel
             int inner = wish > 0 ? 3 : 2;
-            m_extraBrake[inner] = std::max(m_extraBrake[inner], std::min((-more - 0.10f) * 5000, 1100.0f));
-            if (m_wheel[0].use > 1.1f || m_wheel[1].use > 1.1f) m_allowed = std::min(m_allowed, std::max(1 - (-more - 0.10f) * 3, 0.25f));
+            m_extraBrake[inner] = std::max(m_extraBrake[inner], std::min((-more - 0.14f) * 4000, 700.0f));
+            if (m_wheel[0].use > 1.1f || m_wheel[1].use > 1.1f) m_allowed = std::min(m_allowed, std::max(1 - (-more - 0.14f) * 1.5f, 0.6f));
             m_stabilityTime = 0.2f;
         }
     }

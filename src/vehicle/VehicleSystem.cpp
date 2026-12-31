@@ -4,6 +4,16 @@
 
 namespace gcs {
 
+float SteeringLimit::most(const VehiclePhysics& car, float dt) {
+    const CarData& d = car.data();
+    const float v = car.speed();
+    // A good driver keeps the front tyres just below the point where they slide: there they hold best and cost the least speed
+    const float use = std::max(car.wheel(0).use, car.wheel(1).use), error = 1.12f - use;
+    ease = v > 6 ? clamp(ease + dt * (error > 0 ? std::min(error, 0.4f) * 2.0f : std::max(error, -0.8f) * 7.0f), 0.30f, 1) : approach(ease, 1, dt);
+    const float useful = (d.wheelbase * 9.81f * 1.0f / std::max(v * v, 1.0f) + 0.105f) * ease;
+    return std::min(d.steeringLock, useful * d.steeringRatio);
+}
+
 void VehicleSystem::init(WorldManager& map) {
     m_map = &map;
     m_world = std::make_unique<PhysicsWorld>();
@@ -200,8 +210,7 @@ void VehicleSystem::drive(const DriverInput& in, const DrivingSettings& settings
         m_steering = wanted;
     } else {
         // Not more than the front tyres can use at this speed
-        float useful = d.wheelbase * 9.81f * 1.0f / std::max(v * v, 1.0f) + 0.105f;
-        float most = std::min(d.steeringLock, useful * d.steeringRatio);
+        const float most = m_most.most(m_physics, dt);
         float value = in.digital ? in.steer : in.steer * (0.35f + 0.65f * std::fabs(in.steer));
         wanted = value * most;
         if (settings.steeringHelp && v > 5) { // steer into a slide

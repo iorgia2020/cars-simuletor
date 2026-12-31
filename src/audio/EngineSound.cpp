@@ -1,5 +1,6 @@
 #include "audio/EngineSound.h"
 #include "core/Files.h"
+#include <algorithm>
 #include <cstring>
 
 namespace gcs {
@@ -55,7 +56,11 @@ bool EngineSound::load(const std::string& folder, std::string& error) {
     }
     for (int k = 0; k < Kinds; k++)
         if (m_highest[k] == 0) return error = path + " is damaged", false;
-    return m_starter.load(folder + "starter.wav", error) && m_pop[0].load(folder + "pop_1.wav", error) && m_pop[1].load(folder + "pop_2.wav", error);
+    auto pops = std::make_shared<std::vector<Clip>>(26);
+    for (size_t k = 0; k < pops->size(); k++)
+        if (!(*pops)[k].load(folder + "pop_" + std::to_string(k + 1) + ".wav", error)) return false;
+    m_pop = pops;
+    return m_starter.load(folder + "starter.wav", error);
 }
 
 void EngineSound::reset() {
@@ -63,6 +68,9 @@ void EngineSound::reset() {
         for (Track& t : kind) t = Track();
     m_loud = m_heat = m_hot = m_blow = 0;
     m_closed = false;
+    m_untilPop = 0, m_volley = 0;
+    std::memset(m_tail, 0, sizeof m_tail);
+    for (OnePole& p : m_tailLow) p.z = 0;
     m_turbo.reset();
     m_wasCranking = false;
 }
@@ -125,25 +133,34 @@ void EngineSound::choose(Track& t, int kind, float rpm, int avoid) {
     t.held = 0;
 }
 
-void EngineSound::pop(float gain, float speed, float hz) {
+void EngineSound::pop(float gain, float speed, float hz, float hard) {
+    if (!m_pop) return;
     popped++;
+    const int count = int(m_pop->size());
+    int k = 0;
+    for (int tries = 0; tries < 6; tries++) {
+        k = std::clamp(int(float(count) * saturate(hard + m_random.white() * 0.22f)), 0, count - 1);
+        if (std::find(std::begin(m_lastPop), std::end(m_lastPop), k) == std::end(m_lastPop)) break;
+    }
+    m_lastPop[m_nextPop & 3] = k;
     Voice& v = m_pops[m_nextPop = (m_nextPop + 1) % int(std::size(m_pops))];
-    v.start(m_pop[m_random.next() & 1], speed);
+    v.start((*m_pop)[size_t(k)], speed);
     v.level(gain);
     v.dull(hz);
 }
 
-void EngineSound::bang(float strength) { // the blow of the flame, its deep push and a sharp edge
-    const float db = lerp(-5.0f, 0.5f, saturate(strength));
-    pop(fromDb(db + 2), m_random.range(0.40f, 0.50f), 480); // felt in the stomach
-    pop(fromDb(db), m_random.range(0.55f, 0.72f), 3800);
-    pop(fromDb(db - 3), m_random.range(0.85f, 1.15f), 12000);
+void EngineSound::bang(float strength) { // a flame: the hardest of the recordings, and its deep push
+    const float db = lerp(-3.0f, 2.0f, saturate(strength));
+    pop(fromDb(db), m_random.range(0.82f, 1.0f), 16000, 0.88f);
+    pop(fromDb(db - 1), m_random.range(0.42f, 0.52f), 420, 0.8f); // felt in the stomach
+    m_untilPop = std::max(m_untilPop, m_random.range(0.03f, 0.07f));
+    m_volley = std::max(m_volley, 2 + int(m_random.unit() * 4)); // what is left crackles behind it
 }
 
 void EngineSound::blowOff(float bar) { m_turbo.blowOff(bar, m_rpm, voice); }
 
 void EngineSound::shift(float load, float rpm, int programme) {
-    if (load > 0.55f && rpm > 3500 && programme > 0) pop(fromDb((programme == 2 ? -9.0f : -15.0f) + 1.5f * float(system)) * load, m_random.range(0.55f, 0.75f), 2600);
+    if (load > 0.55f && rpm > 3500 && programme > 0) pop(fromDb((programme == 2 ? -9.0f : -15.0f) + 1.5f * float(system)) * load, m_random.range(0.72f, 0.9f), 6000, 0.7f);
 }
 
 void EngineSound::render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n, float* air, float* cracks) {
@@ -299,15 +316,35 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     if (closed && !m_closed && rpm > 2600 - 300 * rich) m_heat = std::max(m_heat, std::min(m_hot * 1.6f, 1.0f) * saturate((rpm - 2200 + 400 * rich) / 3000)); // however slowly the pressure of the turbochargers falls
     m_closed = closed;
     if (b.pedal > 0.2f) m_heat = 0;
-    if ((programme > 0 || voice.pops) && !voice.diesel && m_heat > 0.02f && b.running && b.load < 0.35f) {
-        float often = ((programme == 2 ? 15.0f : (programme == 1 ? 6.0f : 0.0f)) + 8.0f * rich) * (1 + 0.5f * float(system)) * m_heat;
-        const float top = (programme == 2 ? -10.0f : (programme == 1 ? -14.5f : -16.5f)) + 4.2f * rich;
-        if (m_random.unit() < often * seconds) pop(fromDb(m_random.range(top - 14, top)), m_random.range(0.7f - 0.08f * rich, 1.35f), m_random.range(1800, 5200 + 1200 * rich));
+    m_untilPop = std::max(m_untilPop - seconds, -0.05f);
+    if ((programme > 0 || voice.pops) && !voice.diesel && m_heat > 0.02f && b.running && b.load < 0.35f && m_untilPop <= 0) {
+        // Volleys of explosions with pauses between them, each one when a cylinder pushes its petrol out. Most are small, a few are hard
+        const float often = ((programme == 2 ? 15.0f : (programme == 1 ? 6.0f : 0.0f)) + 8.0f * rich) * (1 + 0.5f * float(system)) * (0.35f + 0.65f * m_heat);
+        const float top = (programme == 2 ? -3.5f : (programme == 1 ? -8.5f : -11.0f)) + 3.2f * rich, luck = m_random.unit(), hard = luck * luck * luck; // seldom near 1
+        const float weight = clamp(std::sqrt(std::max(voice.litres, 0.5f) / 3.0f), 0.75f, 1.35f); // large engines bang deeper
+        if (m_untilPop > -0.04f || m_volley > 0) pop(fromDb(top - 12 * (1 - hard) * m_random.range(0.55f, 1.0f)), m_random.range(0.88f, 1.16f) / weight, lerp(5500, 17000, std::max(hard, 0.35f * rich)), 0.15f + 0.75f * hard + 0.06f * rich);
+        if (m_volley > 0) m_volley--;
+        else m_volley = 2 + int(m_random.unit() * (2.5f + 2.0f * rich));
+        const float turn = 120 / std::max(rpm, 600.0f) / float(fires); // s between two cylinders
+        const float gap = m_volley > 0 ? m_random.range(0.016f, 0.075f) : m_random.range(0.09f, 0.34f);
+        m_untilPop = std::max(std::round(gap * clamp(15.0f / often, 0.50f, 2.2f) / turn), 1.0f) * turn;
     }
+    if (m_heat <= 0.02f && m_volley > 0 && m_untilPop < -0.04f) m_volley = 0;
     float blow[64] = {};
     for (Voice& v : m_pops) v.add(blow, n);
-    for (int i = 0; i < n; i++) { // pressed together: twice as loud, the peaks hardly grow. The engine steps back for that moment
-        const float x = 1.05f * std::tanh(blow[i] * 1.25f);
+    static const int back[3] = {1789, 3433, 5779}; // samples: 6, 12 and 20 m there and back
+    for (OnePole& p : m_tailLow) p.set(1900);
+    for (int i = 0; i < n; i++) { // pressed together only at the very top: the sharp edge of an explosion is what makes it real
+        const float dry = blow[i];
+        float wall = 0;
+        for (int k = 0; k < 3; k++) {
+            float& cell = m_tail[k][(m_tailAt + 6144 - back[k]) % 6144];
+            const float q = m_tailLow[k].low(cell);
+            m_tail[k][m_tailAt] = dry + q * 0.42f;
+            wall += q * (k == 1 ? -0.15f : 0.15f);
+        }
+        m_tailAt = (m_tailAt + 1) % 6144;
+        const float raw = 1.25f * dry + wall, size = std::fabs(raw), x = size < 0.6f ? raw : std::copysign(0.6f + 0.55f * std::tanh((size - 0.6f) / 0.55f), raw);
         m_blow = std::max(m_blow * 0.9996f, std::min(std::fabs(x), 1.0f));
         exhaust[i] *= 1 - 0.45f * m_blow, bay[i] *= 1 - 0.30f * m_blow;
         (cracks ? cracks : exhaust)[i] += x;
