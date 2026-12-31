@@ -29,7 +29,7 @@ void TurboSound::render(const EngineState& a, const EngineState& b, const Engine
     // ---- the whistle: small wheels sing high, a large one deeper and louder. Two turbochargers never turn equally fast
     const int wheels = voice.big > 0 || voice.cylinders < 6 ? 1 : 2;
     const float top = voice.big > 0 ? 4300.0f : 6100.0f * std::pow(2.0f / clamp(voice.litres / float(wheels), 1.0f, 4.0f), 0.28f);
-    const float loud = fromDb(-24.5f + 6.0f * voice.big + (voice.openValve && voice.big <= 0 ? 3.0f : 0.0f)) * smoothstep(0.10f, 0.85f, speed) * (0.22f + 0.78f * std::max(m_load, boost * 0.6f)) / std::sqrt(float(wheels));
+    const float loud = fromDb(-24.5f + voice.whistle + 6.0f * voice.big + (voice.openValve && voice.big <= 0 ? 3.0f : 0.0f)) * smoothstep(0.10f, 0.85f, speed) * (0.22f + 0.78f * std::max(m_load, boost * 0.6f)) / std::sqrt(float(wheels));
     if (loud > 1e-5f)
         for (int w = 0; w < wheels; w++) {
             Wheel& q = m_wheel[w];

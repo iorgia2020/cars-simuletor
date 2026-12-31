@@ -678,7 +678,7 @@ int testSound() {
     }
     // The voices of different engines: as loud as the recording, without distortion, and really different
     struct Kind { const char* name; EngineVoice v; };
-    std::vector<Kind> kinds(10);
+    std::vector<Kind> kinds(15);
     kinds[0] = {"M4, recording", {}};
     kinds[1] = {"small, 4 cylinders", {4, 1.2f, 6600, 0, false, 0, 0, 0, false, 0, 11}};
     kinds[2] = {"2.0 turbo", {4, 2.0f, 6800, 0, false, 0, 1.4f, 0, false, 0, 57}};
@@ -689,6 +689,13 @@ int testSound() {
     kinds[7] = {"Smart, 3 cylinders with turbo", {3, 0.7f, 6200, 0, false, 0, 1.98f, 0, false, 0, 91}};
     kinds[8] = {"Skyline, six with two turbos", {6, 2.57f, 8200, 0.30f, false, 0, 1.46f, 0, false, 0, 7850, 1}};
     kinds[9] = {"motorcycle engine", {4, 1.34f, 10800, 0, false, 0, 0, 0, false, 0, 5862, 0.7f}};
+    kinds[10] = {"M4", {6, 2.99f, 7200, 1, false, 0, 1.7f}};
+    kinds[11] = {"E46 M3", {6, 3.25f, 8000, 0.7f, false, 0, 0}};
+    kinds[12] = {"Skyline GT-R", {6, 2.57f, 8200, 0.3f, false, 0, 1.46f}};
+    kinds[13] = {"Evo IX", {4, 2.0f, 7600, 0, false, 0, 1.5f}};
+    kinds[14] = {"Supra", {6, 3.0f, 7000, 0.35f, false, 0, 1.4f}};
+    const char* famous[5] = {"bmw_m4_competition_2022", "bmw_m3_e46_2003", "nissan_skyline_gtr_r34_1999", "mitsubishi_lancer_evo_ix_2006", "toyota_supra_a80_1997"};
+    for (int k = 0; k < 5; k++) ownVoice(kinds[size_t(10 + k)].v, famous[k]);
     std::vector<std::array<double, 10>> prints;
     double loudness = 0;
     for (const Kind& k : kinds) {

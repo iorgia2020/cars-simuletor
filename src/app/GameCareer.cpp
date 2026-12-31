@@ -48,9 +48,8 @@ void Game::mount(const CarOffer& o, const CarTuning& t) { // the car with its pa
     v.openValve = t[Tune::Charger] >= 2;
     v.pops = d.engine.pops;
     for (char c : o.id) v.seed = v.seed * 31 + uint32_t(c);
-    if (o.id == CarCatalogue::kSkyline) v.recorded = 0.30f, v.seed = 7850, v.howl = 1; // the hoarse howl of the RB26
-    if (o.id == CarCatalogue::kEvo) v.seed = 4663; // the deep, uneven beat of the 4G63
-    if (t[Tune::Swap]) v.seed = uint32_t(t[Tune::Swap]) * 977, v.recorded = cylinders == 6 ? 0.7f : 0.0f, v.howl = t[Tune::Swap] == 6 ? 0.7f : 0.0f;
+    if (!t[Tune::Swap]) ownVoice(v, o.id);
+    else v.seed = uint32_t(t[Tune::Swap]) * 977, v.recorded = cylinders == 6 ? 0.7f : 0.0f, v.howl = t[Tune::Swap] == 6 ? 0.7f : 0.0f, v.raw = 0.35f, v.rasp = 0.6f, v.grit = 0.4f;
 }
 
 void Game::showCar(const CarLook& look) {

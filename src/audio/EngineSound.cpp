@@ -5,6 +5,20 @@
 
 namespace gcs {
 
+void ownVoice(EngineVoice& v, const std::string& id) {
+    if (id == "bmw_m4_competition_2022") { // S58 with an open exhaust: deep, hard, with bangs at every gear
+        v.recorded = 0.85f, v.raw = 0.72f, v.pipe = 4.3f, v.rasp = 0.50f, v.grit = 0.35f, v.metal = 0.75f, v.metalHz = 640, v.pops = std::max(v.pops, 1), v.whistle = -1;
+    } else if (id == "bmw_m3_e46_2003") { // S54: no turbocharger, high and metallic up to 8000 rpm
+        v.recorded = 0.55f, v.raw = 0.62f, v.pipe = 3.6f, v.rasp = 1.0f, v.grit = 0.30f, v.beat = 0.10f, v.metal = 0.85f, v.metalHz = 1850, v.pops = std::max(v.pops, 1);
+    } else if (id == "nissan_skyline_gtr_r34_1999") { // RB26: hoarse howl, two whistling turbochargers
+        v.recorded = 0.30f, v.seed = 7850, v.howl = 0.8f, v.raw = 0.50f, v.pipe = 4.0f, v.rasp = 0.75f, v.grit = 0.45f, v.beat = 0.12f, v.metal = 0.45f, v.metalHz = 1050, v.whistle = 6;
+    } else if (id == "mitsubishi_lancer_evo_ix_2006") { // 4G63: deep, uneven and rough, bangs of the anti-lag
+        v.seed = 4663, v.raw = 0.86f, v.pipe = 4.4f, v.rasp = 0.40f, v.grit = 0.60f, v.beat = 0.55f, v.metal = 0.9f, v.metalHz = 390, v.pops = std::max(v.pops, 2), v.whistle = 0, v.antiLag = true;
+    } else if (id == "toyota_supra_a80_1997") { // 2JZ with anti-lag: full and smooth, then a volley of bangs
+        v.recorded = 0.35f, v.seed = 2997, v.howl = 0, v.raw = 0.90f, v.pipe = 4.8f, v.rasp = 0.25f, v.grit = 0.30f, v.beat = 0.08f, v.metal = 1.1f, v.metalHz = 300, v.pops = std::max(v.pops, 3), v.whistle = 0, v.antiLag = true;
+    }
+}
+
 constexpr float kLoudest = 0.18f; // effective value at full load and 7300 rpm; leaves room for the peaks
 
 bool EngineSound::load(const std::string& folder, std::string& error) {
@@ -70,6 +84,9 @@ void EngineSound::reset() {
     m_closed = false;
     m_untilPop = 0, m_volley = 0;
     std::memset(m_tail, 0, sizeof m_tail);
+    m_pipe.fill(0);
+    m_long = m_short = m_next = m_reach = 0, m_power = 1, m_wait = -1;
+    m_end.z = m_wind.z = 0;
     for (OnePole& p : m_tailLow) p.z = 0;
     m_turbo.reset();
     m_wasCranking = false;
@@ -163,6 +180,34 @@ void EngineSound::shift(float load, float rpm, int programme) {
     if (load > 0.55f && rpm > 3500 && programme > 0) pop(fromDb((programme == 2 ? -9.0f : -15.0f) + 1.5f * float(system)) * load, m_random.range(0.72f, 0.9f), 6000, 0.7f);
 }
 
+float EngineSound::pipe(float amount, float load) {
+    if (m_wait >= 0 && m_wait-- == 0) m_long += m_next, m_short += m_next;
+    const float slow = lerp(0.9930f, 0.9870f, load), fast = lerp(0.955f, 0.86f, load); // under load the valves let the pressure out at once
+    m_long *= slow, m_short *= fast;
+    const float push = m_long - m_short, gas = m_wind.low(m_random.white()) * voice.grit * push * 2.2f;
+    const int size = int(m_pipe.size());
+    const float along = clamp(voice.pipe * 2 / 520 * kSoundRate, 200.0f, float(size - 200)); // samples there and back in hot gas
+    auto at = [&](float back) {
+        float p = float(m_pipeAt) - back;
+        if (p < 0) p += float(size);
+        const int i = int(p);
+        const float t = p - float(i);
+        return m_pipe[size_t(i % size)] * (1 - t) + m_pipe[size_t((i + 1) % size)] * t;
+    };
+    const float back = m_end.low(at(along));
+    m_pipe[size_t(m_pipeAt)] = clamp(push + gas - 0.46f * back, -6.0f, 6.0f);
+    // High pressure runs faster than low pressure: on the way to the end the waves grow steep, as in a trumpet
+    const float half = along * 0.5f, reach = clamp(at(half), -2.5f, 2.5f);
+    m_reach += (reach - m_reach) * 0.5f;
+    float v = at(half - clamp(m_reach * voice.rasp * (4 + 15 * load), -45.0f, 45.0f));
+    m_pipeAt = (m_pipeAt + 1) % size;
+    v = m_deep.high(v); // no even pressure
+    const float edge = m_metalHigh.high(v);
+    v += edge * (1.3f * voice.rasp - 0.15f) + m_metal.pass(edge) * voice.metal * 2.4f;
+    m_power += (v * v - m_power) * 0.0004f;
+    return v / std::sqrt(m_power + 1e-4f) * amount;
+}
+
 void EngineSound::render(const EngineState& a, const EngineState& b, int programme, float* exhaust, float* bay, int n, float* air, float* cracks) {
     if (m_cycles.empty()) return;
     if (!std::isfinite(a.rpm + b.rpm + a.load + b.load + b.pedal + b.cold + a.air + b.air) || std::fabs(a.rpm) + std::fabs(b.rpm) > 60000) return reset(); // silence instead of a place outside of the recording
@@ -243,6 +288,11 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     const float clatter = (voice.diesel ? fromDb(3) * (1 - 0.35f * load) : fromDb(-36) * other) * (b.running ? 1.0f : 0.0f) * (1 + 0.9f * b.cold), voiceLoud = 1 / (1 + 0.28f * (bodyGain + chestGain) + 0.15f * nasalGain);
     const float uneven = (voice.cylinders >= 8 ? 1.0f : 0.75f) * std::max(other, 0.12f) * (1 - 0.45f * smoothstep(3500, 7000, rpm));
 
+    m_deep.set(34, 0.7f);
+    m_metalHigh.set(420, 0.6f);
+    m_metal.set(voice.metalHz * (0.92f + 0.16f * saturate(rpm / 8000)), 1.5f);
+    m_end.set(900), m_wind.set(5200);
+
     // ---- the engine itself
     float ticks = b.running ? fromDb(-31) * (1 - 0.8f * smoothstep(1500, 4500, rpm)) : 0;
     double phase = m_phase;
@@ -263,6 +313,11 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
             m_tickEnergy = m_random.range(0.5f, 1.0f); // an injector opens
             m_fire = (m_fire + 1) % fires;
             m_rough = m_random.white() * 0.07f * other;
+            if (voice.raw > 0) { // on the way through a manifold with pipes of different length; a closed throttle misses some explosions
+                static const float late[8] = {0, 0.8f, 0.25f, 1, 0.1f, 0.65f, 0.4f, 0.9f};
+                m_wait = int(late[m_fire] * voice.beat * 0.22f * 20 / std::max(speed, 300.0f) * kSoundRate);
+                m_next = (1 + (pattern[m_fire] - 1) * (0.4f + 1.6f * voice.beat)) * (1 + m_random.white() * lerp(0.34f, 0.07f, load));
+            }
         }
         m_punch += (1 + (pattern[m_fire] - 1) * uneven + m_rough - m_punch) * 0.012f;
         float v = 0, f = float(phase);
@@ -284,6 +339,7 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
         }
         v *= m_punch;
         if (other > 0.01f) v = m_thin.high(v + m_body.pass(v) * bodyGain + m_chest.pass(v) * chestGain + m_nasal.pass(v) * nasalGain) * voiceLoud;
+        if (voice.raw > 0) v = (v * std::sqrt(1 - voice.raw) + pipe(std::sqrt(voice.raw) * m_loud * kLoudest * 0.62f, load) * m_punch) * 1.08f;
         exhaust[s] += m_tone.low(v);
         if (clatter > 1e-4f) bay[s] += m_clatter.pass(m_random.white()) * m_tickEnergy * (voice.diesel ? 1.0f : m_tickEnergy) * clatter; // hard combustion of a diesel
         m_tickEnergy *= 0.985f;
@@ -311,7 +367,7 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
     const float rich = float(voice.pops);
     if (b.load > 0.45f && b.pedal > 0.3f && rpm > 2000) m_hot = std::min(m_hot + seconds * 2.2f, 1.0f);
     else m_hot = std::max(m_hot - seconds / 5, 0.0f);
-    m_heat = std::max(m_heat - seconds / (1.1f + 0.30f * rich), 0.0f);
+    m_heat = std::max(m_heat - seconds / ((1.1f + 0.30f * rich) * (voice.antiLag ? 1.5f : 1.0f)), 0.0f);
     const bool closed = b.pedal < 0.1f;
     if (closed && !m_closed && rpm > 2600 - 300 * rich) m_heat = std::max(m_heat, std::min(m_hot * 1.6f, 1.0f) * saturate((rpm - 2200 + 400 * rich) / 3000)); // however slowly the pressure of the turbochargers falls
     m_closed = closed;
@@ -326,7 +382,7 @@ void EngineSound::render(const EngineState& a, const EngineState& b, int program
         if (m_volley > 0) m_volley--;
         else m_volley = 2 + int(m_random.unit() * (2.5f + 2.0f * rich));
         const float turn = 120 / std::max(rpm, 600.0f) / float(fires); // s between two cylinders
-        const float gap = m_volley > 0 ? m_random.range(0.016f, 0.075f) : m_random.range(0.09f, 0.34f);
+        const float gap = m_volley > 0 ? m_random.range(0.016f, 0.075f) : m_random.range(0.09f, voice.antiLag ? 0.19f : 0.34f);
         m_untilPop = std::max(std::round(gap * clamp(15.0f / often, 0.50f, 2.2f) / turn), 1.0f) * turn;
     }
     if (m_heat <= 0.02f && m_volley > 0 && m_untilPop < -0.04f) m_volley = 0;

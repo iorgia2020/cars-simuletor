@@ -19,6 +19,15 @@ struct EngineVoice { // what makes one engine sound different from another one
     int pops = 0;        // how much petrol gets into the exhaust: 0 .. 3
     uint32_t seed = 0;
     float howl = 0;      // hoarse and bright: the six of the Skyline, the engine of a motorcycle
+    // The exhaust as a calculated pipe: explosions run through it, are thrown back at its end and grow steep on their way
+    float raw = 0;       // how much of it is heard, 0 .. 1
+    float pipe = 4;      // m from the engine to the end
+    float rasp = 0;      // metallic: how steep the waves become
+    float grit = 0;      // rushing gas in every explosion
+    float beat = 0;      // manifold with pipes of different length: the explosions arrive unevenly
+    float metal = 0, metalHz = 1500; // ringing of thin pipes
+    float whistle = 0;   // dB more of the turbochargers
+    bool antiLag = false; // petrol burns in the turbocharger while the throttle is closed: it keeps banging
 };
 
 struct AudioScene {

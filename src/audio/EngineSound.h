@@ -5,10 +5,13 @@
 #include "audio/AudioScene.h"
 #include "audio/Clip.h"
 #include "audio/TurboSound.h"
+#include <array>
 #include <atomic>
 #include <memory>
 
 namespace gcs {
+
+void ownVoice(EngineVoice& v, const std::string& id); // the sound a certain car is known for; other cars stay as they are
 
 struct EngineState { // of one moment
     float rpm = 0, load = 0, pedal = 0;
@@ -83,6 +86,12 @@ private:
     float m_punch = 1, m_rough = 0;
     Filter m_body, m_chest, m_nasal, m_thin, m_clatter, m_belt;
     double m_lobes = 0;
+    float pipe(float amount, float load); // one sample of the calculated exhaust, about as loud as the recording
+    std::array<float, 4096> m_pipe{};
+    int m_pipeAt = 0, m_wait = -1;
+    float m_long = 0, m_short = 0, m_next = 0, m_power = 1, m_reach = 0;
+    OnePole m_end, m_wind;
+    Filter m_metal, m_metalHigh, m_deep;
     float m_blow = 0; // loudness of the pops now: the engine steps back behind them
 };
 
