@@ -109,6 +109,16 @@ bool GarageSystem::gift(const std::string& id, int paint, float condition) {
     m_owned.push_back({id, paint, 0, o.usedKilometres(), o.usedKilometres(), 0, condition < 0.9f ? 0.12f : 1.0f, clamp(condition, 0.05f, 1)});
     return true;
 }
+void GarageSystem::lend(const std::string& id, int paint) {
+    if (m_cars->has(id)) m_trial = OwnedCar{id, paint, 0, 640, 640, 0, 0.8f, 1};
+}
+double GarageSystem::giveBack(const std::string& title) {
+    if (!m_trial) return 0;
+    const double fee = career() ? std::min({std::ceil(repairPrice(*m_trial)), kExcess, std::max(std::floor(m_money), 0.0)}) : 0;
+    m_trial.reset();
+    if (fee > 0) pay(fee, tr("Ζημιά σε test drive: ", "Damage on a test drive: ") + title);
+    return fee;
+}
 double GarageSystem::value(const OwnedCar& c) const {
     const CarOffer& o = m_cars->get(c.id);
     double driven = std::max(c.kilometres - c.bought, 0.0);
@@ -294,6 +304,7 @@ void GarageSystem::load(const Ini& f) {
     m_bookings.clear();
     m_challenges.clear();
     m_active = m_date = 0;
+    m_trial.reset();
     if (m_mode != Mode::None) {
         auto real = [&](const std::string& s, const char* n, double otherwise) { return f.has(s, n) ? std::strtod(f.text(s, n).c_str(), nullptr) : otherwise; };
         m_money = std::clamp(real("garage", "money", 0), 0.0, 1e9);

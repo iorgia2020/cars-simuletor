@@ -93,6 +93,15 @@ private:
     void order(int kind);
     void workshopJob(float dt);
     void finishJob();
+    void takeActive();
+    // GameTrial.cpp: test drive
+    bool startTrial(const std::string& id, int paint);
+    void trialStep(float dt);
+    void endTrial(bool home);
+    TestDrive m_trial;
+    DVec3 m_home, m_trialLast; // where the own car waits
+    float m_homeHeading = 0;
+    const gr::Venue* m_trialVenue = nullptr; // the dealer; none: begun from the menu
     void bought();
     void findPumps();
     double litrePrice() const;

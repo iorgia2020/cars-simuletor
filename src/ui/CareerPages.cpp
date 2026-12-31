@@ -137,6 +137,7 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
             look.paint = m_paint;
             bool enough = g.can(o.price);
             if (m_menu.button(showOpen ? tr("Κλείσε πόρτες, καπό και πορτμπαγκάζ", "Close doors, hood and boot") : tr("Άνοιξε πόρτες, καπό και πορτμπαγκάζ", "Open doors, hood and boot"), " ")) showOpen = !showOpen;
+            if (c.shop == 1) tryButton(c, o, m_paint);
             if (g.career()) m_menu.note(tr("Τιμή ", "Price ") + euro(o.price) + "   ·   " + (enough ? tr("θα σου μείνουν ", "you will have left ") + euro(g.money() - o.price) : tr("σου λείπουν ", "you need another ") + euro(o.price - g.money())) +
                         "   ·   " + tr("ο μετρητής γράφει ", "the clock shows ") + kilometres(o.usedKilometres()));
             if (enough) {
@@ -157,6 +158,40 @@ void UIManager::careerPage(UiContext& c, float x, float y, float w, float bottom
                 m_menu.note(tr("Μάζεψε χρήματα με δουλειές και αγώνες, ή πούλησε ένα αυτοκίνητο στο Γκαράζ.", "Earn money with work and races, or sell a car in the garage."));
             }
             if (m_menu.button(tr("Πίσω", "Back"), " ")) m_next = Page::None;
+            carPanel(o, &g.catalogue().get(g.active().id));
+            break;
+        }
+        case Page::TryOut: { // a car of the collection that the player does not have
+            const CarOffer& o = list[size_t(std::clamp(m_offer, 0, int(list.size()) - 1))];
+            title(o.title);
+            m_menu.area(x, y, w, bottom);
+            paintRow(o.id, m_paint);
+            look = {o.id, m_paint, 0, {}, {}};
+            tryButton(c, o, m_paint);
+            m_menu.note(tr("Τιμή ", "Price ") + euro(o.price) + "   ·   " + tr("το αγοράζεις στην αντιπροσωπεία", "you buy it at the car dealer"));
+            if (m_menu.button(tr("GPS στην κοντινότερη αντιπροσωπεία", "GPS to the nearest car dealer"), " ")) send(Event::ToDealer);
+            if (m_menu.button(tr("Πίσω", "Back"), " ")) m_next = Page::None;
+            carPanel(o, &g.catalogue().get(g.active().id));
+            break;
+        }
+        case Page::TrialDone: {
+            const CarOffer& o = g.catalogue().get(trial.id);
+            title(tr("Πώς σου φάνηκε;", "How was it?"));
+            m_menu.area(x, y, w, bottom);
+            look = {o.id, trial.paint, 0, {}, {}};
+            const bool mine = !g.career() || g.owns(o.id);
+            if (c.shop == 1) {
+                if (m_menu.button(mine ? tr("Πίσω στο αυτοκίνητο", "Back to the car") : tr("Θέλω να το αγοράσω", "I want to buy it"), mine ? " " : euro(o.price))) m_next = Page::None;
+                if (m_menu.button(tr("Δες άλλα αυτοκίνητα", "See other cars"), " ")) m_path.clear(), m_page = m_next = Page::Dealer;
+                else if (m_menu.button(tr("Φεύγω", "I am leaving"), " ")) send(Event::Resume);
+            } else {
+                if (m_menu.button(tr("Συνέχεια με το δικό μου", "Go on with my own"), " ")) send(Event::Resume);
+                if (!mine && m_menu.button(tr("GPS στην κοντινότερη αντιπροσωπεία", "GPS to the nearest car dealer"), euro(o.price))) send(Event::ToDealer);
+            }
+            m_menu.note(tr("Το οδήγησες ", "You drove it for ") + number(trial.metres / 1000, 1) + " km   ·   " + tr("τελική ", "top speed ") + format("%.0f km/h", double(trial.top)) + "   ·   0 – 100 km/h: " +
+                        (trial.best > 0 ? number(trial.best, 1) + " s" : tr("δεν το δοκίμασες", "not tried")));
+            if (trial.fee > 0) m_menu.note(tr("Για τη ζημιά πλήρωσες ", "For the damage you paid ") + euro(trial.fee));
+            else if (g.career()) m_menu.note(tr("Το έφερες πίσω χωρίς χρέωση.", "You brought it back without a charge."));
             carPanel(o, &g.catalogue().get(g.active().id));
             break;
         }
@@ -453,6 +488,20 @@ void UIManager::work(UiContext& c, float dt) {
         if (m.phase() == Phase::Countdown) m_draw.digits(Font::Title, 200 * s, m_w / 2, m_h * 0.30f, std::to_string(std::clamp(int(std::ceil(m.countdown())), 1, 3)), kWhite, Align::Centre);
         if (m.phase() == Phase::Race && m.time() < 1.2f) m_draw.text(Font::Title, 170 * s, m_w / 2, m_h * 0.30f, tr("ΠΑΜΕ!", "GO!"), kGreen.fade(saturate((1.2f - m.time()) * 2)), Align::Centre);
     }
+    if (c.trial && !m.active()) { // test drive: which car, what it can do, the time that is left
+        const TestDrive& t = *c.trial;
+        const std::string head = "TEST DRIVE  ·  " + c.garage.catalogue().get(t.id).title;
+        const std::string line = tr("τελική ", "top speed ") + format("%.0f km/h   ·   0 – 100: ", double(t.top)) + (t.best > 0 ? number(t.best, 1) + " s" : "–") + "   ·   " + (c.trialShop ? tr("σταμάτα στην αντιπροσωπεία για επιστροφή", "stop at the dealer to give it back") : tr("Esc για τέλος", "Esc to end it"));
+        const float w = std::max({m_draw.width(Font::Head, 34 * s, head) + 210 * s, m_draw.width(Font::Text, 20 * s, line) + 60 * s, 420 * s}), x = m_w / 2 - w / 2;
+        const Colour k = t.left < 30 ? kRed : (t.left < 75 ? kAmber : kWhite);
+        m_draw.box(x, y, w, 104 * s, kPanel, 12 * s);
+        m_draw.box(x, y, 6 * s, 104 * s, kAccent, 3 * s);
+        m_draw.text(Font::Head, 34 * s, x + 28 * s, y + 20 * s, head, kWhite);
+        m_draw.text(Font::Text, 20 * s, x + 28 * s, y + 62 * s, line, kSoft);
+        m_draw.digits(Font::Head, 34 * s, x + w - 26 * s, y + 20 * s, clockText(std::max(t.left, 0.0f)), k, Align::Right);
+        m_draw.box(x + 28 * s, y + 91 * s, w - 56 * s, 5 * s, Colour{1, 1, 1, 0.15f}, 2.5f * s);
+        m_draw.box(x + 28 * s, y + 91 * s, std::max((w - 56 * s) * saturate(t.left / 300), 5 * s), 5 * s, t.left < 75 ? k : kAccent, 2.5f * s);
+    }
     // The next turn and the way that is left
     if (n.active()) {
         float x = 40 * s, w = 330 * s, h = 84 * s, top = m_h - 214 * s - 44 * s - h - 12 * s;
@@ -518,6 +567,21 @@ void UIManager::work(UiContext& c, float dt) {
         m_draw.text(Font::Text, 24 * s, m_w / 2, top + 92 * s, m_result.text, kSoft.fade(a), Align::Centre);
         if (c.garage.career() && m_result.money > 0) m_draw.text(Font::Head, 44 * s, m_w / 2, top + 130 * s, "+" + euro(m_result.money), kGreen.fade(a), Align::Centre);
     }
+}
+
+void UIManager::tryButton(UiContext& c, const CarOffer& o, int paint) {
+    if (c.missions.active() || c.story.playing || c.trial) return m_menu.note(tr("Test drive: μόλις τελειώσεις αυτό που κάνεις τώρα.", "Test drive: as soon as you have finished what you are doing now."));
+    if (m_menu.button("Test drive", tr("5 λεπτά, δωρεάν", "5 minutes, free"))) tryId = o.id, tryPaint = paint, send(Event::TryOut);
+}
+
+void UIManager::trialOver(const CarCatalogue& cars, const TestDrive& t) {
+    const bool shop = m_page == Page::Buy;
+    trial = t;
+    for (size_t i = 0; i < cars.all().size(); i++)
+        if (cars.all()[i].id == t.id) m_offer = int(i), m_paint = t.paint;
+    m_path.clear();
+    if (shop) m_path = {Page::Dealer, Page::Buy};
+    m_page = m_next = Page::TrialDone;
 }
 
 void UIManager::shopOffer(const CarCatalogue& cars, const std::string& id) {

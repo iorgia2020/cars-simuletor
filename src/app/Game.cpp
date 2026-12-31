@@ -207,6 +207,7 @@ void Game::save() {
         m_progress.x = p.x;
         m_progress.z = p.z;
         m_progress.heading = std::atan2(f.x, -f.z);
+        if (m_trial.on) m_progress.x = m_home.x, m_progress.z = m_home.z, m_progress.heading = m_homeHeading; // the own car waits there
     }
     if (m_online.on()) { // the clock of the room is not saved
         Progress own = m_progress;
@@ -312,6 +313,7 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
                 break;
             case Event::Place: {
                 const StartPlace& p = startPlaces()[size_t(m_ui.place)];
+                endTrial(false);
                 m_missions.cancel(m_navigation);
                 m_navigation.stop();
                 go(p.x, p.z, p.heading, true);
@@ -321,6 +323,7 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
                 break;
             }
             case Event::MainMenu:
+                endTrial(false);
                 save();
                 enter(State::Menu);
                 break;
@@ -349,6 +352,8 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
                 break;
             case Event::Saved: save(); break;
             case Event::Bought: bought(); break;
+            case Event::TryOut: startTrial(m_ui.tryId, m_ui.tryPaint); break;
+            case Event::TryEnd: endTrial(true); break;
             case Event::RepairHere: order(1); break;
             case Event::TyresHere: order(1); break; // the car goes on the lift as well
             case Event::ToDealer:
@@ -371,12 +376,20 @@ void Game::menuEvents() { // after the frame, because some of them draw their ow
             }
             case Event::Look: m_missions.look(m_vehicle.pose().position, m_garage.worth()); break;
             case Event::Job:
+                if (m_trial.on) {
+                    m_ui.message(tr("Πρώτα δώσε πίσω το αυτοκίνητο του test drive", "First give back the car of the test drive"), 4);
+                    break;
+                }
                 if (const auto& all = m_missions.offers(); size_t(m_ui.place) < all.size() && all[size_t(m_ui.place)].stake) m_garage.pay(all[size_t(m_ui.place)].stake, tr("Στοίχημα", "Bet"));
                 m_missions.accept(size_t(m_ui.place), m_navigation);
                 enter(State::Driving);
                 m_firstDrive = false;
                 break;
             case Event::Legend:
+                if (m_trial.on) {
+                    m_ui.message(tr("Πρώτα δώσε πίσω το αυτοκίνητο του test drive", "First give back the car of the test drive"), 4);
+                    break;
+                }
                 m_missions.challenge(m_ui.place, m_vehicle.pose().position, m_log.beaten(m_ui.place) ? 0.25f : 1.0f);
                 enter(State::Driving);
                 m_ui.message(tr("Ψάχνω δρόμο για την κόντρα…", "Looking for a road for the race…"), 3);
@@ -1019,6 +1032,7 @@ void Game::frame() {
         c.shown = m_shown;
         c.m4 = !other();
         c.shop = m_shopKind;
+        c.trial = m_trial.on ? &m_trial : nullptr, c.trialShop = m_trialVenue != nullptr;
         if (m_shopKind && m_venue) c.shopName = m_venue->name;
         c.camera = &m_input.camera;
         c.station = m_station;
@@ -1310,6 +1324,14 @@ void Game::registerCommands() {
         openShop(a.empty() ? "" : a[0]);
         m_showUi = true;
         m_ui.black(0);
+    });
+    m_script.add("trial", [this](const Script::Arguments& a) { // car [paint]; "end"; "left" seconds
+        if (!a.empty() && a[0] == "end") endTrial(true);
+        else if (!a.empty() && a[0] == "left") m_trial.left = Script::number(a, 1, 1);
+        else startTrial(a.empty() ? "" : a[0], int(Script::number(a, 1)));
+        m_showUi = true;
+        m_ui.black(0);
+        log::info("trial: on %d, drives %s, own %s, %zu cars, state %d, page %d", int(m_trial.on), m_shown.id.c_str(), m_garage.cars()[size_t(m_garage.activeIndex())].id.c_str(), m_garage.cars().size(), int(m_state), int(m_ui.page()));
     });
     m_script.add("tap", [this](const Script::Arguments& a) { // up down left right ok back: a key of the menu, in this picture
         const std::string k = a.empty() ? "" : a[0];

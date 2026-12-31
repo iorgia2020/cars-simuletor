@@ -137,6 +137,10 @@ void Game::showCars() { // into the picture
 // ------------------------------------------------------------ dealer and workshop
 void Game::openShop(const std::string& id) {
     if (!m_venue) return;
+    if (m_trial.on) {
+        if (m_venue == m_trialVenue) return endTrial(true);
+        return m_ui.message(tr("Πρώτα δώσε πίσω το αυτοκίνητο του test drive", "First give back the car of the test drive"), 4);
+    }
     m_footMenu = false;
     m_shopKind = m_venue->kind;
     if (m_shopKind == 2) { // the mechanic brings the car into the middle of the hall, its nose to the gate

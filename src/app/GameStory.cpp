@@ -40,6 +40,7 @@ void Game::startStory(int number, bool scene) {
     const auto& all = storyMissions();
     if (number < 0 || number >= int(all.size()) || m_online.on() || !m_vehicle.ready()) return;
     const StoryMission& q = all[size_t(number)];
+    endTrial(false);
     leaveStory();
     m_missions.cancel(m_navigation);
     m_navigation.stop();

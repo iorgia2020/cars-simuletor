@@ -5,6 +5,7 @@
 #include "garage/CarTuning.h"
 #include "vehicle/CarDamage.h"
 #include <deque>
+#include <optional>
 
 namespace gcs {
 
@@ -39,6 +40,14 @@ struct UsedCar { // an advertisement: cheap, but tired. Repaired it is worth mor
 struct Booking {
     std::string text;
     double amount;
+};
+
+struct TestDrive { // of a car that is not (yet) the player's
+    std::string id;
+    int paint = 0;
+    bool on = false, ready = true; // ready: stands, the next start to 100 km/h counts
+    float left = 300, metres = 0, top = 0, clock = 0, best = 0; // s, m, km/h, s, s (0: never reached 100 km/h)
+    double fee = 0; // paid for damage
 };
 
 enum class Challenge { Drive, Jobs, Clean, Race, Night, Dirt };
@@ -76,8 +85,13 @@ public:
     double spent() const { return m_spent; }
 
     std::vector<OwnedCar>& cars() { return m_owned; }
-    OwnedCar& active() { return m_owned[size_t(m_active)]; }
-    const OwnedCar& active() const { return m_owned[size_t(m_active)]; }
+    OwnedCar& active() { return m_trial ? *m_trial : m_owned[size_t(m_active)]; } // the one that is driven
+    const OwnedCar& active() const { return m_trial ? *m_trial : m_owned[size_t(m_active)]; }
+    // Test drive: a car of the dealer is driven. It is never among cars() and never saved
+    static constexpr double kExcess = 500;
+    void lend(const std::string& id, int paint);
+    double giveBack(const std::string& title); // what was paid for its damage
+    bool trying() const { return m_trial.has_value(); }
     int activeIndex() const { return m_active; }
     void use(int index) { m_active = std::clamp(index, 0, int(m_owned.size()) - 1); }
     bool owns(const std::string& id) const;
@@ -131,6 +145,7 @@ private:
     int m_usedDate = 0;
     double m_flipped = 0;
     std::vector<EcuPreset> m_presets;
+    std::optional<OwnedCar> m_trial;
     int m_active = 0, m_date = 0;
     std::deque<Booking> m_bookings;
     std::vector<DailyChallenge> m_challenges;

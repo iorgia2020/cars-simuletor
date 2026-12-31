@@ -88,6 +88,8 @@ struct UiContext { // what the pages show and change
     const PoliceSystem* police = nullptr;
     float flash = 0; // of a speed camera
     StoryView story;
+    const TestDrive* trial = nullptr; // while it lasts
+    bool trialShop = false;           // it began at a dealer
     StoryProgress* progressOfStory = nullptr;
 };
 
@@ -95,11 +97,11 @@ class UIManager {
 public:
     enum class Page { None, Main, Pause, Places, Car, World, Settings, Graphics, View, Sound, Driving, Controls, Keys, Wheel, Credits, Quit,
                       Mode, Dealer, Buy, Garage, OwnCar, Sell, Work, Money, Navigation, NewCareer, Tune, Collection, Map, Workshop, Ecu, Online, Player,
-                      Todo, Sights, RoadSpots, Barns, Legends, Achievements, Businesses, Week, Statistics, Story, StoryFailed, StoryDone, Ads, Ad };
+                      Todo, Sights, RoadSpots, Barns, Legends, Achievements, Businesses, Week, Statistics, Story, StoryFailed, StoryDone, Ads, Ad, TryOut, TrialDone };
     enum class Side { Free, Front, Flank, Wheel, Rear, Cabin }; // from where the car is seen while its parts are chosen
     enum class Event { Drive, Resume, Place, MainMenu, Reset, Quit, Screen, Graphics, Weather, Moved, Accepted, Back,
                        Career, Free, NewCareer, Traded, Look, Job, CancelJob, Navigate, StopNavigation,
-                       Bought, RepairHere, TyresHere, ToDealer, ToWorkshop, ToFuel, Saved, Legend, StoryPlay, StoryAgain, StoryLeave, NewStory };
+                       Bought, RepairHere, TyresHere, ToDealer, ToWorkshop, ToFuel, Saved, Legend, StoryPlay, StoryAgain, StoryLeave, NewStory, TryOut, TryEnd };
 
     void init(Device& device, GraphicsPipeline& pipelines);
     void pictures(AssetManager& assets); // of the parts, for the workshop
@@ -121,6 +123,10 @@ public:
     DVec3 target;                       // with Event::Navigate
     std::string targetName;
     bool showOpen = false;              // doors and hood of the car on show are open
+    std::string tryId; // with Event::TryOut
+    int tryPaint = 0;
+    TestDrive trial;   // the last one
+    void trialOver(const CarCatalogue& cars, const TestDrive& t); // opens the page with how it was
     void shopOffer(const CarCatalogue& cars, const std::string& id); // the car that is looked at first
     CarLook look;                       // the car that is looked at in the menu; no id: the active one
     void result(const MissionSystem::Result& r) { m_result = r, m_resultTime = 7; }
@@ -178,6 +184,7 @@ private:
     void careerPage(UiContext& c, float x, float y, float w, float bottom);
     void balance(UiContext& c);
     void carPanel(const CarOffer& o, const CarOffer* other);
+    void tryButton(UiContext& c, const CarOffer& o, int paint);
     void work(UiContext& c, float dt); // over the driving picture: task, next turn, end of the way
     // ActivityPages.cpp
     void activityPage(UiContext& c, float x, float y, float w, float bottom);

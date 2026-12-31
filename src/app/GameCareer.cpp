@@ -86,6 +86,7 @@ void Game::showCar(const CarLook& look) {
 }
 
 void Game::beginMode(int mode, bool again) {
+    endTrial(false);
     if (m_state != State::Test) save();
     leaveStory();
     m_missions.cancel(m_navigation);
@@ -205,7 +206,7 @@ void Game::crash(Vec3 place, Vec3 across, Vec3 way, float speed) {
 // A long way: when a part of it has been driven, the next one begins further on
 void Game::travel() {
     const Route* r = m_navigation.route();
-    if (!r || !m_settings.driving.shortTrips || m_missions.closedRoad() || m_missions.clocked() || storyRuns() || m_foot.outside()) return m_journey.clear();
+    if (!r || !m_settings.driving.shortTrips || m_missions.closedRoad() || m_missions.clocked() || storyRuns() || m_trial.on || m_foot.outside()) return m_journey.clear();
     if (!m_journey.of(r)) {
         m_journey.plan(m_navigation.shared(), m_navigation.driven());
         m_travelTime = 0;
@@ -301,7 +302,7 @@ void Game::career(float dt) {
         crash(centre + rotate(back, m_struck.place), rotate(back, m_struck.across), rotate(back, m_struck.normal) * -1.0f, m_struck.speed);
         if (m_auto || m_state == State::Test) log::info("hit at %.1f %.1f %.1f: %.1f m/s, from %.1f %.1f %.1f of the car, speed %.0f km/h, %.1f m beside the way", place.x, place.y, place.z, double(m_struck.speed), double(m_struck.place.x), double(m_struck.place.y), double(m_struck.place.z), double(p.speed() * 3.6f), double(m_navigation.beside()));
         m_vehicle.condition = m_garage.active().condition;
-        if (damage > 0.01f && m_garage.career()) m_ui.message(tr("Ζημιά! Επισκευή: ", "Damage! Repair: ") + euro(m_garage.repairPrice(m_garage.active())), 3);
+        if (damage > 0.01f && m_garage.career()) m_ui.message(m_trial.on ? tr("Ζημιά! Στο τέλος πληρώνεις ", "Damage! At the end you pay ") + euro(std::min(std::ceil(m_garage.repairPrice(m_garage.active())), GarageSystem::kExcess)) : tr("Ζημιά! Επισκευή: ", "Damage! Repair: ") + euro(m_garage.repairPrice(m_garage.active())), 3);
     }
     // Way that was driven, for the challenges
     float metres = float(std::hypot(place.x - m_lastPlace.x, place.z - m_lastPlace.z));
@@ -379,6 +380,7 @@ void Game::career(float dt) {
     }
     activities(dt);
     storyStep(dt);
+    if (m_state == State::Driving || m_state == State::Test) trialStep(dt);
     if (m_state != State::Driving && m_state != State::Test) return; // a scene has begun
     // Petrol pumps
     m_stationWait -= dt;

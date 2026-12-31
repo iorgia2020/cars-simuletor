@@ -150,11 +150,12 @@ void UIManager::pausePage(UiContext& c) {
     float s = m_s;
     title(tr("Παύση", "Paused"));
     m_menu.area(100 * s, 210 * s, 620 * s, m_h - 100 * s);
-    const bool story = c.story.playing, busy = c.missions.active() || story, career = c.garage.career();
+    const bool story = c.story.playing, busy = c.missions.active() || story || c.trial, career = c.garage.career();
     if (m_menu.large(tr("Συνέχεια", "Continue"))) send(Event::Resume);
     if (story && m_menu.large(tr("Αποστολή από την αρχή", "Mission from the start"))) send(Event::StoryAgain);
     if (story && m_menu.large(tr("Παράτησε την αποστολή", "Give up the mission"))) send(Event::StoryLeave);
-    if (busy && !story && m_menu.large(tr("Ακύρωση δουλειάς", "Cancel the job"))) send(Event::CancelJob);
+    if (c.trial && m_menu.large(tr("Τέλος του test drive", "End the test drive"))) send(Event::TryEnd);
+    if (c.missions.active() && !story && m_menu.large(tr("Ακύρωση δουλειάς", "Cancel the job"))) send(Event::CancelJob);
     if (m_menu.large(tr("Επιστροφή στον δρόμο", "Back to the road"))) send(Event::Reset);
     if (m_menu.large(tr("Χάρτης", "Map"))) to(Page::Map);
     if (!busy && m_menu.large(tr("Ιστορία", "Story"))) to(Page::Story);
@@ -644,7 +645,7 @@ void UIManager::frame(UiContext& c, float dt) {
             if (m_page == Page::Tune && tuneBack()) {
             } else if (m_page == Page::StoryFailed) {
                 send(Event::StoryLeave);
-            } else if (m_page == Page::Pause || m_page == Page::StoryDone || (m_page == Page::Map && m_path.empty()) || (c.shop && m_path.empty())) send(Event::Resume);
+            } else if (m_page == Page::Pause || m_page == Page::StoryDone || (m_page == Page::TrialDone && !c.shop) || (m_page == Page::Map && m_path.empty()) || (c.shop && m_path.empty())) send(Event::Resume);
             else if (m_page == Page::Main || m_page == Page::Mode) to(Page::Quit);
             else m_next = Page::None;
             send(Event::Back);
@@ -661,7 +662,7 @@ void UIManager::frame(UiContext& c, float dt) {
         }
     }
     if (m_messageTime > 0) {
-        float a = saturate(m_messageTime * 3), w = m_draw.width(Font::Strong, 24 * s, m_message) + 56 * s, y = (m_page == Page::None && c.missions.active() ? 168 : 60) * s;
+        float a = saturate(m_messageTime * 3), w = m_draw.width(Font::Strong, 24 * s, m_message) + 56 * s, y = (m_page == Page::None && (c.missions.active() || c.trial) ? 168 : 60) * s;
         m_draw.box(m_w / 2 - w / 2, y, w, 56 * s, kPanel.fade(a), 12 * s);
         m_draw.text(Font::Strong, 24 * s, m_w / 2, y + 20 * s, m_message, kWhite.fade(a), Align::Centre);
     }

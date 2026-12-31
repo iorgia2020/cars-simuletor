@@ -334,6 +334,7 @@ void UIManager::activityHud(UiContext& c, float dt) {
         m_draw.text(Font::Text, 18 * s, 60 * s, 52 * s, t, kAmber.fade(a));
         m_draw.box(60 * s, 78 * s, (w - 40 * s) * police.attention(), 4 * s, (police.attention() > 0.75f ? kRed : kAmber).fade(a), 2 * s);
     }
+    if (c.trial && !c.missions.active()) top = std::max(top, 152 * s);
     const float free = top; // below the panels
     if (m_resultTime <= 0 && !m_toasts.empty()) top += 236 * s;
     // Points for the driving

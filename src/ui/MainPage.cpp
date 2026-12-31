@@ -391,7 +391,8 @@ void UIManager::collection(UiContext& c, float x, float y, float w, float bottom
                 m_tryCar = -1;
                 to(Page::OwnCar);
             } else {
-                message(tr("Θα το βρεις στις αντιπροσωπείες του χάρτη", "You find it at the car dealers on the map"), 3);
+                m_offer = int(i), m_paint = 0;
+                to(Page::TryOut);
             }
         }
     }

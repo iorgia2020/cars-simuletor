@@ -208,6 +208,26 @@ int testEconomy() {
     check("the saved game is the same", std::fabs(h.money() - g.money()) < 0.011 && std::fabs(h.owed() - g.owed()) < 0.011 && g.owed() > 100 && h.cars().size() == g.cars().size() && h.active().id == g.active().id && h.active().paint == g.active().paint &&
                                               std::fabs(h.active().condition - g.active().condition) < 1e-3 && h.bookings().size() == g.bookings().size() && h.bookings().front().text == g.bookings().front().text &&
                                               h.challenges().size() == 3 && h.challenges()[2].goal == g.challenges()[2].goal);
+    // Test drive
+    {
+        const double had = g.money();
+        const std::string own = g.active().id;
+        const size_t many = g.cars().size();
+        const std::string id = cars.all().back().id;
+        g.lend(id, 1);
+        check("test drive: the other car is driven, it is not owned", g.trying() && g.active().id == id && g.cars().size() == many && g.money() == had);
+        Ini t;
+        g.save(t);
+        GarageSystem k;
+        k.init(cars);
+        k.load(t);
+        check("a test drive is not saved", !k.trying() && k.active().id == own && k.cars().size() == many);
+        check("brought back whole: free", g.giveBack("x") == 0 && !g.trying() && g.active().id == own && g.money() == had);
+        g.lend(id, 1);
+        for (int i = 0; i < 5; i++) g.hit(25);
+        const double fee = g.giveBack("x");
+        check("brought back broken: a part is paid, never more than there is", fee >= 0 && fee <= GarageSystem::kExcess && fee <= had && (fee > 0 || had < 1) && std::fabs(had - g.money() - fee) < 0.01);
+    }
     // Free driving
     g.begin(GarageSystem::Mode::Free);
     check("free driving: all cars, nothing costs money", g.cars().size() == cars.all().size() && g.active().id == CarCatalogue::kM4 && g.can(1e9));
