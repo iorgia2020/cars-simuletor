@@ -25,3 +25,14 @@ First comment (pin it):
 | Your town in the game | "Comment your town" | Reply to comments with a video |
 | Skyline at night | Start with the sound | Headphones on 🎧 |
 | Smart with speakers everywhere | "The loudest Smart in Greece" | Yes or no? |
+
+## Video: world_car_pick_one.mp4 (15 s)
+Caption:
+> You can only pick ONE. 1, 2, 3 or 4? 👇 Free on PC.
+
+Hashtags: `#supra #bmwm4 #lancerevo #skyline #gtr #jdm #carsimulator #pcgaming #indiegame`
+
+First comment (pin it):
+> Now: all of Greece 🇬🇷 More countries next. Which one first?
+
+Music: "Liquid Flame" by Of Far Different Nature, CC0 (https://opengameart.org/content/liquid-flame)
