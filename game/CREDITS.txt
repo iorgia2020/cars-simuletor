@@ -21,6 +21,11 @@ Mitsubishi Lancer Evolution IX, 2006:
   https://sketchfab.com/3d-models/ee88ad9414884bdabaf0658943ac339b   (from the Objaverse collection, object ee88ad9414884bdabaf0658943ac339b)
   Changes made: scaled to the real wheelbase, four doors, hood and boot lid that open, the steering wheel on the left, new materials, lamps; instruments, gauges,
   engine bay, boot, tyres, badges and number plates are new.
+Toyota Supra (A80), 1997:
+  "Supra" by IZZ08, CC BY 4.0
+  https://sketchfab.com/3d-models/7e623d9f0f274f59a44cb6d0488f2fc2   (from the Objaverse collection, object 7e623d9f0f274f59a44cb6d0488f2fc2)
+  Changes made: scaled to the real wheelbase, round panels, doors, hood and hatch that open, new materials, lamps, wheels, tyres, brakes; instruments, gauges,
+  console, floor, door panels, engine bay, boot, badges and number plates are new.
 Smart fortwo, 2004:
   "SmartForTwo" by rufus33, CC BY 4.0
   https://sketchfab.com/rufus33   (from the Objaverse collection, object 5be5e45a181f4099824c1412bda2e50b)

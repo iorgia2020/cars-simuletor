@@ -556,7 +556,7 @@ GlassOutput psGlass(CarPixel i) {
     float3 v = toEye / distance, g = normalize(i.normal);
     float gv = saturate(dot(g, v)) + 1e-3;
     float single = 0.04 + 0.96 * pow5(1 - gv), mirrored = 2 * single / (1 + single); // both faces of the sheet
-    float3 tint = m == M_WINDSCREEN ? float3(0.80, 0.87, 0.82) : (m == M_WINDOW ? float3(0.68, 0.75, 0.70) : (m == M_HEADGLASS ? 0.94 : (cPart.z == 4 ? 0.90 : float3(0.30, 0.07, 0.07))));
+    float3 tint = m == M_WINDSCREEN ? float3(0.80, 0.87, 0.82) : (m == M_WINDOW ? float3(0.68, 0.75, 0.70) : (m == M_HEADGLASS ? 0.94 : (cPart.z >= 4 ? 0.90 : float3(0.30, 0.07, 0.07))));
     if (m == M_WINDOW) tint *= cRim2.w;
     float inside = sqrt(1 - sq(1 - gv * gv > 0 ? sqrt(1 - gv * gv) / 1.52 : 0)); // cosine in the glass
     float3 through = pow(tint, 1 / max(inside, 0.3) * 0.8) * (1 - mirrored);

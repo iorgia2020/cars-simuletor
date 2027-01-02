@@ -31,8 +31,8 @@ public:
     bool has(const std::string& id) const;
     // These have a detailed model with a cabin that works, doors and lids that open. Their order is that of cPart.z in shaders/car.hlsl
     static constexpr const char *kM4 = "bmw_m4_competition_2022", *kM3 = "bmw_m3_e46_2003", *kSkyline = "nissan_skyline_gtr_r34_1999", *kSmart = "smart_fortwo_brabus_2004",
-                                *kEvo = "mitsubishi_lancer_evo_ix_2006";
-    static constexpr const char* kDetailed[] = {kM4, kM3, kSkyline, kSmart, kEvo};
+                                *kEvo = "mitsubishi_lancer_evo_ix_2006", *kSupra = "toyota_supra_a80_1997";
+    static constexpr const char* kDetailed[] = {kM4, kM3, kSkyline, kSmart, kEvo, kSupra};
     static constexpr int kDetails = int(std::size(kDetailed));
     static int detail(const std::string& id) { // -1: a simple model
         for (int i = 0; i < kDetails; i++)

@@ -2,19 +2,19 @@
 1 ICON "app.ico"
 1 24 "app.manifest"
 1 VERSIONINFO
-FILEVERSION 0,28,2,0
-PRODUCTVERSION 0,28,2,0
+FILEVERSION 0,29,0,0
+PRODUCTVERSION 0,29,0,0
 BEGIN
     BLOCK "StringFileInfo"
     BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "Greece Car Simulator"
-            VALUE "FileVersion", "0.28.2"
+            VALUE "FileVersion", "0.29.0"
             VALUE "InternalName", "GreeceCarSimulator"
             VALUE "OriginalFilename", "GreeceCarSimulator.exe"
             VALUE "ProductName", "Greece Car Simulator"
-            VALUE "ProductVersion", "0.28.2"
+            VALUE "ProductVersion", "0.29.0"
         END
     END
     BLOCK "VarFileInfo"

@@ -94,5 +94,9 @@
  "mitsubishi_lancer_evo_ix_2006": {
   "t100": 5.2,
   "drag": 0.827
+ },
+ "toyota_supra_a80_1997": {
+  "t100": 5.1,
+  "drag": 1.0
  }
 }

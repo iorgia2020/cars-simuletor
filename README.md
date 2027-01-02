@@ -17,6 +17,8 @@
 
 ![Επαρχιακοί δρόμοι: Παρνασσός, Μονεμβασιά, Αράχοβα, Κρήτη](pictures/country.jpg)
 
+![Έκδοση 0.29: Toyota Supra Mk4](pictures/version_029.jpg)
+
 ![Έκδοση 0.28: test drive πριν την αγορά](pictures/version_028.jpg)
 
 ![Έκδοση 0.27: Mitsubishi Lancer Evolution IX](pictures/version_027.jpg)
@@ -45,7 +47,7 @@
 
 ![Τα βουνά πριν και μετά την 0.15](pictures/mountains.jpg)
 
-Όλες οι εικόνες είναι μέσα από το παιχνίδι, εκδόσεις 0.10 έως 0.28.
+Όλες οι εικόνες είναι μέσα από το παιχνίδι, εκδόσεις 0.10 έως 0.29.
 
 ## Παίξε
 

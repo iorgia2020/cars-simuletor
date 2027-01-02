@@ -1,0 +1,3 @@
+"Supra" by IZZ08, CC BY 4.0
+https://sketchfab.com/3d-models/7e623d9f0f274f59a44cb6d0488f2fc2
+Taken from the Objaverse collection (allenai/objaverse on Hugging Face), object 7e623d9f0f274f59a44cb6d0488f2fc2. Changed by tools/build_supra.py and tools/supra_bay.py.

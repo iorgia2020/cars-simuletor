@@ -95,7 +95,7 @@ void CarScreens::draw(UiDraw& d, const VehicleSystem& car, MapView& map, const S
     if (m_view == 2 || (m_view == 0 && info.car.starts_with("smart") && !info.song.empty())) stereo(d, info, info.car.starts_with("nissan_skyline") ? 975 : kMidW, 1.0f / 30);
     else if (!g) centre(d, car, map, info);
     else if (info.car.starts_with("nissan_skyline")) meters(d, car, map, info);
-    else if (info.car.starts_with("mitsubishi_lancer")) gauges(d, car, map, info);
+    else if (info.car.starts_with("mitsubishi_lancer") || info.car.starts_with("toyota_supra")) gauges(d, car, map, info);
     else radio(d, car, map, info);
     d.end(m_middle);
     for (Texture* t : {&m_dial, &m_middle}) m_device->transition(*t, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
