@@ -36,3 +36,14 @@ First comment (pin it):
 > Now: all of Greece 🇬🇷 More countries next. Which one first?
 
 Music: "Liquid Flame" by Of Far Different Nature, CC0 (https://opengameart.org/content/liquid-flame)
+
+## Video: game_ad.mp4 (17 s, advertisement for the game)
+Caption:
+> This game is FREE. Drive all of Greece on real 1:1 roads 🇬🇷 Which country next?
+
+Hashtags: `#carsimulator #freegame #pcgaming #bmw #e46 #supra #skyline #greece #indiegame`
+
+First comment (pin it):
+> Free download: github.com/iorgia2020/cars-simuletor → Code → Download ZIP. Windows 10/11, DirectX 12.
+
+Music: "Liquid Flame" by Of Far Different Nature, CC0 (https://opengameart.org/content/liquid-flame)
