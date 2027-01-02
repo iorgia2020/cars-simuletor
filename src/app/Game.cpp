@@ -498,7 +498,7 @@ void Game::menuCamera(float dt) { // slowly around the car; into the car while t
     auto smooth = [&](float& v, float to) { v = damp(v, to, m_cut ? 0.001f : 0.20f, dt); };
     smooth(m_menuDistance, view.distance), smooth(m_menuEye, view.eye), smooth(m_menuTarget, view.target), smooth(m_menuWidth, view.width);
     const float free = m_menuSide + 0.3f * std::sin(m_menuAngle), sign = m_menuSide < 0 ? -1.0f : 1.0f;
-    float swing = lerp(free, sign * m_menuTurn + 0.08f * std::sin(m_menuAngle), m_menuPart), distance = m_menuDistance + seat().longer * 1.2f;
+    float swing = lerp(free, sign * m_menuTurn + 0.08f * std::sin(m_menuAngle), m_menuPart), tall = std::max(seat().higher - 0.6f, 0.0f), distance = m_menuDistance + seat().longer * 1.2f + tall * 3.0f; // a lorry needs more room
     Vec3 f = rotate(p.rotation, {0, 0, -1}), flat = normalize(Vec3{f.x, 0, f.z}), right{-flat.z, 0, flat.x};
     float nearer = 1;
     if (hall) {
@@ -509,7 +509,7 @@ void Game::menuCamera(float dt) { // slowly around the car; into the car while t
         most = std::max(most, 3.6f);
         nearer = clamp(distance / most, 1.0f, 2.4f), distance = most;
     }
-    DVec3 eye = p.position + (flat * std::cos(swing) + right * std::sin(swing)) * distance + Vec3{0, m_menuEye, 0};
+    DVec3 eye = p.position + (flat * std::cos(swing) + right * std::sin(swing)) * distance + Vec3{0, m_menuEye + tall * 0.8f, 0};
     eye.y = std::max(eye.y, m_world.surface(eye.x, eye.z).height + 0.55);
     Vec3 d = (p.position + Vec3{0, m_menuTarget + seat().higher * 0.5f, 0}) - eye, side = normalize(cross(d, Vec3{0, 1, 0}));
     d += side * m_menuWidth; // the car stands to the right of the menu

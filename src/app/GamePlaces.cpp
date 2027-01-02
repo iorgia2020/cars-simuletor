@@ -174,12 +174,13 @@ void Game::shopCamera(float dt) {
     Stand& s = m_stands[1];
     if (!m_ui.look.id.empty()) setStand(1, m_ui.look.id, m_ui.look.paint);
     s.turn = wrapAngle(s.turn + dt * 0.22f);
-    const DVec3 eye = p.world(*m_venue, {4.7f, 1.75f, -2.9f}), to = p.world(*m_venue, {-1.6f, -0.62f, 2.6f});
+    const bool lorry = m_ui.look.id == CarCatalogue::kScania; // twice as high as the cars
+    const DVec3 eye = p.world(*m_venue, {4.7f, 1.75f, -2.9f}), to = p.world(*m_venue, {-1.6f, lorry ? 0.55f : -0.62f, 2.6f});
     const Vec3 d = to - eye, side = normalize(cross(d, Vec3{0, 1, 0}));
     c.position = eye;
     c.up = {0, 1, 0};
-    c.forward = normalize(d - side * 1.45f); // the car stands to the right of the menu
-    c.fovY = radians(43);
+    c.forward = normalize(d - side * (lorry ? 2.1f : 1.45f)); // the car stands to the right of the menu
+    c.fovY = radians(lorry ? 60.0f : 43.0f);
     c.zNear = 0.1f;
 }
 

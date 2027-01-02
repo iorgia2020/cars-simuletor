@@ -249,8 +249,10 @@ void UIManager::tunePage(UiContext& c, float dt) {
     };
     std::string path = tr("Μετατροπές", "Tuning");
     if (m_group < 0) {
-        for (size_t k = 1; k < groups().size(); k++) {
+        for (size_t i = 0; i < groups().size() * 2; i++) { // those of the lorry first, when it is the car
+            const size_t k = i % groups().size();
             const Group& u = groups()[k];
+            if (!k || std::string_view(u.picture).starts_with("lorry") != (i < groups().size())) continue;
             if (std::none_of(u.places.begin(), u.places.end(), fits)) continue;
             list.push_back({tr(u.greek, u.english), tr(u.greekText, u.englishText), tr("Άνοιξε", "Open"), "", Colour::hex(u.colour), false, image(u.picture, ""), [this, &u] { m_side = u.side; }, [&wish, k] { wish = int(k); }});
         }
