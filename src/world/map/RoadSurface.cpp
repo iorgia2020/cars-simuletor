@@ -1493,6 +1493,7 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
     constexpr float kStep = .5f;
     const int side = (int)(c.size / kStep);
     std::vector<uint8_t> strip((size_t)side * side, 0); // where the teeth go away
+    std::vector<float> foot((size_t)side * side, 0.f); // height of the lower road there
     struct Wall {
         V3 a, b, na, nb; // at the foot; directions away from the road
         float ta, tb;    // the ground above
@@ -1501,7 +1502,7 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
         int edge, way;
     };
     std::vector<Wall> walls;
-    constexpr float kBack = 4.4f, kFront = 2.5f;
+    constexpr float kBack = 4.4f, kFront = 2.5f, kFar = 4.6f;
     auto inside = [&](V3 p) { return p.x > -13 && p.z > -13 && p.x < c.size + 13 && p.z < c.size + 13; };
     for (int ei = 0; ei < (int)E.size(); ei++) {
         const Edge& e = E[ei];
@@ -1523,12 +1524,13 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
                 const V3 n = l.n[q] * (float)way;
                 auto at = [&](float o) { return l.p[q] + n * o; };
                 const float hw = e.half(l.s[q]), y = l.p[q].y;
-                if (!inside(at(hw + 6.5f)) || !down(l.p[q])) continue;
+                const bool way_down = down(l.p[q]); // or a street of a town close below a larger road
+                if (!inside(at(hw + 6.5f)) || (!way_down && !(e.fl & F_URBAN && e.cls >= TERTIARY))) continue;
                 auto height = [&](float o) { const V3 v = at(o); return L.bil(L.z, v.x, v.z); };
                 const float h0 = height(std::max(hw - 2.6f, hw * .3f)), h1 = height(hw + 2.7f), h2 = height(hw + 4.4f), h3 = height(hw + 6), up = h2 - y;
-                if (up < 1.4f || up > 8.5f || h0 - y > .35f * up || h1 - y < .4f * up || h3 - h2 > .7f || h3 - y < .5f * up) continue; // a slope, or no step
+                if (up < (way_down ? 1.4f : 2.2f) || up > 8.5f || h0 - y > .35f * up || h1 - y < .4f * up || h3 - h2 > .7f || h3 - y < .5f * up) continue; // a slope, or no step
                 const V3 near_ = at(hw + 2.7f), far = at(hw + 4.4f), last = at(hw + 6);
-                if (std::min({L.bil(L.sd, near_.x, near_.z), L.bil(L.sd, far.x, far.z), L.bil(L.sd, last.x, last.z)}) > 2.6f) continue; // no street up there
+                if (std::min({L.bil(L.sd, near_.x, near_.z), L.bil(L.sd, far.x, far.z), L.bil(L.sd, last.x, last.z)}) > (way_down ? 2.6f : 1.2f)) continue; // no street up there
                 const int k = ((int)std::floor(near_.z / L.st + .5f) + L.m) * L.N + (int)std::floor(near_.x / L.st + .5f) + L.m;
                 if (L.hole[(size_t)k] & 5 || L.houses.distance(near_.x, near_.z, 3) < .3f) continue;
                 bool stands = true; // not across another road, and only on the edge of the street up there
@@ -1587,25 +1589,31 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
     if (walls.empty() && c.lids.empty()) return;
     for (const Wall& w : walls)
         for (float t = 0; t <= 1; t += .1f)
-            for (float o = -kFront + .1f; o < kBack - .1f; o += .25f) {
+            for (float o = -kFar + .1f; o < kBack - .1f; o += .25f) {
                 const V3 p = w.a + (w.b - w.a) * t + (w.na + (w.nb - w.na) * t) * o;
                 const int i = (int)std::floor(p.x / kStep), j = (int)std::floor(p.z / kStep);
-                if (i >= 0 && j >= 0 && i < side && j < side) strip[(size_t)j * side + i] = std::max<uint8_t>(strip[(size_t)j * side + i], o < .3f ? 2 : 1); // 2: the lower road
+                if (o < .3f && -o > 2 * std::min(w.ha, w.hb) - .4f) continue; // the far side of a narrow road
+                if (i >= 0 && j >= 0 && i < side && j < side) foot[(size_t)j * side + i] = p.y, strip[(size_t)j * side + i] = std::max<uint8_t>(strip[(size_t)j * side + i], o < -kFront ? 1 : o < .3f ? 3 : 2); // 3: the lower road, 1: only what leans there
             }
     for (size_t q = 0; q + 3 < c.lids.size(); q += 4)
         for (float a = .1f; a < 1; a += .2f)
             for (float b = .1f; b < 1; b += .2f) {
                 const V3 u = c.lids[q] + (c.lids[q + 1] - c.lids[q]) * a, w = c.lids[q + 3] + (c.lids[q + 2] - c.lids[q + 3]) * a, p = u + (w - u) * b;
                 const int i = (int)std::floor(p.x / kStep), j = (int)std::floor(p.z / kStep);
-                if (i >= 0 && j >= 0 && i < side && j < side && !strip[(size_t)j * side + i]) strip[(size_t)j * side + i] = 3;
+                if (i >= 0 && j >= 0 && i < side && j < side && !strip[(size_t)j * side + i]) strip[(size_t)j * side + i] = 4;
             }
-    auto tooth = [&](const V3 (&p)[3], bool kerb) {
-        const bool steep = std::max({p[0].y, p[1].y, p[2].y}) - std::min({p[0].y, p[1].y, p[2].y}) >= .5f;
-        if (!steep && !kerb) return false;
+    auto tooth = [&](const V3 (&p)[3], bool kerb, bool ground) {
+        const float lean = std::max({p[0].y, p[1].y, p[2].y}) - std::min({p[0].y, p[1].y, p[2].y});
+        const bool steep = lean >= .5f;
         const float x = (p[0].x + p[1].x + p[2].x) / 3, z = (p[0].z + p[1].z + p[2].z) / 3;
         const int i = (int)std::floor(x / kStep), j = (int)std::floor(z / kStep);
         const int here = i >= 0 && j >= 0 && i < side && j < side ? strip[(size_t)j * side + i] : 0;
-        return here == 3 ? steep && !kerb : here > 0;
+        if (here == 1 || here == 3) { // nothing but asphalt on the lower road
+            const float y = foot[(size_t)j * side + i];
+            if (ground && p[0].y > y - 1 && p[0].y < y + 9) return true;
+            if (here == 1) return std::max({p[0].y, p[1].y, p[2].y}) > y + .25f && std::min({p[0].y, p[1].y, p[2].y}) < y + 2 && std::min({p[0].y, p[1].y, p[2].y}) > y - 1;
+        }
+        return here == 4 ? steep && !kerb : here > 0 && (steep || kerb);
     };
     for (Mesh* m : {&c.road, &c.ground, &c.detail, &c.mark}) { // the walls and slabs of the tunnels themselves stay: only what lies on the grid 3 is ground
         size_t to = 0;
@@ -1615,7 +1623,7 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
                 const size_t v = (size_t)m->i[i + k] * 3;
                 p[k] = {m->v[v], m->v[v + 1], m->v[v + 2]};
             }
-            if (tooth(p, m == &c.detail)) continue;
+            if (tooth(p, m == &c.detail, m == &c.ground)) continue;
             for (int k = 0; k < 3; k++) m->i[to++] = m->i[i + k];
         }
         m->i.resize(to);
@@ -1643,6 +1651,19 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
             if (cross(d - a, b - a).y > 0) c.road.i.insert(c.road.i.end(), {k, k + 1, k + 3, k, k + 3, k + 2});
             else c.road.i.insert(c.road.i.end(), {k, k + 3, k + 1, k, k + 2, k + 3});
         }
+        auto asphalt = [&](V3 a, V3 b, V3 g, V3 f, float lateral, float h) { // a piece of road: a and b on one side, f and g on the other
+            const int k = (int)c.road.nv();
+            const float half = std::max(h, 1.f), at[4] = {u0, u1, u1, u0};
+            const V3 corner[4] = {a, b, g, f};
+            for (int q = 0; q < 4; q++) vert(c.road, corner[q], up, lateral, half, A, -(half - std::min(std::fabs(lateral), half)), -1.f - at[q]);
+            if (cross(f - a, b - a).y > 0) c.road.i.insert(c.road.i.end(), {k, k + 1, k + 2, k, k + 2, k + 3});
+            else c.road.i.insert(c.road.i.end(), {k, k + 2, k + 1, k, k + 3, k + 2});
+        };
+        { // where leaning pieces were taken away further out: just below the surface
+            const V3 low{0, -.03f, 0}, more = (w.b - w.a) * (1.3f / std::max(len(w.b - w.a), .5f));
+            const float reach = std::min(kFar + .6f, 2 * std::min(w.ha, w.hb) - .2f);
+            if (reach > kFront) asphalt(w.a - more - w.na * reach + low, w.b + more - w.nb * reach + low, w.b + more - w.nb * .1f + low, w.a - more - w.na * .1f + low, std::max(w.ha - 3.5f, 0.f) * (float)w.way, w.ha);
+        }
         const V3 fa{w.a.x, w.a.y - .3f, w.a.z}, fb{w.b.x, w.b.y - .3f, w.b.z}, ta{w.a.x, w.ta + parapet, w.a.z}, tb{w.b.x, w.tb + parapet, w.b.z};
         const V3 ba = ta + w.na * thick, bb = tb + w.nb * thick, ga{ba.x, w.ta - .2f, ba.z}, gb{bb.x, w.tb - .2f, bb.z};
         facing(fa, fb, tb, ta, w.na * -1.f, ta.y - fa.y);
@@ -1652,10 +1673,10 @@ void retaining_walls(Cell2& c, const Lat& L, const std::vector<Edge>& E) {
             const float o0 = k ? .1f + 1.43f * k : thick, o1 = .1f + 1.43f * (k + 1);
             auto level = [&](V3 v, float y) { const float h = L.bil(L.z, v.x, v.z); return V3{v.x, (std::fabs(h - y) < .9f && k ? h : y) + .045f, v.z}; };
             const V3 a = level(w.a + w.na * o0, w.ta), b = level(w.b + w.nb * o0, w.tb), g = level(w.b + w.nb * o1, w.tb), f = level(w.a + w.na * o1, w.ta), mid = (a + b + g + f) * .25f;
-            static const uint8_t WAY[4] = {74, 74, 76, 255};
             const V3 last = (w.a + w.b) * .5f + w.na * kBack;
-            const uint8_t* colour = (k || L.bil(L.sd, mid.x, mid.z) < 0) && L.bil(L.sd, last.x, last.z) < 0 ? WAY : CONC;
-            if (norm(cross(f - a, b - a)).y > 0) qd(c.detail, a, b, g, f, colour, u0, o0, u1, o1, 1);
+            const uint8_t* colour = CONC;
+            if ((k || L.bil(L.sd, mid.x, mid.z) < 0) && L.bil(L.sd, last.x, last.z) < 0) asphalt(a, b, g, f, 2.5f, 5);
+            else if (norm(cross(f - a, b - a)).y > 0) qd(c.detail, a, b, g, f, colour, u0, o0, u1, o1, 1);
             else qd(c.detail, b, a, f, g, colour, u1, o0, u0, o1, 1);
         }
         quad_col(c, fa, fb, tb, ta);
