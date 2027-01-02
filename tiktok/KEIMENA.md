@@ -48,15 +48,14 @@ First comment (pin it):
 
 Music: "Liquid Flame" by Of Far Different Nature, CC0 (https://opengameart.org/content/liquid-flame)
 
-## Video: one_day_*.mp4 (12 s, morning, noon, evening, night)
+## Video: one_day.mp4 (8 s, morning, noon, evening, night)
 Caption:
 > One day in my game. Morning or night, what are you driving? 🌅🌃 Sound on for the turbo.
 
-Hashtags: `#carsimulator #skylinegtr #supra #scania #turbo #carsounds #gaming #pcgaming #indiegame`
+Hashtags: `#carsimulator #skylinegtr #supra #lancerevo #turbo #carsounds #gaming #pcgaming #indiegame`
 
 First comment (pin it):
 > Free for Windows: github.com/iorgia2020/cars-simuletor → Code → Download ZIP.
 
-- `one_day_cars_only.mp4`: only engine, turbo and exhaust pops. In TikTok tap **Add sound**, search "Amazing" and keep the original sound at about 70 %, so that the turbo is heard.
-- `one_day_song.mp4`: with a free song. Put this credit in the caption:
+- Music and car sounds are both in it. Put this credit in the caption:
   > Music: "Enjoy the Ride" by Erica Taylor (bass: Björn Werra), CC BY 4.0, shortened. https://opengameart.org/content/80s-pop-gothic-metal-with-vocals-13-songs-by-erica-taylor
