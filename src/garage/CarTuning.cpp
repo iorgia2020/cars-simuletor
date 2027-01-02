@@ -39,6 +39,28 @@ const TunePlace& tunePlace(Tune t) {
         {"neon", "Νέον", "Neon lights", true, {{"χωρίς", "none", 0}, {"μπλε", "blue", 350}, {"μωβ", "purple", 350}, {"πράσινο", "green", 350}, {"κόκκινο", "red", 350}, {"λευκό", "white", 350}, {"ουράνιο τόξο", "rainbow", 590}, {"χτυπάει με τη μουσική", "beats with the music", 790}}},
         {"horn", "Κόρνα", "Horn", true, {{"εργοστασίου", "factory", 0}, {"αέρος, από νταλίκα", "air horn of a lorry", 180}, {"La Cucaracha", "La Cucaracha", 260}}},
         {"frame", "Χρώμα πλαισίου", "Colour of the frame", true, {{"ασημί", "silver", 0}, {"μαύρο", "black", 600}, {"ίδιο με τη βαφή", "like the paint", 700}, {"λευκό", "white", 600}, {"χρυσό", "gold", 900}, {"ροζ", "pink", 900}, {"λαχανί", "lime green", 900}}},
+        {"grille", "Γρίλια", "Grille", true, {{"μαύρη", "black", 0}, {"χρωμίου", "chrome", 980}, {"στο χρώμα της καμπίνας", "in the colour of the cab", 760}, {"κυψέλη", "honeycomb", 1150}, {"με νέον ανάμεσα", "neon between the bars", 1690}}},
+        {"letters", "Γράμματα SCANIA, V8", "SCANIA and V8 letters", true, {{"χρωμίου", "chrome", 0}, {"κόκκινα", "red", 180}, {"μαύρα", "black", 180}, {"μπλε", "blue", 180}, {"με νέον", "neon", 420}, {"στο χρώμα του πλαισίου", "like the frame", 220}}},
+        {"bull", "Μπάρες μπροστά", "Bull bars", true, {{"χωρίς", "none", 0}, {"χαμηλή, χρωμίου", "low, chrome", 890}, {"μεγάλη, χρωμίου", "large, chrome", 2150}, {"μαύρη με 4 προβολείς", "black with 4 lamps", 2750}, {"ολόκληρη, γύρω από τα φανάρια", "full, around the headlamps", 3100}}},
+        {"lip", "Ποδιά προφυλακτήρα", "Bumper lip", true, {{"χωρίς", "none", 0}, {"στο χρώμα", "painted", 740}, {"ανθρακόνημα", "carbon fibre", 1480}, {"με νέον", "with neon", 1250}}},
+        {"rooflamps", "Προβολείς οροφής", "Roof lamps", true, {{"χωρίς", "none", 0}, {"4 σε μπάρα χρωμίου", "4 on a chrome bar", 1380}, {"6 σε μαύρη μπάρα", "6 on a black bar", 1790}, {"μπάρα LED", "LED bar", 1560}, {"8 σε δύο σειρές", "8 in two rows", 2640}}},
+        {"beacon", "Φάροι οροφής", "Beacons", true, {{"χωρίς", "none", 0}, {"2 πορτοκαλί", "2 orange", 240}, {"4 πορτοκαλί", "4 orange", 460}, {"μεγάλη μπάρα", "large bar", 890}}},
+        {"marker", "Φώτα όγκου", "Marker lights", true, {{"εργοστασίου", "factory", 0}, {"πορτοκαλί, στα πλάγια", "orange, along the sides", 320}, {"λευκή γραμμή LED", "white LED line", 680}, {"γραμμή νέον", "neon line", 940}}},
+        {"visor", "Αντηλιακό", "Sun visor", true, {{"μαύρο", "black", 0}, {"στο χρώμα", "painted", 390}, {"χρωμίου", "chrome", 720}, {"ανθρακόνημα", "carbon fibre", 1150}, {"μεγάλο με 7 φώτα", "large with 7 lamps", 1340}}},
+        {"roofbox", "Αεροτομή οροφής", "Roof deflector", true, {{"χωρίς", "none", 0}, {"χαμηλή", "low", 980}, {"ψηλή", "high", 1490}, {"με φωτεινή επιγραφή", "with a lit sign", 2280}}},
+        {"trumpets", "Τρομπέτες", "Trumpets", true, {{"χωρίς", "none", 0}, {"2 χρωμίου", "2 chrome", 480}, {"4 χρωμίου", "4 chrome", 860}}},
+        {"antenna", "Κεραίες", "Aerials", true, {{"χωρίς", "none", 0}, {"δύο CB", "two CB", 140}, {"δύο με ελληνικές σημαίες", "two with Greek flags", 190}}},
+        {"stacks", "Κάθετες εξατμίσεις", "Exhaust stacks", true, {{"χωρίς", "none", 0}, {"μία, χρωμίου", "one, chrome", 1650}, {"δύο, χρωμίου", "two, chrome", 2980}, {"τέσσερις, χρωμίου", "four, chrome", 4450}, {"δύο, μαύρες", "two, black", 2860}}},
+        {"deck", "Πίσω από την καμπίνα", "Behind the cab", true, {{"εργοστασίου", "factory", 0}, {"πάτωμα χρωμίου", "chrome deck", 1120}, {"μπάρα με προβολείς εργασίας", "rack with work lamps", 1480}, {"κουτί εργαλείων", "tool box", 990}}},
+        {"rear", "Πίσω μπάρα", "Rear bar", true, {{"εργοστασίου", "factory", 0}, {"χρωμίου, στρογγυλά φανάρια", "chrome, round lamps", 1280}, {"στο χρώμα, 8 φανάρια", "painted, 8 lamps", 1350}, {"μαύρη, γραμμή LED", "black, LED line", 1490}}},
+        {"flaps", "Λασπωτήρες", "Mud flaps", true, {{"σκέτοι", "plain", 0}, {"SCANIA, λευκά γράμματα", "SCANIA, white letters", 90}, {"λευκοί SCANIA", "white SCANIA", 110}, {"V8 με βαρίδι χρωμίου", "V8 with chrome weight", 180}}},
+        {"guards", "Φτερά πίσω τροχών", "Rear mudguards", true, {{"μαύρα", "black", 0}, {"στο χρώμα", "painted", 620}, {"χρωμίου", "chrome", 1180}, {"ανθρακόνημα", "carbon fibre", 1560}}},
+        {"tanks", "Πλαϊνά και ντεπόζιτα", "Side panels and tanks", true, {{"καλύμματα εργοστασίου", "factory panels", 0}, {"ντεπόζιτα χρωμίου", "chrome tanks", 2450}, {"ντεπόζιτα στο χρώμα", "painted tanks", 1680}, {"ανθρακόνημα", "carbon fibre", 2980}, {"με σκαλιά και νέον", "with steps and neon", 2350}}},
+        {"siderail", "Πλαϊνές μπάρες", "Side rails", true, {{"χωρίς", "none", 0}, {"διπλές, χρωμίου", "double, chrome", 1240}, {"διπλές, μαύρες", "double, black", 1090}, {"χοντρή με 20 φωτάκια", "thick with 20 lights", 1620}}},
+        {"mirrors", "Καλύμματα καθρεφτών", "Mirror covers", true, {{"μαύρα", "black", 0}, {"χρωμίου", "chrome", 340}, {"στο χρώμα", "painted", 260}, {"ανθρακόνημα", "carbon fibre", 590}}},
+        {"stripes", "Σχέδια καμπίνας", "Cab graphics", true, {{"χωρίς", "none", 0}, {"λευκές γραμμές", "white lines", 380}, {"μαύρη λωρίδα, κόκκινες γραμμές", "black band, red lines", 450}, {"φλόγες", "flames", 780}, {"πολλές λευκές γραμμές", "many white lines", 520}, {"κύμα χρωμίου", "chrome wave", 690}, {"μαύρη οροφή και λωρίδα", "black roof band", 610}}},
+        {"sign", "Πινακίδα στο τζάμι", "Board in the window", true, {{"χωρίς", "none", 0}, {"HELLAS", "HELLAS", 120}, {"V8 POWER, νέον", "V8 POWER, neon", 160}, {"ATHENS", "ATHENS", 120}}},
+        {"nuts", "Καπάκια μπουλονιών", "Nut covers", true, {{"χωρίς", "none", 0}, {"μυτερά, χρωμίου", "spikes, chrome", 220}, {"κόκκινα", "red", 140}, {"μαύρα", "black", 140}}},
     };
     return list[size_t(t)];
 }
@@ -47,6 +69,14 @@ bool tuneFits(Tune t, int option, const CarData& data, const std::string& car) {
     if (option < 0 || option >= int(tunePlace(t).options.size())) return false;
     if (option == 0) return true;
     const bool smart = car == CarCatalogue::kSmart, fuel = !data.engine.electric;
+    const bool lorry = car == CarCatalogue::kScania;
+    if (int(t) >= kLorryTunes) return lorry;
+    if (lorry) // its own places take the room of these
+        switch (t) {
+            case Tune::Swap: case Tune::Kit: case Tune::Splitter: case Tune::Skirts: case Tune::Diffuser: case Tune::Bumper: case Tune::Hood: case Tune::Fenders: case Tune::Spoiler: case Tune::Calipers: return false;
+            case Tune::Frame: return true;
+            default: break;
+        }
     switch (t) {
         case Tune::Exhaust:
         case Tune::Ecu:
@@ -341,6 +371,14 @@ CarData tuned(CarData d, const CarTuning& t) {
     const float behind = boot[t[Tune::BootSound]], ahead = t[Tune::NoseSound] ? 12.0f : 0.0f, side = doors[t[Tune::DoorSound]] + roof[t[Tune::RoofSound]], all = behind + ahead + side;
     if (all > 0) d.frontShare = (d.mass * d.frontShare + ahead * 1.05f + side * 0.5f + behind * 0.02f) / (d.mass + all), d.mass += all;
     d.dragArea += wind[t[Tune::RoofSound]];
+    { // what hangs on the lorry: kg and square metres in the wind, of every option
+        struct Load { Tune place; float mass[7], wind[7]; };
+        static const Load loads[] = {{Tune::Bull, {0, 22, 58, 71, 76}, {0, 0.02f, 0.06f, 0.11f, 0.08f}}, {Tune::Lip, {0, 7, 4, 8}, {0, -0.05f, -0.05f, -0.05f}}, {Tune::RoofLamps, {0, 24, 33, 18, 46}, {0, 0.14f, 0.19f, 0.09f, 0.27f}},
+                                     {Tune::Beacon, {0, 3, 6, 14}, {0, 0.03f, 0.06f, 0.08f}}, {Tune::Visor, {0, 2, 5, 0, 7}, {0, 0, 0, 0, 0.03f}}, {Tune::RoofBox, {0, 26, 38, 41}, {0, -0.16f, -0.24f, -0.10f}}, {Tune::Trumpets, {0, 6, 11}, {0, 0.03f, 0.06f}},
+                                     {Tune::Antenna, {0, 1, 2}, {0, 0.01f, 0.03f}}, {Tune::Stacks, {0, 38, 74, 96, 74}, {0, 0.02f, 0.04f, 0.06f, 0.04f}}, {Tune::Deck, {0, 31, 44, 92}, {0, 0, 0.02f, 0.02f}}, {Tune::Rear, {0, 21, 21, 17}, {}},
+                                     {Tune::Guards, {0, 4, 11, 2}, {}}, {Tune::Tanks, {0, 42, 42, -18, 36}, {0, 0.14f, 0.14f, 0, 0}}, {Tune::SideRail, {0, 34, 34, 41}, {0, 0.02f, 0.02f, 0.03f}}};
+        for (const Load& l : loads) d.mass += l.mass[t[l.place]], d.dragArea += l.wind[t[l.place]];
+    }
     if (t[Tune::Wheels]) // forged rims are lighter
         for (CarData::Axle& a : d.axle) a.unsprung -= 2.2f, a.inertia *= 0.95f;
     return d;

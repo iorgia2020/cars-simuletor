@@ -691,7 +691,7 @@ void Game::sound(float dt) {
     s.voice = m_voice;
     s.bangs = m_effects.bangs(), s.bang = m_effects.bang();
     s.horn = m_running && m_controls.held(Action::Horn);
-    s.hornKind = m_shown.tuning[Tune::Horn] ? m_shown.tuning[Tune::Horn] : (speakersOf(m_shown.tuning).horns ? 1 : 0); // the trumpets on the roof
+    s.hornKind = m_shown.tuning[Tune::Horn] ? m_shown.tuning[Tune::Horn] : (speakersOf(m_shown.tuning).horns || m_shown.id == CarCatalogue::kScania ? 1 : 0); // the trumpets on the roof
     s.steps = m_foot.steps;
     s.running = m_foot.speed() > 2.4f;
     s.hall = m_world.places().inside(m_foot.feet()) != nullptr;

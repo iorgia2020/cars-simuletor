@@ -8,8 +8,10 @@
 namespace gcs {
 
 enum class Tune { Engine, Exhaust, Tyres, Brakes, Height, Wheels, RimColour, Calipers, Finish, Tint, Splitter, Skirts, Spoiler, Diffuser, Tips, Ambient, Swap, Charger, Cooler, Ecu, Gearbox, Bumper, Hood, Fenders,
-                  Kit, DoorSound, BootSound, NoseSound, RoofSound, Neon, Horn, Frame, Count };
-constexpr int kTunes = int(Tune::Count);
+                  Kit, DoorSound, BootSound, NoseSound, RoofSound, Neon, Horn, Frame,
+                  // of the lorry (tools/build_scania_parts.py); models: id_option
+                  Grille, Letters, Bull, Lip, RoofLamps, Beacon, Marker, Visor, RoofBox, Trumpets, Antenna, Stacks, Deck, Rear, Flaps, Guards, Tanks, SideRail, Mirrors, Stripes, Sign, Nuts, Count };
+constexpr int kTunes = int(Tune::Count), kLorryTunes = int(Tune::Grille); // from here on: only for the lorry
 
 struct EcuMap { // programme of the engine's control unit that the player has written
     int boost = 0;    // percent

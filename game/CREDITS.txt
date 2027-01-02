@@ -110,6 +110,8 @@ Poly Haven (https://polyhaven.com): asphalt, rock, beach, grass, marble, tiles, 
 ambientCG (https://ambientcg.com): asphalt, ground, concrete, leather, fabric and carpet. Partly taken from the MatSynth collection.
   Changes made: resized, combined.
 
+Scania R 730 V8 (2014): model made for this game (tools/build_scania.py). The name belongs to its owner; the game has no connection with the maker.
+
 TYPEFACES (SIL Open Font Licence 1.1)
 Inter (c) 2020 The Inter Project Authors; Sofia Sans (c) 2019 The Sofia Sans Project Authors.
 On signs and shops: Advent Pro, Alegreya, Arima, Comfortaa, Commissioner, Fira Sans Condensed, GFS Didot, Jura, Mansalva, Syne

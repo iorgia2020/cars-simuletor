@@ -100,8 +100,9 @@ void Engine::control(float pedal, float most, float allowed, float shiftCut, flo
         // Idle: hold the speed against the drag of the engine and the converter
         float idle = m_d.idle * (1 + 0.62f * cold) * kPi / 30, error = idle - speed;
         if (n < m_d.idle * (1 + 0.62f * cold) + 350) {
-            m_idleSum = clamp(m_idleSum + error * 9.0f * dt, -25, 110);
-            wanted = std::max(wanted, clamp(m_idleSum + error * 3.2f, -drag_, 190));
+            const float large = std::max(1.0f, m_d.torque / 1200); // the engine of a lorry needs more to turn its converter
+            m_idleSum = clamp(m_idleSum + error * 9.0f * large * dt, -25, 110 * large);
+            wanted = std::max(wanted, clamp(m_idleSum + error * 3.2f * large, -drag_, 190 * large));
         } else {
             m_idleSum = damp(m_idleSum, 10, 0.3f, dt);
         }

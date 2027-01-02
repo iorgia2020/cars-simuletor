@@ -18,6 +18,7 @@ CarSeat Game::seat() const {
         const CarOffer& o = m_catalogue.get(m_shown.id);
         if (o.data.half.y > 1.48f) { // the Smart: short and high
             s.bonnet = {0, s.eye.y + 0.02f, s.eye.z - 1.05f};
+            if (o.id == CarCatalogue::kScania) s.bonnet = {0, 2.55f, o.data.front - 0.35f}; // before the windscreen
             s.longer = (o.data.rear - o.data.front) - 4.79f;
             s.higher = (o.data.half.y - 1.39f) * 0.8f;
         }
@@ -74,6 +75,7 @@ void Game::showCar(const CarLook& look) {
         for (Tune t : {Tune::Engine, Tune::Exhaust, Tune::Tyres, Tune::Brakes, Tune::Height, Tune::Wheels, Tune::Splitter, Tune::Skirts, Tune::Spoiler, Tune::Diffuser, Tune::Swap, Tune::Charger, Tune::Cooler, Tune::Ecu, Tune::Gearbox, Tune::Bumper, Tune::Hood, Tune::Fenders,
                        Tune::Kit, Tune::DoorSound, Tune::BootSound, Tune::NoseSound, Tune::RoofSound})
             parts |= look.tuning[t] != m_shown.tuning[t];
+        for (int k = kLorryTunes; k < kTunes; k++) parts |= look.tuning[Tune(k)] != m_shown.tuning[Tune(k)];
         parts |= look.tuning[Tune::Ecu] && !(look.tuning.ecu == m_shown.tuning.ecu);
         if (parts) mount(o, look.tuning);
     }

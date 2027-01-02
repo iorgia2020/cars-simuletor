@@ -75,6 +75,7 @@ r34_symbols_a     colour  2048     r34_symbols_a.png
 smart_symbols_a   colour  2048     smart_symbols_a.png
 evo_symbols_a     colour  2048     evo_symbols_a.png
 supra_symbols_a   colour  2048     supra_symbols_a.png
+scania_symbols_a   colour  2048     scania_symbols_a.png
 
 # signs along the roads, drawn by tools/build_roadsigns.py
 roadsigns         colour  4096     roadsigns.png

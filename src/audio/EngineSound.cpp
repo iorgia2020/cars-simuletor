@@ -16,6 +16,8 @@ void ownVoice(EngineVoice& v, const std::string& id) {
         v.seed = 4663, v.raw = 0.86f, v.pipe = 4.4f, v.rasp = 0.40f, v.grit = 0.60f, v.beat = 0.55f, v.metal = 0.9f, v.metalHz = 390, v.pops = std::max(v.pops, 2), v.whistle = 0, v.antiLag = true;
     } else if (id == "toyota_supra_a80_1997") { // 2JZ with anti-lag: full and smooth, then a volley of bangs
         v.recorded = 0.35f, v.seed = 2997, v.howl = 0, v.raw = 0.90f, v.pipe = 4.8f, v.rasp = 0.25f, v.grit = 0.30f, v.beat = 0.08f, v.metal = 1.1f, v.metalHz = 300, v.pops = std::max(v.pops, 3), v.whistle = 0, v.antiLag = true;
+    } else if (id == "scania_r730_2014") { // DC16: eight large cylinders at few revolutions, uneven and dark, a loud turbocharger
+        v.recorded = 0, v.seed = 16400, v.howl = 0, v.raw = 0.95f, v.pipe = 5.6f, v.rasp = 0.18f, v.grit = 0.75f, v.beat = 0.70f, v.metal = 0.55f, v.metalHz = 210, v.whistle = 3;
     }
 }
 

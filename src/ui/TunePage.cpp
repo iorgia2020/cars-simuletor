@@ -30,12 +30,20 @@ const std::vector<Group>& groups() {
         {"group_cabin", "Καμπίνα", "Cabin", "δέρμα και φως", "leather and light", 0xC98A2B, UIManager::Side::Cabin, {kLeather, int(Tune::Ambient)}},
         {"group_sound", "Ήχος και νέον", "Sound and neon", "ηχεία, κόρνα, φώτα κάτω από το αυτοκίνητο", "loudspeakers, horn, lights below the car", 0xE02F9E, UIManager::Side::Free, // kSoundGroup
          {int(Tune::DoorSound), int(Tune::BootSound), int(Tune::NoseSound), int(Tune::RoofSound), int(Tune::Neon), int(Tune::Horn)}},
+        {"lorry_front", "Φορτηγό: μπροστά", "Lorry: front", "μπάρες, γρίλια, αντηλιακό, γράμματα", "bars, grille, visor, letters", 0xC0392B, UIManager::Side::Front,
+         {int(Tune::Bull), int(Tune::Grille), int(Tune::Letters), int(Tune::Lip), int(Tune::Visor), int(Tune::Mirrors), int(Tune::Sign)}},
+        {"lorry_roof", "Φορτηγό: οροφή, φώτα", "Lorry: roof and lights", "προβολείς, φάροι, τρομπέτες, αεροτομή", "lamps, beacons, trumpets, deflector", 0xD9912B, UIManager::Side::Front,
+         {int(Tune::RoofLamps), int(Tune::Beacon), int(Tune::Marker), int(Tune::Trumpets), int(Tune::RoofBox), int(Tune::Antenna)}},
+        {"lorry_side", "Φορτηγό: πλάι, πίσω", "Lorry: sides and rear", "εξατμίσεις, ντεπόζιτα, σχέδια, φτερά", "stacks, tanks, graphics, mudguards", 0x2B7FD9, UIManager::Side::Flank,
+         {int(Tune::Stacks), int(Tune::Tanks), int(Tune::SideRail), int(Tune::Stripes), int(Tune::Deck), int(Tune::Guards), int(Tune::Rear), int(Tune::Flaps), int(Tune::Nuts)}},
     };
     return list;
 }
 UIManager::Side sideOf(int place) {
     switch (place) {
         case int(Tune::Hood):
+        case int(Tune::Grille): case int(Tune::Letters): case int(Tune::Bull): case int(Tune::Lip): case int(Tune::Visor): case int(Tune::Sign): case int(Tune::Mirrors):
+        case int(Tune::RoofLamps): case int(Tune::Beacon): case int(Tune::Marker): case int(Tune::Trumpets): case int(Tune::RoofBox): case int(Tune::Antenna):
         case int(Tune::Kit):
         case int(Tune::NoseSound):
         case int(Tune::Horn):
@@ -44,11 +52,13 @@ UIManager::Side sideOf(int place) {
         case int(Tune::Swap):
         case int(Tune::Charger):
         case int(Tune::Cooler): return UIManager::Side::Front;
+        case int(Tune::Nuts):
         case int(Tune::Wheels):
         case int(Tune::RimColour):
         case int(Tune::Calipers):
         case int(Tune::Brakes):
         case int(Tune::Tyres): return UIManager::Side::Wheel;
+        case int(Tune::Tanks): case int(Tune::SideRail): case int(Tune::Stripes): case int(Tune::Stacks):
         case int(Tune::Tint):
         case int(Tune::Frame):
         case int(Tune::DoorSound):
@@ -56,6 +66,7 @@ UIManager::Side sideOf(int place) {
         case int(Tune::Fenders):
         case int(Tune::Skirts):
         case int(Tune::Height): return UIManager::Side::Flank;
+        case int(Tune::Deck): case int(Tune::Guards): case int(Tune::Rear): case int(Tune::Flaps):
         case int(Tune::Spoiler):
         case int(Tune::BootSound):
         case int(Tune::Diffuser):

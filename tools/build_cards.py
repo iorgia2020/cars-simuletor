@@ -488,6 +488,15 @@ def standard_paint():
     TABLE[OF['PAINT']] = LOOK['PAINT']
 
 
+def names_of(file):
+    b = open(os.path.join(ROOT, 'game', 'data', 'cars', 'scania_r730_2014', file), 'rb').read()
+    return [b[20 + i * 152:68 + i * 152].split(b'\0')[0].decode() for i in range(struct.unpack_from('<I', b, 8)[0])]
+
+
+LORRY = names_of('tuning.gcm')
+TRUCK = [n for n in names_of('car.gcm') if not n.startswith('needle')]
+
+
 def jobs():
     """name -> function that gives the picture"""
     S = Scene
@@ -552,6 +561,19 @@ def jobs():
     J['spoiler_3'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'wing2'), 152, 10, 24)
     J['swap_6'] = lambda: picture(S().part(SMART, 'tuning.gcm', 'swap6'), 158, 32, 24)
     J['group_sound'] = lambda: picture(smart('neon', 'roof2', 'front1', 'doors2_l', 'doors2_r').cut(SMART, 'front1', 'doors2_l', 'doors2_r'), 34, 9, 24)
+    lorry = lambda *a: S().part('scania_r730_2014', 'tuning.gcm', *a, swap=dict(CALIPER='BLUE'))
+    views = dict(grille=('_h', 24, 8), letters=('_h', 16, 8), bull=('_f', 28, 10), lip=('_f', 28, 8), rooflamps=('', 24, 8), beacon=('', 24, 14), marker=('', 40, 10), visor=('', 28, -8), roofbox=('', 34, 16), trumpets=('', 34, 18),
+                 antenna=('', 70, 6), stacks=('', 140, 12), deck=('', 150, 26), rear=('', 156, 14), flaps=('', 160, 8), guards=('', 130, 22), tanks=('', 62, 16), siderail=('', 62, 16), mirrors=('_mr', 30, 8), stripes=('', 74, 4), sign=('', 10, 6), nuts=('_fr', 74, 8))
+    for place, (end, turn, pitch) in views.items():
+        factory = place in ('grille', 'letters', 'visor', 'rear', 'flaps', 'tanks')
+        for k in range(0 if factory else 1, 7):
+            if '%s_%d%s' % (place, k, end) in LORRY:
+                more = ['stripes_%d_dr' % k] if place == 'stripes' else []
+                J['%s_%d' % (place, k)] = lambda place=place, k=k, end=end, turn=turn, pitch=pitch, more=more: picture(lorry('%s_%d%s' % (place, k, end), *more), turn, pitch, 24, spp=90, floor_=False)
+    full = lambda *a: S().part('scania_r730_2014', 'car.gcm', *TRUCK, placed=True).part('scania_r730_2014', 'tuning.gcm', *a)
+    J['lorry_front'] = lambda: picture(full('grille_1_h', 'letters_0_h', 'bull_2_f', 'visor_2', 'tanks_0', 'rear_0'), 30, 8, 24, spp=90)
+    J['lorry_roof'] = lambda: picture(lorry('rooflamps_4', 'trumpets_2', 'beacon_1'), 28, 12, 24, spp=90, floor_=False)
+    J['lorry_side'] = lambda: picture(full('grille_0_h', 'letters_0_h', 'visor_0', 'tanks_1', 'stacks_2', 'siderail_1', 'stripes_1', 'stripes_1_dr', 'rear_1', 'guards_2'), 104, 9, 24, spp=90)
     J['service'] = lambda: picture(service(S()), 20, 34)
     J['group_look'] = lambda: picture(car((0.50, 0.012, 0.012), extra=('splitter', 'wing', 'canards', 'skirts')), 34, 9, 24)
     J['group_paint'] = lambda: picture(car((0.62, 0.10, 0.01)), 34, 9, 24)

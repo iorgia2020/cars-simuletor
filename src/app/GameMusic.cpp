@@ -32,6 +32,11 @@ std::vector<Vec3> Game::exhausts() const {
     if (d.engine.electric) return {};
     if (m_shown.id == CarCatalogue::kSmart && m_shown.tuning[Tune::Kit] == 1) return {{-0.092f, 0.266f, 1.37f}, {0, 0.266f, 1.37f}, {0.092f, 0.266f, 1.37f}};
     if (m_shown.id == CarCatalogue::kSmart && m_shown.tuning[Tune::Kit] == 2) return {{-0.112f, 0.266f, 1.37f}, {-0.037f, 0.266f, 1.37f}, {0.037f, 0.266f, 1.37f}, {0.112f, 0.266f, 1.37f}};
+    if (m_shown.id == CarCatalogue::kScania) { // the stacks behind the cab, as tools/build_scania_parts.py makes them
+        static const std::vector<Vec3> one = {{1.04f, 4.10f, -0.66f}}, two = {{-1.04f, 4.10f, -0.66f}, {1.04f, 4.10f, -0.66f}}, four = {{-1.08f, 4.10f, -0.66f}, {-0.90f, 3.92f, -0.66f}, {0.90f, 3.92f, -0.66f}, {1.08f, 4.10f, -0.66f}};
+        const int k = m_shown.tuning[Tune::Stacks];
+        if (k) return k == 1 ? one : (k == 3 ? four : two);
+    }
     if (!other()) return carNow().pipes();
     return {{-d.half.x + 0.36f, 0.31f, d.rear - 0.02f}, {d.half.x - 0.36f, 0.31f, d.rear - 0.02f}};
 }
@@ -73,6 +78,16 @@ void Game::neonLamps(DVec3 origin) {
             q.range = 170, q.colour = Vec3{1.0f, 0.93f, 0.80f} * 46, q.cone = 0.955f, q.softness = 0.045f;
             m_input.lamps.push_back(q);
         }
+        auto beam = [&](Vec3 at, float strength) { // further lamps of the lorry shine with the main beam
+            Lamp q;
+            q.position = Vec3(p.position - origin) + rotate(p.rotation, at);
+            q.direction = rotate(p.rotation, normalize(Vec3{0, -0.055f, -1}));
+            q.range = 210, q.colour = Vec3{1.0f, 0.95f, 0.86f} * strength, q.cone = 0.945f, q.softness = 0.05f;
+            m_input.lamps.push_back(q);
+        };
+        static const float roof[] = {0, 48, 66, 74, 92};
+        if (m_shown.tuning[Tune::RoofLamps] && m_vehicle.highBeam()) beam({0, 3.45f, -3.25f}, roof[m_shown.tuning[Tune::RoofLamps]]);
+        if (m_shown.tuning[Tune::Bull] == 3 && m_vehicle.highBeam()) beam({0, 1.34f, -3.75f}, 46);
     }
     for (const auto& [id, r] : m_remotes)
         if (r.there) below(r.look.tuning, r.pose, m_catalogue.get(r.look.id).data, 0);

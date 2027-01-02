@@ -227,7 +227,7 @@ void tyreFinish(inout Finish f, float3 p, float3 n) {
     float2 uv = float2(p.x / 0.27 + 0.5, angle * 16), gx = float2(dx.x / 0.27, ax * 16), gy = float2(dy.x / 0.27, ay * 16);
     float3 a = unpackNormal(gTex[carTexture(C_TYRE_N)].SampleGrad(sWrap, uv, gx, gy));
     float groove = gTex[carTexture(C_TYRE)].SampleGrad(sWrap, uv, gx, gy).r;
-    float2 side = cPart.z == 0 ? float2(0.2455, 0.0856) : (cPart.z == 1 ? float2(0.2300, 0.0960) : (cPart.z == 2 ? float2(0.2340, 0.0890) : float2(0.2080, 0.0780))); // where the side wall begins, its height
+    float2 side = cPart.z == 6 ? float2(0.2950, 0.1950) : cPart.z == 0 ? float2(0.2455, 0.0856) : (cPart.z == 1 ? float2(0.2300, 0.0960) : (cPart.z == 2 ? float2(0.2340, 0.0890) : float2(0.2080, 0.0780))); // where the side wall begins, its height
     float rim = side.x, wall = side.y;
     float2 sv = float2(p.x > 0 ? angle : -angle, saturate((r - rim) / wall)), sx = float2(p.x > 0 ? ax : -ax, dot(dx.yz, p.yz) / r / wall), sy = float2(p.x > 0 ? ay : -ay, dot(dy.yz, p.yz) / r / wall);
     float3 b = unpackNormal(gTex[carTexture(C_TYRE_SIDE_N)].SampleGrad(sWrap, sv, sx, sy));

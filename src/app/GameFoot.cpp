@@ -14,7 +14,8 @@ CarPlaces Game::carPlaces() const {
     if (!other()) {
         c.eye = carNow().marker("eye");
         if (m_shown.id == CarCatalogue::kSmart) c.foot = {0.050f, -0.795f, -0.735f}; // it sits high, the pedals are further away
-        static const struct { float ahead, radius, tube; } rims[] = {{-0.020f, 0.170f, 0.0185f}, {0, 0.170f, 0.0168f}, {0, 0.1662f, 0.0145f}, {0, 0.1745f, 0.0155f}, {0, 0.1800f, 0.0155f}, {0, 0.1900f, 0.0155f}}; // measured on the models
+        if (m_shown.id == CarCatalogue::kScania) c.foot = {0.050f, -0.900f, -0.800f};
+        static const struct { float ahead, radius, tube; } rims[] = {{-0.020f, 0.170f, 0.0185f}, {0, 0.170f, 0.0168f}, {0, 0.1662f, 0.0145f}, {0, 0.1745f, 0.0155f}, {0, 0.1800f, 0.0155f}, {0, 0.1900f, 0.0155f}, {0, 0.2199f, 0.0195f}}; // measured on the models
         const auto& rim = rims[std::max(CarCatalogue::detail(m_shown.id), 0)];
         c.rim.axis = normalize(carNow().markerDirection("steering_axis"));
         c.rim.centre = carNow().marker("steering_axis") + c.rim.axis * rim.ahead;

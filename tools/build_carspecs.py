@@ -38,27 +38,30 @@ FASTER = 1.25
 
 
 def faster(name):  # the weak ones get half as much again, the electric ones need it for the longer gear
-    return 1.50 if CARS[name][12] < 120 else 1.42 if CARS[name][15] == 2 else FASTER
+    return 1 if name == 'scania_r730_2014' else 1.50 if CARS[name][12] < 120 else 1.42 if CARS[name][15] == 2 else FASTER
 
 
 TOP = {'citroen_c3_2005': 230, 'nissan_micra_2014': 235, 'audi_a2_2002': 235, 'vw_new_beetle_2001': 255, 'mini_cooper_s_2015': 310, 'mini_cooper_s_2021': 310, 'seat_leon_fr_2015': 290, 'bmw_218i_gran_tourer_2016': 275, 'audi_tt_2008': 320, 'kia_niro_hybrid_2020': 235,
-       'mercedes_c200_coupe_2017': 315, 'nissan_patrol_1995': 220, 'jeep_wrangler_rubicon_2003': 225, 'tesla_model_3_2021': 310, 'audi_etron_55_2020': 290, 'bmw_m3_e46_2003': 330, 'bmw_m4_competition_2022': 375, 'nissan_skyline_gtr_r34_1999': 345, 'mitsubishi_lancer_evo_ix_2006': 330, 'toyota_supra_a80_1997': 340, 'smart_fortwo_brabus_2004': 225}
+       'mercedes_c200_coupe_2017': 315, 'nissan_patrol_1995': 220, 'jeep_wrangler_rubicon_2003': 225, 'tesla_model_3_2021': 310, 'audi_etron_55_2020': 290, 'bmw_m3_e46_2003': 330, 'bmw_m4_competition_2022': 375, 'nissan_skyline_gtr_r34_1999': 345, 'mitsubishi_lancer_evo_ix_2006': 330, 'toyota_supra_a80_1997': 340, 'smart_fortwo_brabus_2004': 225, 'scania_r730_2014': 172}
 CARS['bmw_m3_e46_2003'] = ('', 'BMW M3 (E46)', 2003, 36500, ('Σπορ', 'Sports'), SPORT, 1495, 0.503, 0, 365, 4700, 5100, 343, 7900, 8000, 0, 6, 3246, (4.227, 2.528, 1.669, 1.226, 1.000, 0.828), 3.62, '225/45R18', 0.69, 5.2, 250, 63)
 CARS['nissan_skyline_gtr_r34_1999'] = ('', 'Nissan Skyline GT-R (R34)', 2000, 94000, ('Σούπερ σπορ', 'High performance'), SPORT, 1560, 0.553, 0.05, 392, 3600, 5200, 280, 6800, 8200, 1, 6, 2568, (3.827, 2.360, 1.685, 1.312, 1.000, 0.793), 3.545, '245/40R18', 0.70, 4.9, 250, 65)
 CARS['mitsubishi_lancer_evo_ix_2006'] = ('', 'Mitsubishi Lancer Evolution IX', 2006, 46500, ('Σούπερ σπορ', 'High performance'), SPORT, 1410, 0.590, 0.45, 355, 3200, 5200, 286, 6500, 7600, 1, 4, 1997, (2.909, 1.944, 1.434, 1.100, 0.868, 0.693), 4.583, '235/45R17', 0.76, 5.7, 250, 55)
 CARS['smart_fortwo_brabus_2004'] = ('', 'Smart fortwo Brabus', 2004, 5900, ('Μικρό', 'Small'), CITY, 740, 0.42, 0, 110, 2500, 4500, 75, 5250, 6200, 1, 3, 698, (3.990, 2.896, 2.081, 1.382, 1.001, 0.721), 3.56, '195/50R15', 0.74, 12.3, 150, 33)
 CARS['toyota_supra_a80_1997'] = ('', 'Toyota Supra Twin Turbo (A80)', 1997, 79000, ('Σούπερ σπορ', 'High performance'), SPORT, 1530, 0.53, 0, 440, 3600, 5000, 330, 5600, 7100, 1, 6, 2997, (3.827, 2.360, 1.685, 1.312, 1.000, 0.793), 3.266, '255/40R17', 0.66, 4.9, 250, 70)
+CARS['scania_r730_2014'] = ('', 'Scania R 730 V8', 2014, 89000, ('Φορτηγό', 'Lorry'), OFFROAD, 7900, 0.66, 0, 3500, 1000, 1400, 730, 1900, 2400, 1, 8, 16353, (9.16, 7.19, 5.82, 4.63, 3.75, 3.02, 2.44, 1.92, 1.55, 1.24, 1.00, 0.80), 2.59, '315/70R22.5', 7.0, 14.1, 172, 700)
 POPS = {'toyota_supra_a80_1997': 3, 'nissan_skyline_gtr_r34_1999': 2, 'mitsubishi_lancer_evo_ix_2006': 2}  # petrol that burns in the exhaust, from the factory
 LAUNCH = ('nissan_skyline_gtr_r34_1999', 'mitsubishi_lancer_evo_ix_2006')  # starts with much engine speed, all four wheels pull
-GRAVITY = {'smart_fortwo_brabus_2004': 0.325}  # its engine lies low in the back
+GRAVITY = {'scania_r730_2014': 0.190, 'smart_fortwo_brabus_2004': 0.325}  # its engine lies low in the back
 MOST = {'nissan_skyline_gtr_r34_1999': 0.50, 'mitsubishi_lancer_evo_ix_2006': 0.55}  # share of the front axle when the rear wheels slip (ATTESA E-TS)
 # cars with a detailed model of their own are not in traffic.bin: how often, front wheel, rear wheel, radius, lowest and highest corner
-OWN = {'smart_fortwo_brabus_2004': (0, 0.636, 0.2868, -0.906, 0.635, 0.2868, 0.906, 0.2868, -0.762, 0.148, -1.289, 0.762, 1.560, 1.270) + (0,) * 9,
+OWN = {'scania_r730_2014': (0, 1.0825, 0.506, -1.875, 0.9245, 0.506, 1.875, 0.506, -1.250, 0.19, -3.345, 1.250, 3.760, 2.850) + (0,) * 9,
+       'smart_fortwo_brabus_2004': (0, 0.636, 0.2868, -0.906, 0.635, 0.2868, 0.906, 0.2868, -0.762, 0.148, -1.289, 0.762, 1.560, 1.270) + (0,) * 9,
        'mitsubishi_lancer_evo_ix_2006': (0, 0.7545, 0.3217, -1.3125, 0.7545, 0.3217, 1.3125, 0.3217, -0.887, 0.13, -2.231, 0.887, 1.473, 2.240) + (0,) * 9,
        'toyota_supra_a80_1997': (0, 0.7405, 0.3217, -1.275, 0.7345, 0.3179, 1.275, 0.3217, -0.905, 0.142, -2.226, 0.905, 1.286, 2.280) + (0,) * 9,
        'bmw_m3_e46_2003': (0, 0.734, 0.330, -1.3655, 0.737, 0.3306, 1.3655, 0.3300, -0.890, 0.14, -2.135, 0.890, 1.370, 2.362) + (0,) * 9,
        'nissan_skyline_gtr_r34_1999': (0, 0.7385, 0.3266, -1.3325, 0.7425, 0.3266, 1.3325, 0.3266, -0.893, 0.13, -2.250, 0.893, 1.331, 2.335) + (0,) * 9}
 WORDS = {
+    'scania_r730_2014': ('Φορτηγό με V8 16,4 λίτρων και 12 ταχύτητες. Παίρνει 75 δικά του κομμάτια: μπάρες, προβολείς, εξατμίσεις, τρομπέτες, σχέδια.', 'A lorry with a 16.4-litre V8 and 12 gears. It takes 75 parts of its own: bars, lamps, stacks, trumpets, graphics.'),
     'toyota_supra_a80_1997': ('Ο θρύλος της Toyota: 2JZ-GTE τριών λίτρων με δύο turbo, κίνηση πίσω, έξι ταχύτητες. Αντέχει τεράστια δύναμη.', 'The legend of Toyota: the three-litre 2JZ-GTE with two turbochargers, rear-wheel drive, six gears. It takes enormous power.'),
     'nissan_skyline_gtr_r34_1999': ('Ο θρύλος από την Ιαπωνία: RB26 με δύο turbo, τετρακίνηση ATTESA, τιμόνι δεξιά όπως το αληθινό.', 'The legend from Japan: RB26 with two turbochargers, ATTESA four-wheel drive, its wheel on the right like the real one.'),
     'mitsubishi_lancer_evo_ix_2006': ('Ο θρύλος των ράλι: 4G63 δύο λίτρων με turbo, τετρακίνηση, τέσσερις πόρτες, μεγάλη αεροτομή.', 'The legend of the rallies: the two-litre 4G63 with its turbo, four-wheel drive, four doors, a large wing.'),
@@ -155,6 +158,7 @@ def build(name, geometry, tuned):
     else:
         drag = (20 * (cm3 / 2993) ** 0.8, 0.0085 * (cm3 / 2993) ** 0.9)
         rpm = [600, 1000, 1500, 2000, 3000, 4000, 5000, ps_rpm, limit]
+        rpm = rpm if limit > 3000 else [500, 700, 900, 1100, 1300, 1500, 1700, ps_rpm, limit]  # a lorry
         rpm = sorted(set([q for q in rpm if q < ps_rpm - 250 or q >= ps_rpm]))
         at_peak = min(peak / (ps_rpm * np.pi / 30), torque)
 
@@ -167,7 +171,7 @@ def build(name, geometry, tuned):
                 q = (n - high) / max(ps_rpm - high, 1)
                 return torque + (at_peak - torque) * q ** 1.25
             return at_peak * (1 - 0.30 * ((n - ps_rpm) / max(limit - ps_rpm, 1)) ** 1.3)
-        lines += ['displacement = %.3f' % (cm3 / 1000), 'idle = %d' % (750 if cylinders < 6 else 680), 'limit = %d' % limit, 'inertia = %.3f' % (0.055 + 0.045 * cm3 / 1000), 'torque = %d' % torque, 'power = %.1f' % kw, 'drag = %.1f %.4f' % drag]
+        lines += ['displacement = %.3f' % (cm3 / 1000), 'idle = %d' % (560 if limit < 3000 else 750 if cylinders < 6 else 680), 'limit = %d' % limit, 'inertia = %.3f' % (0.055 + 0.045 * cm3 / 1000), 'torque = %d' % torque, 'power = %.1f' % kw, 'drag = %.1f %.4f' % drag]
         if turbo:
             air = 90 * cm3 / 1000
             fill = [0.80, 0.87, 0.92, 0.95, 0.98, 1.0, 0.99, 0.95, 0.86][:len(rpm)]
@@ -182,7 +186,7 @@ def build(name, geometry, tuned):
             lines += ['pops = %d' % POPS[name]]
         lines += ['filling_rpm = ' + ' '.join('%d' % n for n in rpm), 'filling = ' + ' '.join('%.3f' % f for f in fill)]
     real_final = final * r / real_r
-    stall = 215 if cm3 and cm3 < 1700 and not turbo else 235
+    stall = 200 if limit < 3000 else 215 if cm3 and cm3 < 1700 and not turbo else 235
     lines += ['[gearbox]', 'gears = ' + ' '.join('%.3f' % g for g in gears), 'reverse = %.3f' % (gears[0] * (0.95 if not electric else 1)), 'final = %.3f' % real_final, 'efficiency = %.4f' % tuned.get('efficiency', 0.90), 'fixed = %d' % electric, 'launch = %d' % (name in LAUNCH),
               'shift_time = %.2f' % (0.22 if sport or len(gears) > 6 else 0.34), 'converter = %.5f' % (torque / stall ** 2), 'converter_gain = 1.85', 'inertia = 0.04', '[differential]', 'front = %.2f' % drive, *(['front_most = %.2f' % MOST[name]] if name in MOST else []), 'lock_max = %d' % (300 if kind < OFFROAD else 900), 'preload = 30',
               '[model]', 'traffic = ' + model, 'cylinders = %d' % cylinders]

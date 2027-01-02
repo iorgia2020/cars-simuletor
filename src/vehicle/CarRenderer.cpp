@@ -91,6 +91,18 @@ const std::vector<CarPaint>& carPaints(const std::string& car) { // colours as B
         {"Candy Orange", {0.700f, 0.170f, 0.006f}, 0.62f, {0.300f, 0.040f, 0.002f}, 0.35f},
     };
     if (car == CarCatalogue::kSupra) return supra;
+    static const std::vector<CarPaint> scania = {
+        {"V8 Red", {0.400f, 0.007f, 0.008f}, 0.0f, {0, 0, 0}, 0.40f},
+        {"Aegean Blue Metallic", {0.006f, 0.060f, 0.310f}, 0.74f, {0.003f, 0.016f, 0.100f}, 0.36f},
+        {"Chalk White", {0.780f, 0.790f, 0.780f}, 0.0f, {0, 0, 0}, 0.40f},
+        {"Ebony Black", {0.008f, 0.008f, 0.009f}, 0.0f, {0, 0, 0}, 0.40f},
+        {"Silver Metallic", {0.420f, 0.430f, 0.440f}, 0.86f, {0.130f, 0.138f, 0.148f}, 0.36f},
+        {"Forest Green", {0.006f, 0.095f, 0.038f}, 0.0f, {0, 0, 0}, 0.40f},
+        {"Sun Yellow", {0.770f, 0.500f, 0.008f}, 0.0f, {0, 0, 0}, 0.40f},
+        {"Flame Orange Metallic", {0.660f, 0.140f, 0.006f}, 0.66f, {0.250f, 0.032f, 0.002f}, 0.35f},
+        {"Royal Purple Metallic", {0.090f, 0.014f, 0.190f}, 0.80f, {0.020f, 0.006f, 0.090f}, 0.35f},
+    };
+    if (car == CarCatalogue::kScania) return scania;
     static const std::vector<CarPaint> smart = { // four of the factory, then what the tuner mixes
         {"Phat Red", {0.400f, 0.009f, 0.012f}, 0.0f, {0, 0, 0}, 0.40f},
         {"Jack Black", {0.008f, 0.008f, 0.009f}, 0.0f, {0, 0, 0}, 0.40f},
@@ -144,6 +156,13 @@ const std::vector<CarLeather>& carLeathers(const std::string& car) {
         {"Red", {0.220f, 0.010f, 0.012f}},
         {"Grey", {0.085f, 0.086f, 0.090f}},
     };
+    static const std::vector<CarLeather> scania = {
+        {"Black", {0.020f, 0.0195f, 0.019f}},
+        {"V8 Red", {0.230f, 0.010f, 0.012f}},
+        {"Cognac", {0.260f, 0.100f, 0.034f}},
+        {"Grey", {0.240f, 0.242f, 0.246f}},
+    };
+    if (car == CarCatalogue::kScania) return scania;
     if (car == CarCatalogue::kSupra) return supra;
     static const std::vector<CarLeather> smart = {
         {"Black", {0.018f, 0.0175f, 0.018f}},
@@ -169,7 +188,7 @@ void CarRenderer::init(Device& device, GraphicsPipeline& pipelines, AssetManager
     m_geometry = &geometry;
     m_model = AssetManager::model(folder + "car");
     for (const char* t : kTextures) m_textures.push_back(assets.texture(t));
-    static const char* const signs[] = {"car_symbols_a", "e46_symbols_a", "r34_symbols_a", "smart_symbols_a", "evo_symbols_a", "supra_symbols_a"};
+    static const char* const signs[] = {"car_symbols_a", "e46_symbols_a", "r34_symbols_a", "smart_symbols_a", "evo_symbols_a", "supra_symbols_a", "scania_symbols_a"};
     m_kind = std::max(CarCatalogue::detail(car), 0);
     m_textures.back() = assets.texture(signs[m_kind]); // its own signs
     m_signs2 = assets.texture("e46_symbols_a");
@@ -297,6 +316,16 @@ void CarRenderer::extras(const std::string& folder) { // parts that can be mount
             if (s.name == e.name) p.place = e.place, p.option = e.option, p.piece = e.piece;
         if (m_kind == 3 && p.place == Tune::Spoiler) p.piece = CarPiece::Body; // on its roof, above the rear window
         p.second = m_kind == 3 && p.piece == CarPiece::Trunk;                  // names on the lower flap
+        if (const size_t a = s.name.find('_'); m_kind == 6 && a != std::string::npos) // the lorry: place_option, then where it hangs
+            for (int k = kLorryTunes; k < kTunes; k++)
+                if (s.name.substr(0, a) == tunePlace(Tune(k)).id) {
+                    static const struct { const char* end; CarPiece piece; } ends[] = {{"_h", CarPiece::Hood}, {"_f", CarPiece::FrontBumper}, {"_dl", CarPiece::DoorLeft}, {"_dr", CarPiece::DoorRight}, {"_ml", CarPiece::MirrorLeft}, {"_mr", CarPiece::MirrorRight}};
+                    p.place = Tune(k), p.option = s.name[a + 1] - '0';
+                    for (const auto& e : ends)
+                        if (s.name.ends_with(e.end)) p.piece = e.piece;
+                    for (int w = 0; w < 4; w++)
+                        if (Tune(k) == Tune::Nuts && s.name.ends_with(wheels[w] + 5)) p.kind = Kind::Wheel, p.wheel = w;
+                }
         for (int w = 0; w < 4; w++)
             if (s.name.starts_with("rim") && s.name.ends_with(wheels[w] + 5)) p.kind = Kind::Wheel, p.wheel = w, p.place = Tune::Wheels, p.option = s.name[3] - '0';
         if (p.place == Tune::Count) fatal("tuning.gcm has a part that this version does not know: " + s.name);
@@ -706,9 +735,9 @@ void CarRenderer::bind(const Part& p, const Mat4& world, const Mat4& previous) {
     static const Vec4 rims[9] = {{0.075f, 0.077f, 0.082f, 0.9f}, {0.008f, 0.008f, 0.009f, 0.0f}, {0.56f, 0.57f, 0.58f, 1}, {0.62f, 0.40f, 0.13f, 1}, {0.23f, 0.135f, 0.065f, 0.9f}, {0.72f, 0.73f, 0.73f, 0}, {0.86f, 0.87f, 0.88f, 1}, {0.76f, 0.075f, 0.28f, 0}, {0.23f, 0.72f, 0.015f, 0}};
     static const Vec2 rimCoat[9] = {{0.34f, 0.12f}, {0.20f, 0.05f}, {0.32f, 0.10f}, {0.30f, 0.09f}, {0.50f, 0.42f}, {0.42f, 0.07f}, {0.07f, 0.03f}, {0.40f, 0.05f}, {0.40f, 0.05f}}; // roughness below and on the clear coat
     static const Vec3 calipers[5] = {{0.010f, 0.045f, 0.24f}, {0.46f, 0.010f, 0.010f}, {0.75f, 0.46f, 0.010f}, {0.010f, 0.010f, 0.011f}, {0.50f, 0.30f, 0.075f}};
-    c.rim = m_kind == 4 && !m_tuning[Tune::RimColour] ? Vec4{0.300f, 0.306f, 0.316f, 0.95f} : rims[m_tuning[Tune::RimColour]]; // the wheels of the Lancer are lighter from the factory
+    c.rim = m_kind == 6 && !m_tuning[Tune::RimColour] ? rims[2] : m_kind == 4 && !m_tuning[Tune::RimColour] ? Vec4{0.300f, 0.306f, 0.316f, 0.95f} : rims[m_tuning[Tune::RimColour]]; // the wheels of the Lancer are lighter from the factory
     c.rim2 = {rimCoat[m_tuning[Tune::RimColour]].x, rimCoat[m_tuning[Tune::RimColour]].y, coat[m_tuning[Tune::Finish]], tint[m_tuning[Tune::Tint]]};
-    static const Vec3 factoryCalipers[CarCatalogue::kDetails] = {calipers[0], calipers[0], {0.50f, 0.30f, 0.075f}, {0.24f, 0.24f, 0.25f}, calipers[1], {0.22f, 0.22f, 0.23f}}; // of this car: gold on the Skyline, red on the Lancer
+    static const Vec3 factoryCalipers[CarCatalogue::kDetails] = {calipers[0], calipers[0], {0.50f, 0.30f, 0.075f}, {0.24f, 0.24f, 0.25f}, calipers[1], {0.22f, 0.22f, 0.23f}, {0.008f, 0.060f, 0.330f}}; // of this car: gold on the Skyline, red on the Lancer
     c.caliper = Vec4(m_tuning[Tune::Calipers] ? calipers[m_tuning[Tune::Calipers]] : factoryCalipers[m_kind], 0);
     c.tips = m_tuning[Tune::Tips] == 0 ? Vec4{0.16f, 0.155f, 0.15f, 0.24f} : (m_tuning[Tune::Tips] == 1 ? Vec4{0.018f, 0.018f, 0.019f, 0.16f} : Vec4{0, 0, 0, -0.20f}); // below 0: burnt titanium
     c.part[0] = p.kind == Kind::Wheel ? 1 : (p.kind == Kind::Steering ? 2 : (p.kind == Kind::Needle ? 3 : 0));
